@@ -40,7 +40,8 @@ LEFT JOIN demand_snapshots prev
       AND prev.height_bucket IS NOT DISTINCT FROM s.height_bucket
       AND prev.gender_target IS NOT DISTINCT FROM s.gender_target
 WHERE s.snapshot_at = sqlc.arg(snapshot_at)::timestamptz
-  AND (sqlc.narg(gender)::text IS NULL OR s.gender_target = sqlc.narg(gender)::text)
+  -- メンズ・レディースを選んでも、男女兼用（unisex）のジャンルは一緒に出す（/api/items と同じ）
+  AND (sqlc.narg(gender)::text IS NULL OR s.gender_target IN (sqlc.narg(gender)::text, 'unisex'))
   -- 親カテゴリ（例: outerwear）を選んだら、その子カテゴリも含める
   AND (sqlc.narg(category)::text IS NULL
        OR s.category_code = sqlc.narg(category)::text
@@ -84,7 +85,7 @@ LEFT JOIN breakdown bd
       AND bd.color_code    IS NOT DISTINCT FROM r.color_code
       AND bd.height_bucket IS NOT DISTINCT FROM r.height_bucket
       AND bd.gender_target IS NOT DISTINCT FROM r.gender_target
-WHERE (sqlc.narg(gender)::text IS NULL OR r.gender_target = sqlc.narg(gender)::text)
+WHERE (sqlc.narg(gender)::text IS NULL OR r.gender_target IN (sqlc.narg(gender)::text, 'unisex'))
   AND (sqlc.narg(category)::text IS NULL
        OR r.category_code = sqlc.narg(category)::text
        OR c.parent_code = sqlc.narg(category)::text)

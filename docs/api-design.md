@@ -80,7 +80,7 @@
   "category": { "code": "jacket", "nameJa": "ジャケット" },
   "color": { "code": "black", "nameJa": "ブラック" },
   "heightBucket": 170, "genderTarget": "mens",
-  "label": "ブラック・ジャケット・170cm前後・メンズ",
+  "label": "ブラック／ジャケット／170cm前後／メンズ",
   "peopleCount": 12, "peopleLabel": "12人",
   "budgetCenter": 5000, "conditionMin": 3 }
 ```
@@ -471,7 +471,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 // レスポンス 200
 { "snapshotAt": "2026-10-26T03:00:00Z",
   "items": [
-    { "rank": 1, "previousRank": 3, "label": "ブラック・ジャケット・170cm前後・メンズ",
+    { "rank": 1, "previousRank": 3, "label": "ブラック／ジャケット／170cm前後／メンズ",
       "category": { "code": "jacket", "nameJa": "ジャケット" }, "color": { "code": "black", "nameJa": "ブラック" },
       "heightBucket": 170, "genderTarget": "mens",
       "peopleCount": 12, "peopleLabel": "12人", "budgetCenter": 5000, "conditionMin": 3 },

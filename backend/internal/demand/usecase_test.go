@@ -119,10 +119,10 @@ func TestBuildLabel(t *testing.T) {
 		g    Genre
 		want string
 	}{
-		{"all parts", full, "ブラック・ジャケット・170cm前後・メンズ"},
-		{"no height", noHeight, "ブラック・ジャケット・メンズ"},
+		{"all parts", full, "ブラック／ジャケット／170cm前後／メンズ"},
+		{"no height", noHeight, "ブラック／ジャケット／メンズ"},
 		{"only category", onlyCategory, "コート"},
-		{"womens", womens, "ブラック・ジャケット・170cm前後・レディース"},
+		{"womens", womens, "ブラック／ジャケット／170cm前後／レディース"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

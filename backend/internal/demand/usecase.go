@@ -129,7 +129,8 @@ func toPublic(g Genre, materialNames map[string]string) DemandGenre {
 	return out
 }
 
-// buildLabel は「ブラック・ジャケット・170cm前後・メンズ」のような見出しを作る。
+// buildLabel は「ブラック／ジャケット／170cm前後／メンズ」のような見出しを作る。
+// 区切りが「・」だと「ニット・セーター」のようなカテゴリ名とまぎれるので「／」にする。
 // 指定のない項目（色・身長・対象が null）は飛ばす。
 func buildLabel(g Genre) string {
 	var parts []string
@@ -143,7 +144,7 @@ func buildLabel(g Genre) string {
 	if g.GenderTarget != nil {
 		parts = append(parts, genderLabels[*g.GenderTarget])
 	}
-	return strings.Join(parts, "・")
+	return strings.Join(parts, "／")
 }
 
 // roundBudget は予算をいちばん近い 500 円単位にする（例：4,800 → 5,000）。
