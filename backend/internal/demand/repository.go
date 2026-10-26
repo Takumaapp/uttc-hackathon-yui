@@ -1,0 +1,144 @@
+package demand
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/uttc-hackathon/backend/internal/demand/demanddb"
+)
+
+// PostgresRepository は sqlc が作ったコード（demanddb）を包んで、Repository を満たす。
+type PostgresRepository struct {
+	q *demanddb.Queries
+}
+
+func NewRepository(db demanddb.DBTX) *PostgresRepository {
+	return &PostgresRepository{q: demanddb.New(db)}
+}
+
+func (r *PostgresRepository) LatestSnapshotAt(ctx context.Context) (time.Time, bool, error) {
+	at, err := r.q.LatestSnapshotAt(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	// pgx はパソコンの時間帯で時刻を返すので、API の決まり（UTC）にそろえる
+	return at.UTC(), true, nil
+}
+
+func (r *PostgresRepository) SnapshotGenres(ctx context.Context, at time.Time, f RankingFilter) ([]Genre, error) {
+	rows, err := r.q.ListSnapshotGenres(ctx, demanddb.ListSnapshotGenresParams{
+		SnapshotAt: at,
+		Gender:     f.Gender,
+		Category:   f.Category,
+		RowLimit:   int32(f.Limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	genres := make([]Genre, 0, len(rows))
+	for _, row := range rows {
+		materials, err := parseMaterialCounts(row.MaterialBreakdown)
+		if err != nil {
+			return nil, err
+		}
+		genres = append(genres, Genre{
+			Rank:             int(row.Rank),
+			PreviousRank:     intPtr(row.PreviousRank),
+			CategoryCode:     row.CategoryCode,
+			CategoryName:     row.CategoryName,
+			ColorCode:        row.ColorCode,
+			ColorName:        row.ColorName,
+			HeightBucket:     intPtr(row.HeightBucket),
+			GenderTarget:     row.GenderTarget,
+			PeopleCount:      int(row.PeopleCount),
+			BudgetMedian:     intPtr(row.BudgetMedian),
+			ConditionMinMode: intPtr(row.ConditionMinMode),
+			MaterialCounts:   materials,
+		})
+	}
+	return genres, nil
+}
+
+func (r *PostgresRepository) LiveGenres(ctx context.Context, f RankingFilter) ([]Genre, error) {
+	rows, err := r.q.ListLiveGenres(ctx, demanddb.ListLiveGenresParams{
+		Gender:   f.Gender,
+		Category: f.Category,
+		RowLimit: int32(f.Limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	genres := make([]Genre, 0, len(rows))
+	for _, row := range rows {
+		materials, err := parseMaterialCounts(row.MaterialBreakdown)
+		if err != nil {
+			return nil, err
+		}
+		genres = append(genres, Genre{
+			Rank:             int(row.Rank),
+			PreviousRank:     nil, // 比べる前の回がまだない
+			CategoryCode:     row.CategoryCode,
+			CategoryName:     row.CategoryName,
+			ColorCode:        row.ColorCode,
+			ColorName:        row.ColorName,
+			HeightBucket:     intPtr(row.HeightBucket),
+			GenderTarget:     row.GenderTarget,
+			PeopleCount:      int(row.PeopleCount),
+			BudgetMedian:     intPtr(row.BudgetMedian),
+			ConditionMinMode: intPtr(row.ConditionMinMode),
+			MaterialCounts:   materials,
+		})
+	}
+	return genres, nil
+}
+
+func (r *PostgresRepository) MaterialNames(ctx context.Context) (map[string]string, error) {
+	rows, err := r.q.ListMaterials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(rows))
+	for _, row := range rows {
+		names[row.Code] = row.NameJa
+	}
+	return names, nil
+}
+
+func (r *PostgresRepository) SaveSnapshot(ctx context.Context, at time.Time) (int64, error) {
+	return r.q.RefreshDemandSnapshot(ctx, at)
+}
+
+func (r *PostgresRepository) DeleteSnapshotsBefore(ctx context.Context, before time.Time) (int64, error) {
+	return r.q.DeleteSnapshotsBefore(ctx, before)
+}
+
+// parseMaterialCounts は jsonb の {"leather": 3, "none": 2} を Go の map にする。
+func parseMaterialCounts(raw []byte) (map[string]int, error) {
+	counts := map[string]int{}
+	if len(raw) == 0 {
+		return counts, nil
+	}
+	if err := json.Unmarshal(raw, &counts); err != nil {
+		return nil, fmt.Errorf("parse material_breakdown: %w", err)
+	}
+	return counts, nil
+}
+
+// intPtr は DB の小さい整数型（int16 / int32）のポインタを int のポインタにする。
+func intPtr[T int16 | int32](p *T) *int {
+	if p == nil {
+		return nil
+	}
+	v := int(*p)
+	return &v
+}
