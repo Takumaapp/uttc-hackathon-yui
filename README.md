@@ -25,6 +25,7 @@ docker compose up -d db
 # テーブル一式（新しい DB に 1 回だけ）
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/001_init.up.sql
 # あとから足した変更（番号順に、それぞれ 1 回だけ）
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/002_more_colors.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/003_user_demand_opt_out.up.sql
 # サンプルデータ（ユーザー 6 人・商品 17 件・いいね・検索ログ）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
