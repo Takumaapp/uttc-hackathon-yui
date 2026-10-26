@@ -40,9 +40,11 @@ usecase は repository を**インターフェース**として受け取るの�
 ```
 backend/
 ├── main.go                  # 設定を読み、部品を組み立てて（依存性の注入）、サーバーを起動するだけ
+├── sqlc.yaml                # sqlc の設定（どの SQL から、どこに Go コードを作るか）
 ├── db/
 │   ├── migrations/          # 001_init.up.sql / .down.sql（golang-migrate の形式）
-│   └── queries/             # sqlc 用の SQL（ここから型付きの Go コードを生成）
+│   ├── queries/             # sqlc 用の SQL（モジュールごとに 1 ファイル：item.sql、demand.sql）
+│   └── seed/                # 手元の開発・デモ用のサンプルデータ（dev_seed.sql）
 └── internal/
     ├── platform/            # 業務を知らない「道具」
     │   ├── config/          #   環境変数の読み込み
@@ -68,17 +70,32 @@ internal/demand/
 ├── usecase.go       # ルール
 ├── repository.go    # SQL（sqlc の生成コードを包む）
 ├── model.go         # この部屋で使う型（DemandGenre など）
-└── usecase_test.go  # fake の repository を使ったテスト
+├── usecase_test.go  # fake の repository を使ったテスト
+└── demanddb/        # sqlc が db/queries/demand.sql から作った Go コード（手で直さない）
 ```
+
+入力チェックの関数をテストしたいときは `handler_test.go` も置きます（例：`internal/item/handler_test.go`）。
+
+### sqlc の動かし方
+
+sqlc はパソコンに入れず、Docker で動かします（バージョンは `sqlc/sqlc:1.30.0` に固定）。SQL を変えたら `backend/` で次を実行し、生成されたコードもコミットします。
+
+```sh
+docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
+```
+
+- 生成先はモジュールごとに分けています（`internal/item/itemdb`、`internal/demand/demanddb`）。item の SQL は item の部屋の中だけで使うためです。
+- ビュー（`demand_scores_live`）の列は、sqlc が「NULL になりうるか」を見分けられないため、`sqlc.yaml` で型を明示しています。
 
 ## モジュール同士のきまり
 
 1. **他の部屋のテーブルを直接触らない。** 例：item の検索が需要ログを書くときは、demand の `Recorder` インターフェース（`RecordSearch(ctx, event)`）を呼ぶ。
 2. **呼ぶ側が小さなインターフェースを定義する**（Go の流儀）。item は「demand のうち自分が使う 1 メソッド」だけを知っていればよい。組み立ては `main.go` で行う。
 3. **依存の向きは一方通行**：`item → demand → notification`、`transaction → item, notification` のように、輪にならないようにする。`platform` はどこからでも使えるが、`platform` から業務モジュールは使わない。
-4. **例外は 2 つだけ（どちらもコードにコメントで明記する）**
+4. **例外は 3 つだけ（どれもコードにコメントで明記する）**
    - 書き込みの例外：購入では「商品を sold にする」と「取引を作る」を同じ DB トランザクションで行う必要がある。transaction の usecase がトランザクションを始め、それを `context` に入れて item の repository を呼ぶ（テーブルの持ち主は item のまま）。
    - 読み取りの例外：性能のために 1 本の SQL で書きたい**読み取り専用の JOIN**（例：通知ジョブが `users` の身長・性別と `demand_snapshots` をつなぐ、商品削除の前に取引・DM が残っていないか `EXISTS` で見る）は許す。書き込みは必ず持ち主のモジュール経由。
+   - マスタ（`categories`・`colors`・`materials`）は読み取り専用の共通の表なので、どのモジュールの SQL からも JOIN してよい（例：検索で「親カテゴリなら子も含める」、ランキングで日本語名をつける）。
 
 ## 使うライブラリ（少なく、標準に近く）
 

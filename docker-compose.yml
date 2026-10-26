@@ -16,6 +16,7 @@ services:
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://app:app@db:5432/fleamarket?sslmode=disable
+      ALLOWED_ORIGINS: http://localhost:5173 # ブラウザからのアクセスを許す画面の URL（カンマ区切り）
     ports:
       - "8080:8080"
     depends_on:

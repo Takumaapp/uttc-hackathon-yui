@@ -1,0 +1,57 @@
+# sqlc の設定。db/queries/*.sql の SQL から、型の合った Go のコードを作る。
+# 実行方法は README.md の「ローカルでの動かし方」を参照（Docker で sqlc を動かす）。
+version: "2"
+
+# すべてのモジュールに共通の「DB の型 → Go の型」の対応
+overrides:
+  go:
+    overrides:
+      - db_type: uuid
+        go_type: github.com/google/uuid.UUID
+      - db_type: uuid
+        nullable: true
+        go_type:
+          import: github.com/google/uuid
+          type: UUID
+          pointer: true
+      - db_type: timestamptz
+        go_type: time.Time
+      - db_type: timestamptz
+        nullable: true
+        go_type:
+          import: time
+          type: Time
+          pointer: true
+      # ビューの列は、NULL になりうるか・何の型かを sqlc が見分けられないので明示する
+      - column: demand_scores_live.budget_median
+        go_type:
+          type: int32
+          pointer: true
+      - column: demand_scores_live.condition_min_mode
+        go_type:
+          type: int16
+          pointer: true
+
+# モジュールごとに生成先を分ける（item の SQL は item の部屋の中だけで使う）
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/item.sql
+    gen:
+      go:
+        package: itemdb
+        out: internal/item/itemdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true # NULL になりうる列は *string などのポインタにする
+        omit_unused_structs: true
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/demand.sql
+    gen:
+      go:
+        package: demanddb
+        out: internal/demand/demanddb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
