@@ -42,8 +42,8 @@ backend/
 ├── main.go                  # 設定を読み、部品を組み立てて（依存性の注入）、サーバーを起動するだけ
 ├── sqlc.yaml                # sqlc の設定（どの SQL から、どこに Go コードを作るか）
 ├── db/
-│   ├── migrations/          # 001_init.up.sql / .down.sql（golang-migrate の形式）
-│   ├── queries/             # sqlc 用の SQL（モジュールごとに 1 ファイル：item.sql、demand.sql）
+│   ├── migrations/          # 001_init.up.sql / .down.sql（golang-migrate の形式）。あとからの変更は 002, 003… の新しいファイルで足す（001 は直さない）
+│   ├── queries/             # sqlc 用の SQL（モジュールごとに 1 ファイル：item.sql、demand.sql、user.sql）
 │   └── seed/                # 手元の開発・デモ用のサンプルデータ（dev_seed.sql）
 └── internal/
     ├── platform/            # 業務を知らない「道具」
@@ -84,7 +84,7 @@ sqlc はパソコンに入れず、Docker で動かします（バージョン�
 docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 ```
 
-- 生成先はモジュールごとに分けています（`internal/item/itemdb`、`internal/demand/demanddb`）。item の SQL は item の部屋の中だけで使うためです。
+- 生成先はモジュールごとに分けています（`internal/item/itemdb`、`internal/demand/demanddb`、`internal/user/userdb`）。item の SQL は item の部屋の中だけで使うためです。
 - ビュー（`demand_scores_live`）の列は、sqlc が「NULL になりうるか」を見分けられないため、`sqlc.yaml` で型を明示しています。
 
 ## モジュール同士のきまり
@@ -96,6 +96,17 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
    - 書き込みの例外：購入では「商品を sold にする」と「取引を作る」を同じ DB トランザクションで行う必要がある。transaction の usecase がトランザクションを始め、それを `context` に入れて item の repository を呼ぶ（テーブルの持ち主は item のまま）。
    - 読み取りの例外：性能のために 1 本の SQL で書きたい**読み取り専用の JOIN**（例：通知ジョブが `users` の身長・性別と `demand_snapshots` をつなぐ、商品削除の前に取引・DM が残っていないか `EXISTS` で見る）は許す。書き込みは必ず持ち主のモジュール経由。
    - マスタ（`categories`・`colors`・`materials`）は読み取り専用の共通の表なので、どのモジュールの SQL からも JOIN してよい（例：検索で「親カテゴリなら子も含める」、ランキングで日本語名をつける）。
+
+## ログインの確認（認証）の流れ
+
+```
+リクエスト → platform/auth の RequireAuth / OptionalAuth（Firebase の ID トークンを確かめる）
+          → context に Firebase の uid を入れる → 各モジュールの handler が auth.UID(ctx) で取り出す
+```
+
+- `platform/auth` は uid を確かめるだけで、`users` テーブルは見ない（`platform` は業務を知らない決まり）。uid → アプリのユーザー（`users` の行）を探すのは user モジュール。
+- 他のモジュールが `users.id` を必要としたら（例：item が需要ログに user_id を書く）、決まり 1・2 のとおり、使う側が「uid → users.id」の小さなインターフェースを定義し、user モジュールがそれを満たす形にする。
+- ミドルウェアは `auth.Verifier` インターフェースを受け取るので、テストでは Google に問い合わせない偽物に差し替えられる。ハンドラーのテストでは `auth.WithIdentity(ctx, ...)` で「ログイン中」の状態を作る。
 
 ## 使うライブラリ（少なく、標準に近く）
 
