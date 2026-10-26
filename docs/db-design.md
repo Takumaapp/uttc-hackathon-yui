@@ -1,0 +1,827 @@
+# DB 設計書：需要が見えるフリマ
+
+最終更新：2026-10-26 ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`
+
+この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
+
+---
+
+## 0. 全体の方針（先に読む）
+
+| 方針 | 内容 | 理由 |
+| --- | --- | --- |
+| DB | PostgreSQL 17（本番は Cloud SQL、手元は docker-compose） | 必須要件。JSON・部分インデックス・集計関数が強い |
+| 主キー | ほぼ全部 `uuid`（`gen_random_uuid()`）。ただし `search_events` と `demand_snapshots` は `bigint` の連番 | URL に出る ID は推測されにくい UUID に。外に出ない大量ログは軽い連番に |
+| 状態などの選択肢 | PostgreSQL の ENUM 型ではなく `text` ＋ `CHECK` 制約 | 選択肢を足すとき `ALTER TABLE ... DROP/ADD CONSTRAINT` で済み、初心者でも直しやすい |
+| 選択肢が多く画面にも出すもの | マスタテーブル（`categories`、`colors`） | Gemini に「この中から選んで」と渡せる。表記ゆれを入口で止められる |
+| 時刻 | すべて `timestamptz`（UTC で保存） | 日本時間への変換は画面側で行う |
+| お金 | `integer`（円） | 小数が出ないので整数で十分 |
+| 削除 | 退会機能は作らない。ユーザーへの外部キーは基本「消させない（RESTRICT）」 | うっかり取引履歴が消える事故を防ぐ |
+| 矛盾の防止 | できるだけ DB の制約（CHECK・UNIQUE・外部キー）で防ぐ | Go のコードにバグがあっても、変なデータが入らない |
+
+### 共通の関数（DDL の先頭で作成）
+
+| 名前 | 何をするか |
+| --- | --- |
+| `set_updated_at()` | 行を更新したとき `updated_at` を今の時刻にする（`users`・`items` に設定） |
+| `height_bucket(h)` | 身長を 5cm 刻みのまとまりにする。`round(h / 5.0) * 5` なので **168〜172 → 170、173〜177 → 175** |
+
+### 用語の対応
+
+| 画面での言葉 | DB の値 |
+| --- | --- |
+| 性別（ユーザー） | `male` 男性 / `female` 女性 / `other` その他 / `unspecified` 回答しない |
+| 対象（商品・需要） | `mens` メンズ / `womens` レディース / `unisex` 男女兼用 |
+| 商品の状態（メルカリと同じ 6 段階） | 1 新品・未使用 / 2 未使用に近い / 3 目立った傷や汚れなし / 4 やや傷や汚れあり / 5 傷や汚れあり / 6 全体的に状態が悪い |
+
+> **注意：状態の数字は「小さいほど良い」**。絞り込みの `condition_min = 3` は「3 以上に良い状態がほしい」という意味で、条件は `items.condition <= 3` になります（名前は「最低限ほしい状態」の意味で min としています）。
+
+ユーザーの性別 → 対象への変換は `male → mens`、`female → womens`、`other` と `unspecified` → 変換しない（null）です。
+
+---
+
+## 1. テーブル定義
+
+### 1.1 users（ユーザー）
+
+ログインそのものは Firebase Authentication が担当します。このテーブルは「アプリの中のプロフィール」です。
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | ユーザー ID |
+| firebase_uid | text | NOT NULL, UNIQUE | Firebase の uid。リクエストのたびにこれで本人を探す |
+| display_name | text | NOT NULL, 1〜30 文字 | 表示名 |
+| avatar_url | text | | アイコン画像の URL |
+| bio | text | NOT NULL, 既定 ''、500 文字まで | 自己紹介 |
+| height_cm | smallint | 100〜230 | 身長。初期設定で入れる（未設定のあいだは null） |
+| gender | text | NOT NULL, 既定 'unspecified'、CHECK | `male` / `female` / `other` / `unspecified` |
+| notification_frequency | text | NOT NULL, 既定 'weekly'、CHECK | 「あなたが持っていそうな物」通知の頻度。`off` オフ / `weekly` 週1回（初期設定）/ `daily` 毎日 / `on_rank_in` 自分に合うジャンルがランキングに入るたび（詳しくは 4.6） |
+| onboarded_at | timestamptz | | 初期設定（身長・性別）を終えた時刻。null なら初期設定画面へ |
+| created_at | timestamptz | NOT NULL, 既定 now() | 作成時刻 |
+| updated_at | timestamptz | NOT NULL, 既定 now() | 更新時刻（トリガーで自動更新） |
+
+### 1.2 categories / colors（マスタ）
+
+| テーブル | カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- | --- |
+| categories | code | text | PK | `jacket` など |
+| | parent_code | text | FK → categories.code | 親カテゴリ（`outerwear` など）。親自身は null |
+| | name_ja | text | NOT NULL | 表示名 |
+| | sort_order | smallint | NOT NULL, 既定 0 | 並び順 |
+| colors | code | text | PK | `black` など |
+| | name_ja | text | NOT NULL | 表示名（ブラック） |
+| | hex | text | NOT NULL, `#RRGGBB` 形式 | 色見本 |
+| | sort_order | smallint | NOT NULL, 既定 0 | 並び順 |
+
+初期データは DDL に入っています（親 5 件・子 16 件・色 14 色）。**需要の集計は子カテゴリの粒度**で行います。
+
+### 1.3 items（商品）
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | 商品 ID |
+| seller_id | uuid | NOT NULL, FK → users | 出品者 |
+| status | text | NOT NULL, CHECK | `standby` スタンバイ（持ち物として登録だけ）/ `listed` 出品中 / `sold` 売り切れ / `suspended` 運営が停止 |
+| title | text | NOT NULL, 1〜40 文字 | 商品名 |
+| description | text | NOT NULL, 既定 ''、1000 文字まで | 説明 |
+| category_code | text | NOT NULL, FK → categories | カテゴリ |
+| color_code | text | FK → colors | 色 |
+| brand | text | 50 文字まで | ブランド（自由入力） |
+| size_label | text | 20 文字まで | サイズ表記（`M`、`26.5cm` など） |
+| condition | smallint | NOT NULL, 1〜6 | 状態（6 段階） |
+| price | integer | 300〜9,999,999 | 価格（円）。スタンバイ中は null 可 |
+| shipping_method | text | CHECK | `anonymous_small` 匿名配送(小) / `anonymous_large` 匿名配送(大) / `postal` 郵便 / `courier` 宅配便 |
+| gender_target | text | NOT NULL, 既定 'unisex' | `mens` / `womens` / `unisex` |
+| fit_height_min | smallint | 100〜230 | 合う身長の下限（AI が推定） |
+| fit_height_max | smallint | 100〜230 | 合う身長の上限（AI が推定） |
+| fit_height_source | text | `ai` / `seller` | 身長の幅を決めたのが AI か出品者か |
+| source_ai_job_id | uuid | FK → ai_jobs, ON DELETE SET NULL | AI 下書きから作った場合、その記録 |
+| listed_at | timestamptz | | 出品した時刻（新着順に使う） |
+| sold_at | timestamptz | | 売れた時刻 |
+| created_at / updated_at | timestamptz | NOT NULL | 作成・更新時刻 |
+
+テーブル全体の制約：
+
+- `UNIQUE (id, seller_id)`：取引と DM から「この商品の、この出品者」という組で参照するため（後述）。
+- 合う身長は「下限と上限の両方ある」か「両方ない」のどちらか。下限 ≤ 上限。
+- `standby` と `suspended` 以外では、価格と配送方法と `listed_at` が必須。`sold` なら `sold_at` が必須。
+
+### 1.4 item_media（写真・動画）
+
+写真は**商品を作る前に**アップロードします（AI 下書きに使うため）。なので `item_id` は最初 null で、商品を作った瞬間に紐づけます。
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | メディア ID |
+| owner_id | uuid | NOT NULL, FK → users (CASCADE) | アップロードした人 |
+| item_id | uuid | FK → items (CASCADE) | 紐づく商品。未紐づけなら null |
+| media_type | text | NOT NULL, `photo` / `video` | 種類 |
+| storage_path | text | NOT NULL, UNIQUE | Cloud Storage 内の場所（例：`media/{ownerId}/{mediaId}.jpg`） |
+| content_type | text | NOT NULL | `image/jpeg`、`video/mp4` など |
+| size_bytes | bigint | NOT NULL, > 0 | ファイルの大きさ |
+| position | smallint | 0〜10 | 並び順（0 が一番上）。商品に紐づいたら必須 |
+| upload_status | text | NOT NULL, 既定 'pending' | `pending` URL 発行済み / `uploaded` アップロード確認済み |
+| thumbnail_path | text | | 動画のサムネイル |
+| duration_sec | smallint | 1〜180、動画のみ | 動画の長さ（秒） |
+| created_at | timestamptz | NOT NULL | 作成時刻 |
+
+**URL ではなく「保存場所（パス）」を持つ理由**：バケット名や配信方法（公開 URL・署名付き URL・CDN）を後から変えても、DB を直さずに済むからです。表示用 URL は Go 側で `https://storage.googleapis.com/{bucket}/{storage_path}` のように組み立てます。
+
+制約：同じ商品で `position` は重ならない（部分 UNIQUE）。**動画は 1 商品 1 本まで**（部分 UNIQUE）。
+
+### 1.5 likes（いいね）
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| user_id | uuid | PK の一部, FK → users (CASCADE) | いいねした人 |
+| item_id | uuid | PK の一部, FK → items (CASCADE) | 商品 |
+| created_at | timestamptz | NOT NULL | いいねした時刻 |
+
+主キーが `(user_id, item_id)` なので、同じ人が同じ商品に 2 回いいねできません。
+
+### 1.6 saved_searches（保存した検索条件）
+
+検索画面の絞り込み項目をそのままカラムにしています（JSON 1 個にまとめるより、新着との照合を SQL で書きやすいため）。
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | |
+| user_id | uuid | NOT NULL, FK → users (CASCADE) | 保存した人 |
+| name | text | NOT NULL, 1〜40 文字 | 条件の名前（例：「黒ジャケット 170」） |
+| keyword | text | 100 文字まで | キーワード |
+| category_code | text | FK → categories | カテゴリ |
+| color_code | text | FK → colors | 色 |
+| size_label | text | 20 文字まで | サイズ表記 |
+| height_cm | smallint | 100〜230 | 身長で絞り込んだ値 |
+| gender_target | text | `mens` / `womens` / `unisex` | 対象 |
+| condition_min | smallint | 1〜6 | 最低限ほしい状態（`items.condition <= condition_min`） |
+| price_min / price_max | integer | ≥ 0、min ≤ max | 価格帯 |
+| notify_enabled | boolean | NOT NULL, 既定 **false** | 新着の通知を受け取るか（**買い手がオンにしたときだけ**通知する、という要件のため既定はオフ） |
+| last_checked_at | timestamptz | NOT NULL | 新着との照合を最後にした時刻 |
+| created_at | timestamptz | NOT NULL | |
+
+### 1.7 demand_event_weights（需要の行動と重み）
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| event_type | text | PK | 行動の種類 |
+| weight | smallint | NOT NULL, > 0 | 重み |
+| description_ja | text | NOT NULL | 説明 |
+
+初期データ：
+
+| event_type | weight | 意味 |
+| --- | --- | --- |
+| save | 3 | 検索条件を保存した |
+| zero_result | 3 | 検索したが 0 件だった（「欲しいのに無い」一番強い合図） |
+| like | 2 | いいねした |
+| filtered_search | 2 | 絞り込み検索をした |
+| view | 1 | 商品を見た |
+
+**重みを Go のコードではなくテーブルに置く理由**：`search_events.event_type` の外部キーとして「ありえない行動名」を防げる／デモ前に重みを調整したくなっても SQL 1 行で変えられる／集計 SQL が `JOIN` 1 つで書ける、の 3 つです。
+
+### 1.8 search_events（暗黙の需要ログ）★この アプリの心臓部
+
+買い手の行動を「正規化した条件」として 1 行ずつ記録します。**画面にも API にも生のまま出しません**（出すのは集計した人数だけ）。
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | bigint | PK（連番） | |
+| user_id | uuid | NOT NULL, FK → users (CASCADE) | 行動した人（人数を数えるため。外には出さない） |
+| event_type | text | NOT NULL, FK → demand_event_weights | 行動の種類 |
+| category_code | text | FK → categories | 正規化済みカテゴリ |
+| color_code | text | FK → colors | 正規化済みの色 |
+| height_bucket | smallint | 100〜230 かつ 5 の倍数 | 身長のまとまり（170 = 168〜172cm） |
+| height_source | text | `filter` / `profile` | 身長が「絞り込みで指定された」のか「本人のプロフィールから補った」のか |
+| gender_target | text | `mens` / `womens` / `unisex` | 対象 |
+| condition_min | smallint | 1〜6 | 最低限ほしい状態 |
+| price_min / price_max | integer | ≥ 0、min ≤ max | 価格帯（予算の目安に使う） |
+| raw_keyword | text | 100 文字まで | 入力されたままのキーワード（正規化の検証用） |
+| result_count | integer | ≥ 0 | 検索結果の件数（検索のときだけ） |
+| item_id | uuid | FK → items (SET NULL) | いいね・閲覧のときの商品 |
+| saved_search_id | uuid | FK → saved_searches (SET NULL) | 保存のときの条件 |
+| created_at | timestamptz | NOT NULL | 行動した時刻 |
+
+**各項目の埋め方**（Go の usecase で行う）：
+
+| 行動 | カテゴリ・色・対象 | 身長のまとまり |
+| --- | --- | --- |
+| 検索・0 件・保存 | 絞り込み条件 ＋ キーワードを Gemini で正規化した結果 | 絞り込みに身長があればそれ（`filter`）、なければ本人のプロフィール身長（`profile`） |
+| いいね・閲覧 | その商品のカテゴリ・色・対象 | 本人のプロフィール身長（`profile`） |
+
+- 身長を本人のプロフィールから補うのは、「服を探す人はたいてい自分の体に合う物を探している」からです。補ったかどうかは `height_source` に残すので、あとで分けて分析できます。
+- 自分の商品を見たとき・2 ページ目以降を読み込んだときは記録しません（水増し防止）。
+- 保存期間は 90 日（集計は 30 日分。余裕を持たせて、それより古い行は定期ジョブで削除）。
+
+### 1.9 search_keyword_normalizations（キーワード正規化のキャッシュ）
+
+「黒 ジャケット」「ブラックのジャケット」「black jacket」を毎回 Gemini に聞くと遅くてお金もかかるので、結果を覚えておきます。
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| keyword_key | text | PK | 入力を整えた文字列（全角半角をそろえ（NFKC）、小文字化、空白を 1 つに） |
+| category_code | text | FK → categories | 正規化結果のカテゴリ |
+| color_code | text | FK → colors | 正規化結果の色 |
+| gender_target | text | CHECK | 正規化結果の対象 |
+| height_cm | smallint | 100〜230 | キーワードに身長が入っていた場合（「170くらい」→ 170） |
+| brand | text | 50 文字まで | 見つかったブランド名 |
+| remaining_keyword | text | NOT NULL, 既定 '' | カテゴリ・色に変換できなかった残りの言葉（タイトル検索に使う） |
+| ai_job_id | uuid | FK → ai_jobs (SET NULL) | 正規化したときの AI の記録 |
+| created_at | timestamptz | NOT NULL | |
+
+### 1.10 demand_scores_live（ビュー）と demand_snapshots（保存テーブル）
+
+#### どちらを選んだか：**「ビュー ＋ スナップショット用の普通のテーブル」**
+
+| 案 | 良い点 | 困る点 |
+| --- | --- | --- |
+| A. 普通のビューだけ | いつも最新 | 画面を開くたびに 30 日分のログを全部集計 → 重い |
+| B. マテリアライズドビュー | SQL 1 つで済む。`REFRESH` で更新 | 上書きなので**過去の順位が残らない**。「今週 1 位」「先週から↑3」が作れない |
+| **C. ビュー（計算式）＋ テーブル（結果の保存）** ← 採用 | 計算式はビュー 1 か所にまとまる。結果は時刻つきで残るので順位の変化・通知の重複防止に使える。画面は小さいテーブルを読むだけなので速い | 定期的に書き写すジョブが必要 |
+
+- `demand_scores_live`（ビュー）：**計算のしかた**だけを持つ。いまの瞬間のスコア。
+- `demand_snapshots`（テーブル）：15 分ごとに定期ジョブ（Cloud Scheduler → `POST /internal/jobs/refresh-demand`）がビューの結果に順位をつけて書き写す。35 日より古い行は削除。
+
+`demand_snapshots` のカラム：
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | bigint | PK（連番） | |
+| snapshot_at | timestamptz | NOT NULL | 集計した時刻（同じ回の行は全部同じ値） |
+| rank | integer | NOT NULL, ≥ 1 | その回の順位。`UNIQUE (snapshot_at, rank)` |
+| category_code | text | NOT NULL, FK → categories | カテゴリ |
+| color_code | text | FK → colors | 色（null ＝ 色の指定なし） |
+| height_bucket | smallint | 5 の倍数 | 身長のまとまり（null ＝ 身長の指定なし） |
+| gender_target | text | CHECK | 対象（null ＝ 指定なし） |
+| people_count | integer | NOT NULL, ≥ 1 | 探している人数（正確な値。**API で出すときに 3 人未満は「少数」に置きかえる**） |
+| score | numeric(10,3) | NOT NULL, ≥ 0 | 重みと時間の減衰を入れたスコア（並び順に使う） |
+| budget_median | integer | ≥ 0 | 予算の中心（1 人ごとの予算の中央値） |
+| condition_min_mode | smallint | 1〜6 | いちばん多かった「最低限ほしい状態」 |
+
+`UNIQUE NULLS NOT DISTINCT (snapshot_at, category_code, color_code, height_bucket, gender_target)`：null（指定なし）どうしも「同じ」とみなして重複を防ぎます（PostgreSQL 15 以上の機能）。
+
+### 1.11 notifications（通知）
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | |
+| user_id | uuid | NOT NULL, FK → users (CASCADE) | 受け取る人 |
+| type | text | NOT NULL, CHECK | `likely_item` あなたが持っていそうな物 / `standby_demand` スタンバイ品に需要が来た / `saved_search_match` 保存条件に合う新着 / `transaction` 取引の進み / `dm_message` DM / `review` 評価が届いた |
+| title | text | NOT NULL, 1〜100 文字 | 見出し |
+| body | text | NOT NULL, 500 文字まで | 本文 |
+| link_path | text | | 押したときに開く画面（例：`/hot`、`/transactions/{id}`） |
+| payload | jsonb | NOT NULL, 既定 '{}' | 画面で使う追加データ（順位・カテゴリなど） |
+| dedupe_key | text | | 重複防止のキー（例：`likely:2026-W44`） |
+| read_at | timestamptz | | 既読にした時刻 |
+| created_at | timestamptz | NOT NULL | |
+
+`UNIQUE (user_id, type, dedupe_key)`：同じ通知を 2 回送らない。定期ジョブは `INSERT ... ON CONFLICT DO NOTHING` で入れるだけでよくなります。
+
+### 1.12 transactions（取引）
+
+取引の流れ：**購入 → 発送 → 受取評価（買い手） → 出品者評価 → 取引完了**
+
+| status | 意味 | 次に動く人 |
+| --- | --- | --- |
+| `purchased` | 購入された（疑似決済済み） | 出品者が発送 |
+| `shipped` | 発送された | 買い手が受け取って評価 |
+| `received` | 買い手が受取評価をした | 出品者が評価 |
+| `completed` | 出品者も評価した → 取引完了 | なし |
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | |
+| item_id | uuid | NOT NULL, UNIQUE | 商品（1 商品 1 取引） |
+| buyer_id | uuid | NOT NULL, FK → users | 買い手 |
+| seller_id | uuid | NOT NULL, FK → users | 出品者 |
+| price | integer | NOT NULL, 300〜9,999,999 | 購入時の価格（あとで商品の価格が変わっても残る） |
+| shipping_method | text | NOT NULL, CHECK | 購入時の配送方法 |
+| status | text | NOT NULL, 既定 'purchased' | 上の表 |
+| purchased_at | timestamptz | NOT NULL | 購入時刻 |
+| shipped_at | timestamptz | | 発送時刻 |
+| received_at | timestamptz | | 受取評価の時刻（＝買い手の評価時刻） |
+| seller_reviewed_at | timestamptz | | 出品者評価の時刻 |
+| completed_at | timestamptz | | 取引完了の時刻 |
+
+制約：
+
+- `FOREIGN KEY (item_id, seller_id) REFERENCES items (id, seller_id)`：**「その商品の本当の出品者」以外が seller_id に入らない**ことを DB が保証します。
+- 買い手 ≠ 出品者。
+- 状態と時刻が矛盾しない（例：`shipped` なのに `shipped_at` が空、を禁止）。
+- `seller_reviewed_at` と `completed_at` を分けているのは、段階3 の「配達完了から 48 時間で自動完了」（出品者評価なしで完了）に備えるためです。
+
+### 1.13 reviews（評価）
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | |
+| transaction_id | uuid | NOT NULL, FK → transactions | どの取引の評価か |
+| reviewer_id | uuid | NOT NULL, FK → users | 評価した人 |
+| reviewee_id | uuid | NOT NULL, FK → users | 評価された人 |
+| reviewer_role | text | NOT NULL, `buyer` / `seller` | 評価した人の立場 |
+| rating | text | NOT NULL, `good` / `bad` | 良かった / 残念だった（今のメルカリと同じ 2 択） |
+| comment | text | NOT NULL, 300 文字まで | コメント |
+| created_at | timestamptz | NOT NULL | |
+
+`UNIQUE (transaction_id, reviewer_role)`：1 つの取引で、買い手・出品者がそれぞれ 1 回だけ評価できます。
+
+### 1.14 dm_threads / dm_messages（DM）
+
+DM は**商品ごと・買い手ごと**に 1 スレッド。**買い手からしか始められません。**
+
+`dm_threads`：
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | |
+| item_id | uuid | NOT NULL | どの商品についての DM か |
+| buyer_id | uuid | NOT NULL, FK → users | スレッドを始めた人（＝買い手） |
+| seller_id | uuid | NOT NULL, FK → users | 出品者 |
+| buyer_last_read_at | timestamptz | | 買い手が最後に読んだ時刻（未読数の計算用） |
+| seller_last_read_at | timestamptz | | 出品者が最後に読んだ時刻 |
+| last_message_at | timestamptz | NOT NULL | 最後のメッセージの時刻（一覧の並び順） |
+| created_at | timestamptz | NOT NULL | |
+
+「買い手からのみ開始」を守るしくみ：
+
+1. API は「商品ページから DM を始める」入口 1 つだけ。始めた人を必ず `buyer_id` に入れ、`seller_id` は商品から取る。
+2. `FOREIGN KEY (item_id, seller_id) REFERENCES items (id, seller_id)` で、seller_id が本当にその商品の出品者であることを DB が保証。
+3. `CHECK (buyer_id <> seller_id)` で、出品者が自分の商品にスレッドを作ることを DB が拒否。
+4. `UNIQUE (item_id, buyer_id)` で、同じ人が同じ商品に 2 つ作れない。
+
+→ 出品者が買い手に「先に」話しかける方法が、API にも DB にも存在しません。
+
+`dm_messages`：
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | |
+| thread_id | uuid | NOT NULL, FK → dm_threads (CASCADE) | スレッド |
+| sender_id | uuid | NOT NULL, FK → users | 送った人（スレッドの買い手か出品者のどちらか。usecase で確認） |
+| body | text | NOT NULL, 1〜1000 文字 | 本文 |
+| created_at | timestamptz | NOT NULL | |
+
+### 1.15 ai_jobs（Gemini の呼び出し記録）
+
+Gemini に「何を渡して」「何が返ってきて」「何秒かかって」「何トークン使ったか」を全部残します。プロンプトを直したときに前後を比べられ、審査でも「AI の使い方を測っている」と説明できます。動画解析は時間がかかるので、このテーブルを**非同期処理の状態管理**にも使います。
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK | ジョブ ID |
+| user_id | uuid | FK → users (SET NULL) | 依頼した人（システムの処理なら null） |
+| job_type | text | NOT NULL, CHECK | `listing_draft_photo` 写真から下書き / `listing_draft_video` 動画から下書き / `search_normalize` キーワード正規化 |
+| status | text | NOT NULL, 既定 'pending' | `pending` 待ち / `running` 実行中 / `succeeded` 成功 / `failed` 失敗 |
+| model | text | NOT NULL | 使ったモデル名（例：`gemini-2.5-flash`） |
+| prompt_version | text | NOT NULL | プロンプトの版（例：`listing_draft_v3`） |
+| input | jsonb | NOT NULL | 渡したもの（メディア ID・キーワードなど。画像そのものは入れない） |
+| output | jsonb | | 返ってきた JSON |
+| error_message | text | | 失敗したときの理由 |
+| input_tokens / output_tokens | integer | ≥ 0 | 使ったトークン数 |
+| latency_ms | integer | ≥ 0 | かかった時間（ミリ秒） |
+| created_at / started_at / finished_at | timestamptz | | 依頼・開始・終了の時刻 |
+
+---
+
+## 2. ER 図
+
+```mermaid
+erDiagram
+    users ||--o{ items : "出品する"
+    users ||--o{ item_media : "アップロードする"
+    items ||--o{ item_media : "持つ"
+    users ||--o{ likes : "いいねする"
+    items ||--o{ likes : "いいねされる"
+    users ||--o{ saved_searches : "保存する"
+    users ||--o{ search_events : "行動する"
+    demand_event_weights ||--o{ search_events : "重みを決める"
+    items |o--o{ search_events : "見られる"
+    saved_searches |o--o{ search_events : "保存として記録"
+    categories ||--o{ items : "分類する"
+    colors |o--o{ items : "色を表す"
+    categories |o--o{ categories : "親子"
+    categories ||--o{ demand_snapshots : "集計される"
+    users ||--o{ notifications : "受け取る"
+    items ||--o| transactions : "購入される"
+    users ||--o{ transactions : "買う・売る"
+    transactions ||--o{ reviews : "評価される"
+    items ||--o{ dm_threads : "問い合わせされる"
+    users ||--o{ dm_threads : "買い手として始める"
+    dm_threads ||--o{ dm_messages : "含む"
+    users ||--o{ ai_jobs : "依頼する"
+    ai_jobs |o--o{ items : "下書きを作る"
+    ai_jobs |o--o{ search_keyword_normalizations : "正規化する"
+
+    users {
+        uuid id PK
+        text firebase_uid UK
+        text display_name
+        smallint height_cm
+        text gender
+        text notification_frequency
+        timestamptz onboarded_at
+    }
+    items {
+        uuid id PK
+        uuid seller_id FK
+        text status
+        text title
+        text category_code FK
+        text color_code FK
+        text brand
+        text size_label
+        smallint condition
+        int price
+        text gender_target
+        smallint fit_height_min
+        smallint fit_height_max
+        uuid source_ai_job_id FK
+        timestamptz listed_at
+    }
+    item_media {
+        uuid id PK
+        uuid owner_id FK
+        uuid item_id FK
+        text media_type
+        text storage_path UK
+        smallint position
+        text upload_status
+    }
+    likes {
+        uuid user_id PK
+        uuid item_id PK
+        timestamptz created_at
+    }
+    saved_searches {
+        uuid id PK
+        uuid user_id FK
+        text keyword
+        text category_code FK
+        text color_code FK
+        smallint height_cm
+        int price_min
+        int price_max
+        bool notify_enabled
+    }
+    demand_event_weights {
+        text event_type PK
+        smallint weight
+    }
+    search_events {
+        bigint id PK
+        uuid user_id FK
+        text event_type FK
+        text category_code FK
+        text color_code FK
+        smallint height_bucket
+        text gender_target
+        smallint condition_min
+        int price_min
+        int price_max
+        text raw_keyword
+        int result_count
+        timestamptz created_at
+    }
+    search_keyword_normalizations {
+        text keyword_key PK
+        text category_code FK
+        text color_code FK
+        uuid ai_job_id FK
+    }
+    demand_snapshots {
+        bigint id PK
+        timestamptz snapshot_at
+        int rank
+        text category_code FK
+        text color_code FK
+        smallint height_bucket
+        text gender_target
+        int people_count
+        numeric score
+        int budget_median
+    }
+    categories {
+        text code PK
+        text parent_code FK
+        text name_ja
+    }
+    colors {
+        text code PK
+        text name_ja
+        text hex
+    }
+    notifications {
+        uuid id PK
+        uuid user_id FK
+        text type
+        text dedupe_key
+        timestamptz read_at
+    }
+    transactions {
+        uuid id PK
+        uuid item_id FK
+        uuid buyer_id FK
+        uuid seller_id FK
+        int price
+        text status
+        timestamptz shipped_at
+        timestamptz received_at
+        timestamptz completed_at
+    }
+    reviews {
+        uuid id PK
+        uuid transaction_id FK
+        uuid reviewer_id FK
+        uuid reviewee_id FK
+        text reviewer_role
+        text rating
+    }
+    dm_threads {
+        uuid id PK
+        uuid item_id FK
+        uuid buyer_id FK
+        uuid seller_id FK
+        timestamptz last_message_at
+    }
+    dm_messages {
+        uuid id PK
+        uuid thread_id FK
+        uuid sender_id FK
+        text body
+    }
+    ai_jobs {
+        uuid id PK
+        uuid user_id FK
+        text job_type
+        text status
+        text model
+        text prompt_version
+        jsonb input
+        jsonb output
+        int latency_ms
+    }
+```
+
+（`demand_scores_live` はビューなので図には入れていません。`search_events` と `demand_event_weights` から計算されます。）
+
+---
+
+## 3. インデックス設計
+
+PostgreSQL は**外部キーに自動でインデックスを作りません**。なので「よく検索する列」「並び替える列」を考えて、必要な分だけ作ります。逆に、書き込みが多いログ（`search_events`）にはインデックスを増やしすぎないようにします（1 つ増えるごとに書き込みが遅くなるため）。
+
+| インデックス | 対象 | 使う場面・理由 |
+| --- | --- | --- |
+| `users.firebase_uid` (UNIQUE) | users | **全リクエスト**で「トークンの uid → ユーザー」を探す |
+| `users_notification_frequency_idx` (notification_frequency) WHERE オフ以外 かつ 身長あり | users | 通知ジョブが「毎日の人」「週1の人」「ランクインのたびの人」だけを取り出す |
+| `items_listed_new_idx` (listed_at DESC) WHERE status='listed' | items | ホームの新着一覧。売り切れ・スタンバイを最初から除いた**部分インデックス**なので小さくて速い |
+| `items_listed_price_idx` (price) WHERE status='listed' | items | 価格の安い順・高い順 |
+| `items_listed_filter_idx` (category_code, color_code, gender_target) WHERE status='listed' | items | 絞り込み検索。「カテゴリ → 色 → 対象」の順に絞ることが多いのでこの順番 |
+| `items_standby_match_idx` (同上) WHERE status='standby' | items | 需要ランキングとスタンバイ品の照合（「あなたのスタンバイ品に需要が来ました」） |
+| `items_seller_idx` (seller_id, status, created_at DESC) | items | マイページの「出品中・スタンバイ・売り切れ」タブ |
+| `items_title_trgm_idx` GIN (title gin_trgm_ops) | items | キーワードの部分一致 `title ILIKE '%ジャケ%'`。普通の B-tree は前方一致しか速くできないので、文字を 3 文字ずつに分けて索引する pg_trgm を使う |
+| `items_id_seller_uq` (id, seller_id) UNIQUE | items | 取引・DM の複合外部キーの参照先（このためだけに必要） |
+| `item_media_item_position_uq` (item_id, position) | item_media | 商品の写真を順番どおりに取る ＋ 順番の重複防止 |
+| `item_media_one_video_uq` (item_id) WHERE video | item_media | 動画 1 本までの保証 |
+| `item_media_unattached_idx` (created_at) WHERE item_id IS NULL | item_media | 24 時間たっても商品に紐づかなかった「捨てられた写真」を掃除するジョブ |
+| `likes_user_created_idx` (user_id, created_at DESC) | likes | 「いいねした商品」一覧を新しい順に |
+| `likes_item_idx` (item_id) | likes | 商品ごとのいいね数 |
+| `saved_searches_user_idx` (user_id, created_at DESC) | saved_searches | 保存した条件の一覧 |
+| `saved_searches_notify_idx` (category_code) WHERE notify_enabled | saved_searches | 新着が出たとき「通知オンでこのカテゴリを待っている条件」だけを探す |
+| **`search_events_created_idx` (created_at)** | search_events | **需要集計の「過去 30 日」**。30 日より前の行を読まずに済む。90 日を過ぎた行の削除にも使う |
+| **`search_events_category_created_idx` (category_code, created_at)** | search_events | 商品 1 つ分の需要（「この商品を探している人 N 人」）をリアルタイムに数えるとき。カテゴリで絞ってから 30 日で絞る |
+| `search_events_user_created_idx` (user_id, created_at DESC) | search_events | 「あなたの検索から生まれた新着」：本人の最近の検索条件を取る |
+| `demand_snapshots_rank_uq` (snapshot_at, rank) | demand_snapshots | ランキング画面：最新回を順位順に読む |
+| `demand_snapshots_match_idx` (snapshot_at, height_bucket, gender_target) | demand_snapshots | 「あなたが持っていそうな物」：最新回から本人の身長・性別に合う行だけ取る |
+| `notifications_user_created_idx` (user_id, created_at DESC) | notifications | 通知一覧 |
+| `notifications_user_unread_idx` (user_id) WHERE read_at IS NULL | notifications | 未読バッジの数（未読だけの小さな部分インデックス） |
+| `transactions_buyer_idx` / `transactions_seller_idx` | transactions | マイページの購入履歴・販売履歴 |
+| `reviews_reviewee_idx` (reviewee_id, created_at DESC) | reviews | プロフィールの評価一覧 |
+| `dm_threads_buyer_idx` / `dm_threads_seller_idx` (… , last_message_at DESC) | dm_threads | DM 一覧を新しい順に |
+| `dm_messages_thread_created_idx` (thread_id, created_at DESC) | dm_messages | スレッドのメッセージを新しい順に・さかのぼって読む |
+| `ai_jobs_user_created_idx` / `ai_jobs_type_created_idx` | ai_jobs | 自分の AI ジョブの確認／種類ごとの速度・失敗率の分析 |
+
+**身長 5cm 刻みについて**：`search_events` には生の身長ではなく `height_bucket`（5 の倍数）を最初から入れます。こうすると集計で `GROUP BY height_bucket` するだけで済み、関数インデックスもいりません。生の身長を残さないので、個人が特定されにくくなる効果もあります。
+
+**将来データが増えたら**：`search_events` は「時刻順に追記されるだけ」のテーブルなので、`created_at` の B-tree を BRIN インデックス（とても小さい範囲索引）に変える、月ごとにパーティション分割する、などで対応できます。ハッカソンの規模では B-tree で十分です。
+
+---
+
+## 4. 需要の計算方法
+
+### 4.1 ルール（要件定義 5 章のおさらい）
+
+1. 数えるのは**人数**。同じ人が何回検索しても 1 人。
+2. 行動に重みがある（保存・0 件 = 3、いいね・絞り込み = 2、閲覧 = 1）。
+3. 期間は過去 30 日。**古いほど弱く**（7 日たつと半分、14 日で 4 分の 1）。
+4. 需要の単位は「カテゴリ × 色 × 身長のまとまり × 対象」。状態と予算は、その単位の「性質」として一緒に出す。
+5. **3 人未満は「少数」**と表示（人数も予算も出さない）。
+
+### 4.2 スコアの式
+
+ある需要の単位（例：ジャケット・ブラック・170・メンズ）について：
+
+```
+1人ぶんの強さ = その人のその単位への行動のうち、いちばん大きい「重み × 0.5^(経過日数 / 7)」
+スコア       = 全員ぶんの「1人ぶんの強さ」の合計
+人数         = その単位に 1 回でも行動した人の数
+```
+
+「その人のいちばん強い行動だけ」を使うので、1 人が 100 回検索しても最大 3 点にしかなりません（**1 人で順位を操作できない**）。
+
+### 4.3 SQL（`demand_scores_live` ビューの中身）
+
+読みやすさのため型の変換（`::integer` など）を省いて載せています。正確な定義は DDL を見てください。
+
+```sql
+WITH recent AS (                      -- ① 過去30日の行動に「重み × 減衰」をつける
+    SELECT e.user_id, e.category_code, e.color_code, e.height_bucket, e.gender_target,
+           e.condition_min,
+           CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL
+                THEN (e.price_min + e.price_max) / 2
+                ELSE COALESCE(e.price_max, e.price_min) END            AS budget_point,
+           w.weight * power(0.5, EXTRACT(EPOCH FROM (now() - e.created_at)) / 86400.0 / 7.0)
+                                                                        AS decayed_weight
+    FROM search_events e
+    JOIN demand_event_weights w ON w.event_type = e.event_type
+    WHERE e.created_at >= now() - interval '30 days'
+      AND e.category_code IS NOT NULL
+),
+per_user AS (                         -- ② 1人1行にまとめる（同じ人の繰り返しは1人）
+    SELECT user_id, category_code, color_code, height_bucket, gender_target,
+           max(decayed_weight)                          AS user_score,
+           avg(budget_point)                            AS user_budget,
+           mode() WITHIN GROUP (ORDER BY condition_min) AS user_condition_min
+    FROM recent
+    GROUP BY user_id, category_code, color_code, height_bucket, gender_target
+)
+SELECT category_code, color_code, height_bucket, gender_target,   -- ③ 単位ごとに合計
+       count(*)                  AS people_count,
+       round(sum(user_score)::numeric, 3) AS score,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY user_budget) AS budget_median,  -- 予算の中心
+       mode() WITHIN GROUP (ORDER BY user_condition_min)        AS condition_min_mode
+FROM per_user
+GROUP BY category_code, color_code, height_bucket, gender_target;
+```
+
+- 予算の中心は**平均ではなく中央値**。1 人が「100 万円まで」と入れても引っぱられないため。
+- 色や身長を指定しなかった検索は、その列が null の行になります（例：「ジャケット・色指定なし・170cm 前後」）。
+
+### 4.4 スナップショットに書き写す（15 分ごとの定期ジョブ）
+
+```sql
+-- $1 = 今回の集計時刻（Go から渡す）
+INSERT INTO demand_snapshots
+    (snapshot_at, rank, category_code, color_code, height_bucket, gender_target,
+     people_count, score, budget_median, condition_min_mode)
+SELECT $1,
+       row_number() OVER (ORDER BY score DESC, people_count DESC, category_code),
+       category_code, color_code, height_bucket, gender_target,
+       people_count, score, budget_median, condition_min_mode
+FROM demand_scores_live;
+
+DELETE FROM demand_snapshots WHERE snapshot_at < now() - interval '35 days';
+```
+
+### 4.5 ランキング画面（近日ホットなジャンル）
+
+```sql
+SELECT s.*, c.name_ja AS category_name, col.name_ja AS color_name
+FROM demand_snapshots s
+JOIN categories c   ON c.code = s.category_code
+LEFT JOIN colors col ON col.code = s.color_code
+WHERE s.snapshot_at = (SELECT max(snapshot_at) FROM demand_snapshots)
+ORDER BY s.rank
+LIMIT 20;
+```
+
+**匿名性（k-匿名性、k = 3）は API で必ずかける**：
+
+| people_count | API が返す人数 | API が返す予算 |
+| --- | --- | --- |
+| 3 人以上 | `peopleCount: 12`、`peopleLabel: "12人"` | 500 円単位に丸めた中央値 |
+| 1〜2 人 | `peopleCount: null`、`peopleLabel: "少数"` | 出さない（null） |
+
+DB には正確な人数を持ちますが、**Go の demand usecase の 1 か所だけ**で「少数」に置きかえ、ほかの経路から正確な人数が漏れないようにします。前の回との順位の差（`previousRank`）は、24 時間前にいちばん近い回の同じ単位の `rank` と比べて出します。
+
+### 4.6 「あなたが持っていそうな物」
+
+考え方：**ホットなジャンルのうち、本人の身長のまとまり・性別に合うもの**＝本人の体に合う服なので、本人が持っている（または持っていた）可能性が高い。
+
+```sql
+-- $1 = ユーザー ID
+WITH me AS (
+    SELECT height_bucket(height_cm) AS bucket,
+           CASE gender WHEN 'male' THEN 'mens' WHEN 'female' THEN 'womens' END AS target
+    FROM users
+    WHERE id = $1
+),
+latest AS (
+    SELECT max(snapshot_at) AS at FROM demand_snapshots
+)
+SELECT s.*
+FROM demand_snapshots s, me, latest
+WHERE s.snapshot_at   = latest.at
+  AND s.height_bucket = me.bucket                -- 同じ 5cm のまとまり
+  AND (s.gender_target IS NULL                   -- 対象の指定なし
+       OR s.gender_target = 'unisex'             -- 男女兼用
+       OR s.gender_target = me.target)           -- 本人と同じ性別向け
+ORDER BY s.rank
+LIMIT 5;
+```
+
+- 性別が「回答しない」「その他」の人は `me.target` が null になり、**男女兼用と指定なしのジャンルだけ**が合います。
+- 身長が未設定なら `me.bucket` が null になり、何も返りません（画面で「身長を登録すると表示されます」と出す）。
+- 画面の文：「あなたと同じ 170cm 前後・男性向けの黒ジャケットが今週 1 位です」。
+
+#### 通知の頻度（`users.notification_frequency`）
+
+ユーザーがプロフィール設定で選びます。共通のルールは「**ランキング 20 位以内**」かつ「**3 人以上**（少数のジャンルでは通知しない）」かつ「本人の身長のまとまり・性別に合う」ことです。
+
+| 値 | 画面の表示 | いつ送るか | 1 回に送る内容 | 重複防止のキー（`dedupe_key`） |
+| --- | --- | --- | --- | --- |
+| `weekly`（初期設定） | 週1回 | 毎週月曜 9:00（日本時間） | 合うジャンルのうち一番上位の 1 件 | `likely:weekly:2026-W44`（ISO 週） |
+| `daily` | 毎日 | 毎日 9:00（日本時間） | 合うジャンルのうち一番上位の 1 件 | `likely:daily:2026-10-26`（日本時間の日付） |
+| `on_rank_in` | ランキングに入るたび | 15 分ごとの集計の直後 | **前回の集計では 20 位に入っていなかった**合うジャンル（入ってきたもの）1 件ずつ | `likely:rankin:{ジャンルのキー}:2026-10-26` |
+| `off` | オフ | 送らない | — | — |
+
+- 週1・毎日は、朝 9 時に動く別の定期ジョブ（`POST /internal/jobs/send-demand-digest`）が送ります。夜中に通知が飛ばないようにするためです。月曜以外は `weekly` の人を飛ばします。
+- `on_rank_in` で「ジャンルのキー」に日付を入れているのは、順位の境目を行ったり来たりするジャンルで 15 分ごとに通知が鳴るのを防ぐためです（**同じジャンルは 1 日 1 回まで**）。
+- どの頻度でも `UNIQUE (user_id, type, dedupe_key)` があるので、ジョブが 2 回動いても通知は 2 回送られません。
+
+週1・毎日の SQL（`$1` = 最新の集計時刻、`$2` = 対象の頻度、`$3` = dedupe_key）：
+
+```sql
+INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedupe_key)
+SELECT DISTINCT ON (u.id)                      -- 1人1件（一番上位のものだけ）
+       u.id, 'likely_item',
+       'あなたが持っていそうな物が人気です',
+       '…（Go 側で文を組み立てる）…',
+       '/hot',
+       jsonb_build_object('rank', s.rank, 'categoryCode', s.category_code, 'colorCode', s.color_code,
+                          'heightBucket', s.height_bucket, 'genderTarget', s.gender_target),
+       $3                                         -- 例：'likely:weekly:2026-W44'
+FROM users u
+JOIN demand_snapshots s
+  ON s.snapshot_at   = $1
+ AND s.height_bucket = height_bucket(u.height_cm)
+ AND (s.gender_target IS NULL OR s.gender_target = 'unisex'
+      OR s.gender_target = CASE u.gender WHEN 'male' THEN 'mens' WHEN 'female' THEN 'womens' END)
+WHERE u.notification_frequency = $2               -- 'weekly' または 'daily'
+  AND u.height_cm IS NOT NULL
+  AND s.rank <= 20
+  AND s.people_count >= 3
+ORDER BY u.id, s.rank
+ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
+```
+
+「ランキングに入るたび」の SQL（`$1` = 今回の集計時刻、`$2` = 前回の集計時刻）：
+
+```sql
+WITH entered AS (                                 -- 今回 20 位以内で、前回は 20 位以内になかったジャンル
+    SELECT cur.*
+    FROM demand_snapshots cur
+    WHERE cur.snapshot_at = $1
+      AND cur.rank <= 20
+      AND cur.people_count >= 3
+      AND NOT EXISTS (
+          SELECT 1 FROM demand_snapshots prev
+          WHERE prev.snapshot_at = $2
+            AND prev.rank <= 20
+            AND prev.category_code = cur.category_code
+            AND prev.color_code    IS NOT DISTINCT FROM cur.color_code      -- null どうしも同じとみなす
+            AND prev.height_bucket IS NOT DISTINCT FROM cur.height_bucket
+            AND prev.gender_target IS NOT DISTINCT FROM cur.gender_target)
+)
+INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedupe_key)
+SELECT u.id, 'likely_item', 'あなたに合うジャンルがランクインしました', '…', '/hot',
+       jsonb_build_object('rank', e.rank, 'categoryCode', e.category_code),
+       'likely:rankin:' || e.category_code || ':' || coalesce(e.color_code, '-') || ':'
+           || e.height_bucket || ':' || coalesce(e.gender_target, '-') || ':'
+           || to_char($1::timestamptz AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD')
+FROM users u
+JOIN entered e
+  ON e.height_bucket = height_bucket(u.height_cm)
+ AND (e.gender_target IS NULL OR e.gender_target = 'unisex'
+      OR e.gender_target = CASE u.gender WHEN 'male' THEN 'mens' WHEN 'female' THEN 'womens' END)
+WHERE u.notification_frequency = 'on_rank_in'
+  AND u.height_cm IS NOT NULL
+ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
+```
+
+（実際は title/body を Go で作るので、Go で対象を SELECT → 文を作る → INSERT の流れでもかまいません。重複防止は `dedupe_key` が DB で保証します。）
+
+**段階2：スタンバイ品への通知**も同じ形です。`items.status = 'standby'` の商品について、カテゴリ・色・対象が同じで、`fit_height_min <= height_bucket <= fit_height_max` のスナップショット行（3 人以上）があれば `standby_demand` 通知を `dedupe_key = 'standby:{itemId}:{週}'` で入れます。
+
+### 4.7 「あなたの検索から生まれた新着」（買い手への還元）
+
+本人の過去 30 日の `search_events`（`user_id, created_at` のインデックスで速く取れる）の条件と、**その行動のあとに出品された**商品（`items.listed_at > search_events.created_at`）を照合して一覧にします。保存条件で `notify_enabled = true` のものだけは通知（`saved_search_match`）も送ります。
+
+---
+
+## 5. データを守るための決まりごと（まとめ）
+
+- `search_events` の行・正確な人数は API で外に出さない。出すのは集計値だけ、3 人未満は「少数」。
+- 売り手 → 買い手への連絡手段は作らない（DM は DB の制約レベルで買い手からのみ）。
+- 買い手への通知は、買い手がオンにしたもの（`saved_searches.notify_enabled`）だけ。
+- 「あなたが持っていそうな物」通知は本人が選んだ頻度（`users.notification_frequency`）を守る。`off` なら送らない。
+- 古いログは消す：`search_events` 90 日、`demand_snapshots` 35 日。

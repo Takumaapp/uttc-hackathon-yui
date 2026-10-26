@@ -1,0 +1,721 @@
+# API 設計書：需要が見えるフリマ
+
+最終更新：2026-10-26 ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+
+---
+
+## 0. 共通のきまり
+
+| 項目 | きまり |
+| --- | --- |
+| ベース URL | 本番 `https://<Cloud Run の URL>/api`、手元 `http://localhost:8080/api` |
+| 形式 | リクエストもレスポンスも JSON（`Content-Type: application/json`）。キーは camelCase |
+| 認証 | `Authorization: Bearer <Firebase の ID トークン>`（1 章） |
+| ID | UUID の文字列 |
+| 時刻 | ISO 8601 の UTC（例：`"2026-10-26T03:00:00Z"`）。日本時間への変換は画面側 |
+| お金 | 整数（円） |
+| 一覧の続き | `?limit=20&cursor=<前回の nextCursor>`。レスポンスは `{ "items": [...], "nextCursor": "..." }`、最後なら `nextCursor: null` |
+| CORS | Vercel のドメイン（本番・プレビュー）と `http://localhost:5173` だけ許可 |
+
+### エラーの形（全 API 共通）
+
+```json
+{ "error": { "code": "VALIDATION_ERROR", "message": "価格は300円以上にしてください", "fields": { "price": "min_300" } } }
+```
+
+| HTTP | code | いつ |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | 入力がおかしい（`fields` にどの項目か） |
+| 401 | `UNAUTHENTICATED` | トークンがない・期限切れ・偽物 |
+| 403 | `USER_NOT_REGISTERED` | Firebase にはログインしたが、まだ `POST /auth/register` していない |
+| 403 | `FORBIDDEN` | 権限がない（他人の商品を編集など） |
+| 404 | `NOT_FOUND` | 見つからない（他人の非公開データも 404 にして存在を隠す） |
+| 409 | `CONFLICT` | 状態が合わない（売り切れを買う、二重発送など）。`code` はより具体的な名前にすることもある |
+| 429 | `RATE_LIMITED` | AI API の使いすぎ |
+| 502 | `AI_UNAVAILABLE` | Gemini が失敗・時間切れ |
+| 500 | `INTERNAL` | サーバーのバグ（中身は返さずログにだけ出す） |
+
+以下、各 API の「エラー」には、上の 401・500 以外で特に起きるものだけ書きます。
+
+### よく出てくる JSON の形
+
+**UserPublic**（他人から見えるプロフィール。身長・性別は**出さない**）
+
+```json
+{ "id": "u-1", "displayName": "たくま", "avatarUrl": null, "bio": "",
+  "reviewSummary": { "good": 12, "bad": 0 } }
+```
+
+**ItemSummary**（一覧用）
+
+```json
+{ "id": "i-1", "title": "黒のテーラードジャケット", "price": 4800, "status": "listed",
+  "thumbnailUrl": "https://storage.googleapis.com/<bucket>/media/u-1/m-1.jpg",
+  "hasVideo": true, "likeCount": 3, "listedAt": "2026-10-26T03:00:00Z" }
+```
+
+**ItemDetail**（詳細用。ItemSummary に足したもの）
+
+```json
+{ "id": "i-1", "title": "黒のテーラードジャケット", "description": "2回着用しました。",
+  "status": "listed", "price": 4800,
+  "category": { "code": "jacket", "nameJa": "ジャケット" },
+  "color": { "code": "black", "nameJa": "ブラック" },
+  "brand": "UNITED ARROWS", "sizeLabel": "M", "condition": 3,
+  "genderTarget": "mens", "fitHeight": { "min": 165, "max": 175, "source": "ai" },
+  "shippingMethod": "anonymous_small",
+  "media": [
+    { "id": "m-1", "type": "photo", "url": "https://...", "position": 0 },
+    { "id": "m-9", "type": "video", "url": "https://...", "thumbnailUrl": "https://...", "durationSec": 42, "position": 1 }
+  ],
+  "seller": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "reviewSummary": { "good": 12, "bad": 0 } },
+  "likeCount": 3, "likedByMe": false, "isMine": false,
+  "listedAt": "2026-10-26T03:00:00Z" }
+```
+
+**DemandGenre**（需要の 1 行。人数は 3 人未満なら隠す）
+
+```json
+{ "rank": 1, "previousRank": 3,
+  "category": { "code": "jacket", "nameJa": "ジャケット" },
+  "color": { "code": "black", "nameJa": "ブラック" },
+  "heightBucket": 170, "genderTarget": "mens",
+  "label": "ブラック・ジャケット・170cm前後・メンズ",
+  "peopleCount": 12, "peopleLabel": "12人",
+  "budgetCenter": 5000, "conditionMin": 3 }
+```
+
+3 人未満のとき：`"peopleCount": null, "peopleLabel": "少数", "budgetCenter": null`。この置きかえは demand usecase の 1 か所だけで行います。
+
+---
+
+## 1. 認証のしかた（採用：Firebase Authentication）
+
+**Firebase Authentication を使い、Go では ID トークンを確かめるだけにします。** 自分で JWT を作る方式だと、パスワードのハッシュ化・トークンの期限と更新・パスワード再設定メール・Google ログインなどを全部自分で正しく作る必要があり、1 つでも間違えるとそのまま穴になります。Firebase なら、ログイン画面の仕組みは React 側の Firebase SDK が持ち、Go 側は公式ライブラリ（`firebase.google.com/go/v4` の `VerifyIDToken`）で「このトークンは本物か・誰のものか」を確かめる数行だけで済みます。Cloud Run と同じ Google Cloud のプロジェクトで使え、無料枠で足り、Vercel（別ドメイン）からでも `Authorization` ヘッダーで送るだけなので Cookie のドメイン問題も起きません。初心者が限られた時間で「安全なログイン」を作る方法として、いちばん事故が少ない選択です。
+
+流れ：
+
+1. React：Firebase SDK でメール＋パスワード（または Google）でログイン → `getIdToken()` で ID トークンを取る（1 時間で切れるが SDK が自動で更新）。
+2. React：毎回 `Authorization: Bearer <IDトークン>` をつけて API を呼ぶ。
+3. Go：認証ミドルウェアがトークンを確かめ → `firebase_uid` で `users` を探し → `context` にユーザーを入れる。
+4. 初回だけ `users` に行がないので `403 USER_NOT_REGISTERED` → 画面が `POST /auth/register` → 初期設定（身長・性別）画面へ。
+
+ログアウトは React 側で Firebase SDK の `signOut()` を呼ぶだけ（API はいらない）。
+
+---
+
+## 2. エンドポイント一覧
+
+「認証」列：○ = 必須、△ = なくても使えるがあると中身が変わる、× = 不要。
+「需要ログ」列：★ = `search_events` に記録する（詳細は 3 章）。
+
+| グループ | メソッド・パス | 認証 | 需要ログ |
+| --- | --- | --- | --- |
+| ヘルスチェック | `GET /health` | × | |
+| 認証 | `POST /auth/register` | ○ | |
+| 自分 | `GET /users/me` | ○ | |
+| | `PATCH /users/me` | ○ | |
+| | `PATCH /users/me/settings` | ○ | |
+| ユーザー | `GET /users/{userId}` | △ | |
+| | `GET /users/{userId}/items` | △ | |
+| | `GET /users/{userId}/reviews` | △ | |
+| マスタ | `GET /categories`、`GET /colors` | × | |
+| メディア | `POST /media/upload-urls` | ○ | |
+| | `POST /media/{mediaId}/complete` | ○ | |
+| 商品 | `POST /items` | ○ | |
+| | `GET /items`（検索・一覧） | △ | ★ filtered_search / zero_result |
+| | `GET /items/{itemId}` | △ | ★ view |
+| | `PATCH /items/{itemId}` | ○ | |
+| | `DELETE /items/{itemId}` | ○ | |
+| | `GET /users/me/items` | ○ | |
+| | `GET /items/{itemId}/demand` | ○（出品者のみ） | |
+| | `GET /feed/from-my-searches` | ○ | |
+| いいね | `PUT /items/{itemId}/like` | ○ | ★ like |
+| | `DELETE /items/{itemId}/like` | ○ | |
+| | `GET /users/me/likes` | ○ | |
+| 保存した検索 | `GET /users/me/saved-searches` | ○ | |
+| | `POST /users/me/saved-searches` | ○ | ★ save |
+| | `PATCH /users/me/saved-searches/{id}` | ○ | |
+| | `DELETE /users/me/saved-searches/{id}` | ○ | |
+| 需要 | `GET /demand/rankings` | △ | |
+| | `GET /users/me/likely-items` | ○ | |
+| 通知 | `GET /users/me/notifications` | ○ | |
+| | `GET /users/me/notifications/unread-count` | ○ | |
+| | `POST /users/me/notifications/{id}/read` | ○ | |
+| | `POST /users/me/notifications/read-all` | ○ | |
+| 取引 | `POST /items/{itemId}/purchase` | ○ | |
+| | `GET /users/me/transactions` | ○ | |
+| | `GET /transactions/{txId}` | ○ | |
+| | `POST /transactions/{txId}/ship` | ○ | |
+| | `POST /transactions/{txId}/receive` | ○ | |
+| | `POST /transactions/{txId}/seller-review` | ○ | |
+| DM | `POST /items/{itemId}/dm-threads` | ○ | |
+| | `GET /users/me/dm-threads` | ○ | |
+| | `GET /dm-threads/{threadId}/messages` | ○ | |
+| | `POST /dm-threads/{threadId}/messages` | ○ | |
+| | `POST /dm-threads/{threadId}/read` | ○ | |
+| AI | `POST /ai/listing-drafts/photos` | ○ | |
+| | `POST /ai/listing-drafts/video` | ○ | |
+| | `GET /ai/jobs/{jobId}` | ○ | |
+| | `POST /ai/normalize-search` | ○ | |
+| 内部ジョブ | `POST /internal/jobs/refresh-demand` | Cloud Scheduler | |
+| | `POST /internal/jobs/send-demand-digest` | Cloud Scheduler | |
+| | `POST /internal/jobs/cleanup` | Cloud Scheduler | |
+
+---
+
+## 3. どの API が需要ログ（search_events）を記録するか
+
+| API | event_type | 記録する条件 | 記録しない場合 |
+| --- | --- | --- | --- |
+| `GET /items` | `zero_result`（重み 3） | ログイン中 ＋ 何か条件（キーワードか絞り込み）がある ＋ 結果 0 件 | 未ログイン、条件なし（ただの新着一覧）、2 ページ目以降（`cursor` あり） |
+| `GET /items` | `filtered_search`（重み 2） | 同上で結果 1 件以上 | 同上 |
+| `POST /users/me/saved-searches` | `save`（重み 3） | 保存に成功したとき | |
+| `PUT /items/{id}/like` | `like`（重み 2） | 新しくいいねしたとき | すでにいいね済み、自分の商品 |
+| `GET /items/{id}` | `view`（重み 1） | ログイン中、他人の商品 | 自分の商品、未ログイン |
+
+- 1 回の検索で記録するのは 1 行だけ（0 件なら `zero_result`、それ以外なら `filtered_search`）。
+- カテゴリ・色・対象は「絞り込み ＋ キーワードの正規化結果」から、身長は「絞り込み、なければ本人のプロフィール」から埋めます（db-design.md 1.8）。
+- 記録に失敗しても検索そのものは成功として返します（需要ログは「あると良い」もので、検索を止める理由にしない）。
+
+---
+
+## 4. 各 API の詳細
+
+### 4.1 認証・自分
+
+#### `POST /auth/register` — アプリのユーザーを作る
+
+Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んでも同じユーザーを返す（何度呼んでも安全）。
+
+```json
+// リクエスト
+{ "displayName": "たくま" }
+// レスポンス 201（作った）／ 200（すでにあった）
+{ "user": { "id": "u-1", "displayName": "たくま", "heightCm": null, "gender": "unspecified",
+            "notificationFrequency": "weekly", "onboarded": false } }
+```
+
+エラー：400 `VALIDATION_ERROR`（表示名が空・30 文字超）
+
+#### `GET /users/me` — 自分のプロフィール
+
+```json
+// レスポンス 200
+{ "user": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "bio": "",
+            "heightCm": 171, "gender": "male", "notificationFrequency": "weekly",
+            "onboarded": true, "createdAt": "2026-10-26T03:00:00Z" } }
+```
+
+エラー：403 `USER_NOT_REGISTERED`
+
+#### `PATCH /users/me` — プロフィールを直す（初期設定もこれ）
+
+送った項目だけ変わる。身長と性別がそろった時点で `onboarded_at` を入れる。
+
+```json
+// リクエスト
+{ "heightCm": 171, "gender": "male", "displayName": "たくま", "bio": "古着が好き" }
+// レスポンス 200
+{ "user": { "...": "GET /users/me と同じ形" } }
+```
+
+エラー：400（身長が 100〜230 の外、性別が `male/female/other/unspecified` 以外）
+
+#### `PATCH /users/me/settings` — 通知の設定
+
+「あなたが持っていそうな物」通知の頻度を選ぶ。
+
+| 値 | 意味 |
+| --- | --- |
+| `weekly` | 週1回（初期設定）。毎週月曜 9:00 に、合うジャンルの一番上位を 1 件 |
+| `daily` | 毎日 9:00 に 1 件 |
+| `on_rank_in` | 自分の身長・性別に合うジャンルがランキング（20 位以内）に入るたび。同じジャンルは 1 日 1 回まで |
+| `off` | 送らない |
+
+```json
+// リクエスト
+{ "notificationFrequency": "on_rank_in" }
+// レスポンス 200
+{ "settings": { "notificationFrequency": "on_rank_in" } }
+```
+
+エラー：400（上の 4 つ以外の値）
+
+> 身長が未登録のあいだは、どの頻度でも通知は届きません（合うジャンルを決められないため）。画面で「身長を登録すると通知が届きます」と案内する。
+
+### 4.2 他のユーザー・マスタ
+
+#### `GET /users/{userId}` — 公開プロフィール
+
+```json
+{ "user": { "id": "u-2", "displayName": "はなこ", "avatarUrl": null, "bio": "",
+            "reviewSummary": { "good": 5, "bad": 0 } } }
+```
+
+エラー：404
+
+#### `GET /users/{userId}/items?status=listed|sold` — その人の出品
+
+レスポンス：`{ "items": [ItemSummary...], "nextCursor": null }`（他人のスタンバイ品は出さない）
+
+#### `GET /users/{userId}/reviews` — 受けた評価
+
+```json
+{ "items": [ { "id": "r-1", "rating": "good", "comment": "丁寧な梱包でした", "reviewerRole": "buyer",
+               "reviewer": { "id": "u-3", "displayName": "じろう" }, "createdAt": "..." } ],
+  "nextCursor": null }
+```
+
+#### `GET /categories`、`GET /colors` — 選択肢
+
+```json
+{ "categories": [ { "code": "outerwear", "nameJa": "アウター",
+                    "children": [ { "code": "jacket", "nameJa": "ジャケット" } ] } ] }
+{ "colors": [ { "code": "black", "nameJa": "ブラック", "hex": "#000000" } ] }
+```
+
+### 4.3 メディア（写真・動画のアップロード）
+
+**ファイル本体は Go を通さず、ブラウザから Cloud Storage へ直接送ります**（署名付き URL）。Cloud Run は 1 リクエスト 32MB までという制限があり、動画を Go 経由で送ると重くて遅いためです。
+
+```
+① React → Go   : POST /media/upload-urls（「写真3枚上げたい」）
+② Go → React   : 15分だけ有効な「書き込み専用 URL」を返す（item_media に pending で記録）
+③ React → GCS  : その URL に PUT でファイルを直接送る
+④ React → Go   : POST /media/{id}/complete（「送り終わった」）→ Go が GCS にファイルがあるか確認して uploaded に
+⑤ React → Go   : POST /items または POST /ai/listing-drafts/... に mediaIds を渡す
+```
+
+読み出しは、商品の写真は誰でも見られるものなので**バケットを公開読み取り**にして普通の URL で表示します（署名は書き込みだけ）。
+注意：Cloud Run で署名付き URL を作るには、実行用サービスアカウントに「サービス アカウント トークン作成者」の権限が必要です。
+
+#### `POST /media/upload-urls`
+
+```json
+// リクエスト（写真は 1 回 10 枚まで、動画は 1 本）
+{ "files": [ { "mediaType": "photo", "contentType": "image/jpeg", "sizeBytes": 2345678 },
+             { "mediaType": "video", "contentType": "video/mp4", "sizeBytes": 45678901, "durationSec": 42 } ] }
+// レスポンス 201
+{ "uploads": [ { "mediaId": "m-1", "method": "PUT",
+                 "uploadUrl": "https://storage.googleapis.com/<bucket>/media/u-1/m-1.jpg?X-Goog-Signature=...",
+                 "headers": { "Content-Type": "image/jpeg" }, "expiresAt": "2026-10-26T03:15:00Z" } ] }
+```
+
+エラー：400（写真は jpeg/png/webp で 10MB まで、動画は mp4/quicktime/webm で 100MB・180 秒まで）
+
+#### `POST /media/{mediaId}/complete`
+
+```json
+// レスポンス 200
+{ "media": { "id": "m-1", "type": "photo", "url": "https://...", "uploadStatus": "uploaded" } }
+```
+
+エラー：404（他人のメディア）、409 `UPLOAD_NOT_FOUND`（GCS にまだファイルがない）
+
+### 4.4 商品
+
+#### `POST /items` — 出品・スタンバイ登録
+
+```json
+// リクエスト
+{ "status": "listed",                       // "listed" 出品 / "standby" スタンバイ登録
+  "title": "黒のテーラードジャケット", "description": "2回着用しました。",
+  "categoryCode": "jacket", "colorCode": "black", "brand": "UNITED ARROWS", "sizeLabel": "M",
+  "condition": 3, "price": 4800, "shippingMethod": "anonymous_small",
+  "genderTarget": "mens", "fitHeight": { "min": 165, "max": 175, "source": "ai" },
+  "mediaIds": ["m-1", "m-2", "m-9"],        // この順番が表示順
+  "aiJobId": "j-1" }                        // AI 下書きを使ったとき（任意）
+// レスポンス 201
+{ "item": { "...": "ItemDetail" } }
+```
+
+エラー：400（出品なのに価格・配送方法がない、写真 0 枚、動画 2 本以上、存在しないカテゴリ）、403（他人のメディア ID）、409 `MEDIA_ALREADY_ATTACHED`
+
+保存後、通知オンの保存条件と照合して `saved_search_match` 通知を出す（非同期でもよい）。
+
+#### `GET /items` — 検索・一覧
+
+クエリ：
+
+| パラメータ | 例 | 意味 |
+| --- | --- | --- |
+| `q` | `黒 ジャケット` | キーワード（Gemini で正規化してから使う） |
+| `category` | `jacket` | カテゴリ（親コードなら子も含む） |
+| `color` | `black` | 色 |
+| `size` | `M` | サイズ表記 |
+| `height` | `170` | 身長（`fit_height_min <= 170 <= fit_height_max` の商品） |
+| `gender` | `mens` | 対象（`mens` を選ぶと `unisex` も出る） |
+| `conditionMin` | `3` | 状態が 3 以上に良い（`condition <= 3`） |
+| `priceMin` / `priceMax` | `3000` / `6000` | 価格帯 |
+| `sort` | `new`（既定）/ `price_asc` / `price_desc` / `likes` | 並び替え |
+| `includeSold` | `false`（既定） | 売り切れも出すか |
+| `limit` / `cursor` | | 続き |
+
+```json
+// レスポンス 200
+{ "items": [ { "...": "ItemSummary" } ],
+  "nextCursor": "eyJ...",
+  "interpretedAs": {                       // キーワードをどう解釈したか（画面で消せるチップとして出す）
+    "categoryCode": "jacket", "colorCode": "black", "genderTarget": null, "brand": null,
+    "remainingKeyword": "" },
+  "totalApprox": 23 }
+```
+
+- キーワードは、まずキャッシュ（`search_keyword_normalizations`）を見て、なければ Gemini で正規化（2 秒で打ち切り、だめなら色名の辞書だけで簡易変換）。変換できたカテゴリ・色は絞り込みとして使い、残りの言葉でタイトル・ブランドを部分一致検索します。
+- ★ 需要ログ：3 章のとおり。
+
+エラー：400（`priceMin > priceMax` など）
+
+#### `GET /items/{itemId}` — 商品詳細
+
+レスポンス：`{ "item": ItemDetail }`。スタンバイ品は出品者本人にしか見えない（他人には 404）。★ `view` を記録。
+
+#### `PATCH /items/{itemId}` — 編集・出品・出品取りやめ
+
+送った項目だけ変わる。`status` は `standby ⇄ listed` だけ変えられる（`standby → listed` のとき価格・配送方法が必要、`listed_at` を入れる）。
+
+```json
+// リクエスト
+{ "price": 4200, "status": "listed" }
+// レスポンス 200
+{ "item": { "...": "ItemDetail" } }
+```
+
+エラー：403（他人の商品）、409 `ITEM_NOT_EDITABLE`（売り切れ・停止中）、400
+
+#### `DELETE /items/{itemId}` — 削除
+
+レスポンス：204。エラー：403、409 `ITEM_HAS_HISTORY`（取引や DM がある商品は消せない）
+
+#### `GET /users/me/items?status=listed|standby|sold` — 自分の出品
+
+レスポンス：`{ "items": [ItemSummary + "demandPeopleLabel"], "nextCursor": null }`
+
+#### `GET /items/{itemId}/demand` — この商品を探している人（出品者だけ）
+
+商品のカテゴリ・色・対象・合う身長の幅に当てはまる需要を数える。スタンバイ品に「出品すると良さそう」を見せる画面で使う。
+
+```json
+// レスポンス 200
+{ "peopleCount": 7, "peopleLabel": "7人", "budgetCenter": 5000,
+  "matchedGenres": [ { "...": "DemandGenre" } ] }
+```
+
+エラー：403（自分の商品ではない）、404
+
+#### `GET /feed/from-my-searches` — あなたの検索から生まれた新着
+
+自分の過去 30 日の検索条件に合い、**検索したあとに出品された**商品。
+
+```json
+{ "items": [ { "item": { "...": "ItemSummary" },
+               "becauseOf": { "label": "ブラック・ジャケット・170cm前後", "searchedAt": "2026-10-20T10:00:00Z" } } ],
+  "nextCursor": null }
+```
+
+### 4.5 いいね
+
+#### `PUT /items/{itemId}/like` — いいねする（何度呼んでも 1 回分）
+
+レスポンス 200：`{ "liked": true, "likeCount": 4 }`。★ 新しくいいねしたとき `like` を記録。
+エラー：404、409 `CANNOT_LIKE_OWN_ITEM`
+
+#### `DELETE /items/{itemId}/like` — いいねを外す
+
+レスポンス 200：`{ "liked": false, "likeCount": 3 }`
+
+#### `GET /users/me/likes` — いいねした商品
+
+レスポンス：`{ "items": [ItemSummary], "nextCursor": null }`
+
+### 4.6 保存した検索
+
+#### `POST /users/me/saved-searches`
+
+```json
+// リクエスト（GET /items のクエリと同じ項目）
+{ "name": "黒ジャケット 170", "keyword": "黒 ジャケット", "category": "jacket", "color": "black",
+  "height": 170, "gender": "mens", "conditionMin": 3, "priceMin": 3000, "priceMax": 6000,
+  "notifyEnabled": true }
+// レスポンス 201
+{ "savedSearch": { "id": "s-1", "name": "黒ジャケット 170", "...": "...", "notifyEnabled": true,
+                   "createdAt": "..." } }
+```
+
+★ `save` を記録。エラー：400、409 `TOO_MANY_SAVED_SEARCHES`（1 人 20 件まで）
+
+#### `GET /users/me/saved-searches`
+
+レスポンス：`{ "items": [SavedSearch] }`（件数が少ないので続きなし）
+
+#### `PATCH /users/me/saved-searches/{id}` — 名前・通知オンオフ
+
+```json
+{ "notifyEnabled": false }
+```
+
+レスポンス 200：`{ "savedSearch": {...} }`。エラー：404
+
+#### `DELETE /users/me/saved-searches/{id}`
+
+レスポンス 204。エラー：404
+
+### 4.7 需要（近日ホットなジャンル）
+
+#### `GET /demand/rankings?gender=mens&category=jacket&limit=20`
+
+最新のスナップショットを順位順に返す（`gender`・`category` で絞り込める）。
+
+```json
+// レスポンス 200
+{ "snapshotAt": "2026-10-26T03:00:00Z",
+  "items": [
+    { "rank": 1, "previousRank": 3, "label": "ブラック・ジャケット・170cm前後・メンズ",
+      "category": { "code": "jacket", "nameJa": "ジャケット" }, "color": { "code": "black", "nameJa": "ブラック" },
+      "heightBucket": 170, "genderTarget": "mens",
+      "peopleCount": 12, "peopleLabel": "12人", "budgetCenter": 5000, "conditionMin": 3 },
+    { "rank": 2, "previousRank": null, "label": "ベージュ・コート・160cm前後・レディース",
+      "peopleCount": null, "peopleLabel": "少数", "budgetCenter": null, "...": "..." } ] }
+```
+
+ログインしていれば各行に `"matchesMe": true/false`（自分の身長・性別に合うか）がつく。
+
+#### `GET /users/me/likely-items` — あなたが持っていそうな物
+
+```json
+// レスポンス 200
+{ "heightBucket": 170, "genderTarget": "mens",
+  "items": [ { "genre": { "...": "DemandGenre" },
+               "message": "あなたと同じ170cm前後・男性向けの黒ジャケットが今週1位です",
+               "myStandbyItems": [ { "id": "i-5", "title": "黒ジャケット" } ] } ] }
+```
+
+身長が未登録なら `{ "heightBucket": null, "items": [], "reason": "HEIGHT_NOT_SET" }`。
+
+### 4.8 通知
+
+#### `GET /users/me/notifications?limit=20&cursor=...`
+
+```json
+{ "items": [ { "id": "n-1", "type": "likely_item", "title": "あなたが持っていそうな物が人気です",
+               "body": "あなたと同じ170cm前後・男性向けの黒ジャケットが今週1位です",
+               "linkPath": "/hot", "payload": { "rank": 1 }, "read": false, "createdAt": "..." } ],
+  "nextCursor": null }
+```
+
+#### `GET /users/me/notifications/unread-count` → `{ "count": 3 }`
+
+#### `POST /users/me/notifications/{id}/read` → 204（エラー：404）
+
+#### `POST /users/me/notifications/read-all` → 204
+
+### 4.9 取引
+
+#### `POST /items/{itemId}/purchase` — 購入（疑似決済）
+
+1 つの DB トランザクションの中で「商品を `listed → sold` に変える（`WHERE status = 'listed'` 付き）」と「取引を作る」を行う。同時に 2 人が押しても、商品の更新が 0 行になった方は 409 になる。
+
+```json
+// リクエスト
+{ "paymentMethod": "mock" }
+// レスポンス 201
+{ "transaction": { "id": "t-1", "status": "purchased", "price": 4800, "item": { "...": "ItemSummary" },
+                   "buyer": { "id": "u-2", "displayName": "はなこ" }, "seller": { "id": "u-1", "displayName": "たくま" },
+                   "purchasedAt": "...", "shippedAt": null, "receivedAt": null, "completedAt": null,
+                   "myRole": "buyer", "nextAction": "wait_for_shipping" } }
+```
+
+エラー：404、409 `ITEM_NOT_AVAILABLE`（売り切れ・スタンバイ）、409 `CANNOT_BUY_OWN_ITEM`
+
+#### `GET /users/me/transactions?role=buyer|seller&status=active|completed`
+
+レスポンス：`{ "items": [Transaction], "nextCursor": null }`
+
+#### `GET /transactions/{txId}` — 取引画面
+
+レスポンス：`{ "transaction": Transaction, "reviews": [Review] }`。エラー：404（当事者以外）
+
+`nextAction` の値：`ship`（出品者が発送する）/ `wait_for_shipping` / `receive_and_review`（買い手）/ `wait_for_receive` / `seller_review`（出品者）/ `wait_for_seller_review` / `none`
+
+#### `POST /transactions/{txId}/ship` — 発送した（出品者）
+
+レスポンス 200：`{ "transaction": {..., "status": "shipped"} }`。買い手に `transaction` 通知。
+エラー：403（買い手が呼んだ）、409 `INVALID_TRANSACTION_STATE`（すでに発送済みなど）
+
+#### `POST /transactions/{txId}/receive` — 受け取った ＋ 出品者を評価（買い手）
+
+```json
+// リクエスト
+{ "rating": "good", "comment": "丁寧な梱包でした" }
+// レスポンス 200
+{ "transaction": { "...": "...", "status": "received" }, "review": { "id": "r-1", "rating": "good" } }
+```
+
+エラー：403、409 `INVALID_TRANSACTION_STATE`、400（rating が `good/bad` 以外）
+
+#### `POST /transactions/{txId}/seller-review` — 買い手を評価して取引完了（出品者）
+
+```json
+{ "rating": "good", "comment": "ありがとうございました" }
+```
+
+レスポンス 200：`{ "transaction": {..., "status": "completed"}, "review": {...} }`。エラー：同上
+
+### 4.10 DM（買い手からのみ開始）
+
+#### `POST /items/{itemId}/dm-threads` — 商品について質問を始める
+
+呼んだ人が必ず買い手になる。すでに同じ商品のスレッドがあればそれを返す。
+
+```json
+// リクエスト
+{ "firstMessage": "肩幅を教えてください" }
+// レスポンス 201（作った）／ 200（すでにあった）
+{ "thread": { "id": "d-1", "item": { "...": "ItemSummary" }, "partner": { "id": "u-1", "displayName": "たくま" },
+              "myRole": "buyer", "lastMessageAt": "...", "unreadCount": 0 } }
+```
+
+エラー：**403 `SELLER_CANNOT_START_DM`（出品者が自分の商品で呼んだ）**、404（商品がない・スタンバイ品）、400（本文が空・1000 文字超）
+
+#### `GET /users/me/dm-threads` — DM 一覧
+
+レスポンス：`{ "items": [Thread], "nextCursor": null }`（`last_message_at` の新しい順）
+
+#### `GET /dm-threads/{threadId}/messages?before=<messageId>&limit=30`
+
+```json
+{ "items": [ { "id": "dm-1", "senderId": "u-2", "body": "肩幅を教えてください", "createdAt": "..." } ],
+  "nextCursor": null }
+```
+
+エラー：404（当事者以外）
+
+#### `POST /dm-threads/{threadId}/messages`
+
+```json
+// リクエスト
+{ "body": "肩幅は46cmです" }
+// レスポンス 201
+{ "message": { "id": "dm-2", "senderId": "u-1", "body": "肩幅は46cmです", "createdAt": "..." } }
+```
+
+相手に `dm_message` 通知。エラー：404、400
+
+#### `POST /dm-threads/{threadId}/read` → 204（自分側の `*_last_read_at` を今にする）
+
+### 4.11 AI（Gemini / Vertex AI）
+
+共通：
+
+- すべて `ai_jobs` に記録（モデル名・プロンプトの版・入出力・トークン数・かかった時間）。
+- Gemini には**構造化出力（JSON スキーマ指定）**を使い、カテゴリ・色はマスタのコードの中からしか選べないようにする（`enum` 指定）。
+- 写真・動画は Cloud Storage の `gs://` の場所をそのまま Gemini に渡す（Go がダウンロードしない）。
+- 使いすぎ防止：1 人 1 時間あたり下書き 30 回まで（超えたら 429）。
+
+#### `POST /ai/listing-drafts/photos` — 写真から出品の下書き（同期）
+
+数秒で終わるので、その場で結果を返す。
+
+```json
+// リクエスト
+{ "mediaIds": ["m-1", "m-2"] }
+// レスポンス 200
+{ "jobId": "j-1",
+  "draft": { "title": "UNITED ARROWS テーラードジャケット 黒 M", "description": "…",
+             "categoryCode": "jacket", "colorCode": "black", "brand": "UNITED ARROWS", "sizeLabel": "M",
+             "condition": 3, "conditionReason": "目立つ傷や汚れは見当たりません",
+             "genderTarget": "mens", "fitHeight": { "min": 165, "max": 175 } } }
+```
+
+エラー：400（写真がない・アップロード未完了）、403（他人のメディア）、429、502 `AI_UNAVAILABLE`
+
+#### `POST /ai/listing-drafts/video` — しゃべるだけ出品（非同期）
+
+動画の解析は数十秒かかることがあるので、**受け付けだけしてすぐ返し、画面は `GET /ai/jobs/{jobId}` を 2 秒おきに見に行く**。
+
+```json
+// リクエスト
+{ "mediaId": "m-9" }
+// レスポンス 202
+{ "jobId": "j-2", "status": "pending" }
+```
+
+エラー：400（動画ではない）、403、429
+
+> 実装メモ：受け付けたあと Go の goroutine で処理するので、Cloud Run は「CPU を常に割り当てる」設定にする（レスポンスを返したあとも CPU が止まらないように）。数が増えたら Cloud Tasks に移す。
+
+#### `GET /ai/jobs/{jobId}` — AI ジョブの状態
+
+```json
+// 実行中
+{ "jobId": "j-2", "status": "running" }
+// 成功
+{ "jobId": "j-2", "status": "succeeded",
+  "draft": { "...": "写真の下書きと同じ項目" },
+  "transcript": "これは去年買った黒のジャケットで、2回だけ着ました…" }
+// 失敗
+{ "jobId": "j-2", "status": "failed", "error": { "code": "AI_UNAVAILABLE", "message": "解析に失敗しました。もう一度お試しください" } }
+```
+
+エラー：404（他人のジョブ）
+
+#### `POST /ai/normalize-search` — キーワードの正規化（確認・デモ用）
+
+検索（`GET /items`）の中でも同じ処理を呼ぶ。単体で呼べるのは、検索窓で入力中に「こう解釈します」を見せるため。
+
+```json
+// リクエスト
+{ "keyword": "くろ じゃけっと 170くらい" }
+// レスポンス 200
+{ "categoryCode": "jacket", "colorCode": "black", "genderTarget": null, "brand": null,
+  "heightCm": 170, "remainingKeyword": "", "cached": false }
+```
+
+エラー：400（空・100 文字超）、502（Gemini が失敗。その場合も検索側は辞書で続ける）
+
+### 4.12 内部ジョブ（Cloud Scheduler から呼ぶ）
+
+画面からは呼べない。Cloud Scheduler が付ける **OIDC トークン**（Google が発行する「このリクエストはこのサービスアカウントから来た」という証明）を Go で確かめ、決めたサービスアカウント以外は 403。
+
+| パス | いつ | やること |
+| --- | --- | --- |
+| `POST /internal/jobs/refresh-demand` | 15 分ごと | `demand_snapshots` に書き写す → `on_rank_in` の人に通知 → スタンバイ品への通知（段階2）→ 35 日より古いスナップショットを削除 |
+| `POST /internal/jobs/send-demand-digest` | 毎日 9:00（日本時間） | `daily` の人に通知。月曜なら `weekly` の人にも通知 |
+| `POST /internal/jobs/cleanup` | 毎日 1 回 | 24 時間紐づかなかったメディアを GCS と DB から削除、90 日より古い `search_events` を削除 |
+
+レスポンス：`{ "ok": true, "snapshotAt": "...", "rows": 312, "notified": 18 }`
+
+---
+
+## 5. 段階2：WebSocket（DM と需要のリアルタイム表示）
+
+段階0・1 は普通の REST ＋ 画面側の定期的な再読み込みで作り、段階2 で WebSocket を足します。REST はそのまま残し、WebSocket は「新しいことが起きたよ」と知らせるだけにします（データを書き込む操作は REST のまま）。
+
+- 接続先：`wss://<Cloud Run の URL>/ws`（Cloud Run は WebSocket に対応。1 接続は最長 60 分なので、切れたら画面が自動でつなぎ直す）
+- ブラウザの WebSocket はヘッダーを付けられないので、**つないだ直後の最初のメッセージでトークンを送る**
+- Cloud Run のインスタンスが複数になると「A のサーバーにつないだ人」に「B のサーバーで起きたこと」が届かないので、PostgreSQL の `LISTEN / NOTIFY` でサーバー同士に知らせる
+
+メッセージの形（すべて `type` で見分ける）：
+
+```json
+// 画面 → サーバー
+{ "type": "auth", "token": "<Firebase ID トークン>" }
+{ "type": "subscribe", "channel": "dm:d-1" }          // DM スレッドを開いたとき
+{ "type": "subscribe", "channel": "demand:rankings" } // ホットタブを開いたとき
+{ "type": "unsubscribe", "channel": "dm:d-1" }
+{ "type": "ping" }
+
+// サーバー → 画面
+{ "type": "auth.ok", "userId": "u-1" }
+{ "type": "dm.message", "threadId": "d-1",
+  "message": { "id": "dm-3", "senderId": "u-2", "body": "購入します", "createdAt": "..." } }
+{ "type": "dm.read", "threadId": "d-1", "readerRole": "seller", "readAt": "..." }
+{ "type": "demand.updated", "snapshotAt": "...", "top": [ { "rank": 1, "label": "…", "peopleLabel": "12人" } ] }
+{ "type": "demand.genre", "genreKey": "jacket:black:170:mens", "peopleLabel": "13人" }  // 人数が変わった瞬間
+{ "type": "notification.created", "notification": { "id": "n-9", "type": "likely_item", "title": "…" } }
+{ "type": "pong" }
+{ "type": "error", "code": "UNAUTHENTICATED" }
+```
+
+人数のリアルタイム表示でも **3 人未満は「少数」** のまま（`peopleCount` は送らず `peopleLabel` だけ送る）。

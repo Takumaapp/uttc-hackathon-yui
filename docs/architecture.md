@@ -1,0 +1,91 @@
+# アーキテクチャ（1 ページ版）
+
+最終更新：2026-10-26
+
+## 全体像
+
+```
+[スマホのブラウザ] ── React (Vercel)
+        │  Authorization: Bearer <Firebase ID トークン>
+        ▼
+[Go API サーバー 1 つ] ── Cloud Run ──┬── Cloud SQL (PostgreSQL 17)
+        ▲                            ├── Cloud Storage（写真・動画。アップロードは署名付き URL で直接）
+        │                            ├── Vertex AI（Gemini）
+[Cloud Scheduler] 15分ごと・毎朝      └── Firebase Authentication（トークンの確認）
+```
+
+## 方針：モジュラーモノリス
+
+**サーバーは 1 つ（モノリス）。でも中身は機能ごとの「部屋（モジュール）」にきっちり分ける。** メルカリ ハロも、最初からマイクロサービスにせずこの形を選んでいます。
+
+- **なぜ 1 つか**：1 人開発で、デプロイ・ログ・DB 接続が 1 つで済む。マイクロサービスにすると通信・認証・デプロイが部屋の数だけ増え、作る時間がなくなる。
+- **なぜ部屋に分けるか**：「需要」「取引」「DM」などが混ざらないので、読みやすく、テストしやすく、審査で説明しやすい。将来、需要の集計だけ別サービス（別の Cloud Run ジョブ）に切り出すことも、部屋ごと移すだけでできる。
+
+## 各モジュールの中は 3 層
+
+```
+handler（HTTP の出入口） → usecase（ルール・手順） → repository（DB の読み書き）
+```
+
+| 層 | やること | やらないこと |
+| --- | --- | --- |
+| handler | JSON を読む・入力の形を確かめる・usecase を呼ぶ・JSON とステータスコードを返す | 業務ルールの判断、SQL |
+| usecase | 「出品者は自分の商品に DM を始められない」「3 人未満は少数」などのルール。DB トランザクションの範囲を決める | HTTP のこと、SQL の中身 |
+| repository | SQL を実行して Go の構造体にする | ルールの判断 |
+
+usecase は repository を**インターフェース**として受け取るので、テストでは偽物（メモリ上の fake）に差し替えて DB なしでルールを確かめられます。
+
+## フォルダ構成（backend/）
+
+```
+backend/
+├── main.go                  # 設定を読み、部品を組み立てて（依存性の注入）、サーバーを起動するだけ
+├── db/
+│   ├── migrations/          # 001_init.up.sql / .down.sql（golang-migrate の形式）
+│   └── queries/             # sqlc 用の SQL（ここから型付きの Go コードを生成）
+└── internal/
+    ├── platform/            # 業務を知らない「道具」
+    │   ├── config/          #   環境変数の読み込み
+    │   ├── database/        #   pgx の接続プール、トランザクションの補助
+    │   ├── auth/            #   Firebase ID トークン確認のミドルウェア、内部ジョブ用 OIDC 確認
+    │   ├── storage/         #   Cloud Storage（署名付き URL・存在確認・削除）
+    │   ├── gemini/          #   Vertex AI の呼び出し（タイムアウト・再試行）
+    │   └── httpx/           #   JSON 応答、共通エラー形式、CORS、ログ
+    ├── user/                # users、プロフィール、通知設定、公開プロフィール
+    ├── item/                # items、item_media、likes、検索（GET /items）
+    ├── demand/              # search_events、saved_searches、ランキング、持っていそうな物、集計ジョブ
+    ├── transaction/         # transactions、reviews、購入〜取引完了
+    ├── dm/                  # dm_threads、dm_messages
+    ├── notification/        # notifications（他のモジュールから「通知を作って」と頼まれる）
+    └── ai/                  # ai_jobs、下書き生成、キーワード正規化（とそのキャッシュ）
+```
+
+各モジュールの中身は同じ形にそろえます（どこを開いても迷わない）：
+
+```
+internal/demand/
+├── handler.go       # HTTP
+├── usecase.go       # ルール
+├── repository.go    # SQL（sqlc の生成コードを包む）
+├── model.go         # この部屋で使う型（DemandGenre など）
+└── usecase_test.go  # fake の repository を使ったテスト
+```
+
+## モジュール同士のきまり
+
+1. **他の部屋のテーブルを直接触らない。** 例：item の検索が需要ログを書くときは、demand の `Recorder` インターフェース（`RecordSearch(ctx, event)`）を呼ぶ。
+2. **呼ぶ側が小さなインターフェースを定義する**（Go の流儀）。item は「demand のうち自分が使う 1 メソッド」だけを知っていればよい。組み立ては `main.go` で行う。
+3. **依存の向きは一方通行**：`item → demand → notification`、`transaction → item, notification` のように、輪にならないようにする。`platform` はどこからでも使えるが、`platform` から業務モジュールは使わない。
+4. **例外は 2 つだけ（どちらもコードにコメントで明記する）**
+   - 書き込みの例外：購入では「商品を sold にする」と「取引を作る」を同じ DB トランザクションで行う必要がある。transaction の usecase がトランザクションを始め、それを `context` に入れて item の repository を呼ぶ（テーブルの持ち主は item のまま）。
+   - 読み取りの例外：性能のために 1 本の SQL で書きたい**読み取り専用の JOIN**（例：通知ジョブが `users` の身長・性別と `demand_snapshots` をつなぐ、商品削除の前に取引・DM が残っていないか `EXISTS` で見る）は許す。書き込みは必ず持ち主のモジュール経由。
+
+## 使うライブラリ（少なく、標準に近く）
+
+| 用途 | 選んだもの | 理由 |
+| --- | --- | --- |
+| HTTP | 標準の `net/http`（Go 1.22 以降のルーティング `GET /items/{id}`） | フレームワークを覚えなくてよい |
+| DB | `pgx` ＋ `sqlc` | SQL をそのまま書き、型の合った Go コードが自動で作られる（SQL の書き間違いが生成時にわかる） |
+| マイグレーション | `golang-migrate` | `001_init.up.sql` の形式がそのまま使える |
+| 認証 | `firebase.google.com/go/v4` | ID トークンの確認が 1 関数 |
+| AI | Vertex AI の Go SDK（`google.golang.org/genai`） | 構造化出力（JSON スキーマ）・`gs://` の動画をそのまま渡せる |
