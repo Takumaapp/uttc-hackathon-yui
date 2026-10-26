@@ -72,7 +72,7 @@ LEFT JOIN breakdown bd
       AND bd.color_code    IS NOT DISTINCT FROM r.color_code
       AND bd.height_bucket IS NOT DISTINCT FROM r.height_bucket
       AND bd.gender_target IS NOT DISTINCT FROM r.gender_target
-WHERE ($1::text IS NULL OR r.gender_target = $1::text)
+WHERE ($1::text IS NULL OR r.gender_target IN ($1::text, 'unisex'))
   AND ($2::text IS NULL
        OR r.category_code = $2::text
        OR c.parent_code = $2::text)
@@ -198,7 +198,8 @@ LEFT JOIN demand_snapshots prev
       AND prev.height_bucket IS NOT DISTINCT FROM s.height_bucket
       AND prev.gender_target IS NOT DISTINCT FROM s.gender_target
 WHERE s.snapshot_at = $1::timestamptz
-  AND ($2::text IS NULL OR s.gender_target = $2::text)
+  -- メンズ・レディースを選んでも、男女兼用（unisex）のジャンルは一緒に出す（/api/items と同じ）
+  AND ($2::text IS NULL OR s.gender_target IN ($2::text, 'unisex'))
   -- 親カテゴリ（例: outerwear）を選んだら、その子カテゴリも含める
   AND ($3::text IS NULL
        OR s.category_code = $3::text
