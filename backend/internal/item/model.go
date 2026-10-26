@@ -20,7 +20,7 @@ const (
 )
 
 // SearchParams は GET /api/items の検索条件（handler が入力を確かめたあとの形）。
-// ポインタの項目は nil なら「その条件で絞り込まない」。
+// ポインタ・スライスの項目は nil なら「その条件で絞り込まない」。
 type SearchParams struct {
 	Keyword      *string
 	Category     *string
@@ -28,6 +28,7 @@ type SearchParams struct {
 	Size         *string
 	Height       *int
 	Gender       *string
+	Materials    []string // 素材の複数選択（どれか 1 つに当てはまれば出す）。重複はまとめ済み
 	ConditionMin *int
 	PriceMin     *int
 	PriceMax     *int

@@ -25,6 +25,9 @@ WITH matched AS (
            OR sqlc.narg(height)::smallint BETWEEN i.fit_height_min AND i.fit_height_max)
       -- メンズ・レディースを選んでも、男女兼用（unisex）は着られるので一緒に出す
       AND (sqlc.narg(gender)::text IS NULL OR i.gender_target IN (sqlc.narg(gender)::text, 'unisex'))
+      -- 素材は複数選べる（例: レザーかスウェード）。どれか 1 つに当てはまれば出す。
+      -- 素材を選んだときは、素材が登録されていない（NULL の）商品は出ない。
+      AND (sqlc.narg(materials)::text[] IS NULL OR i.material_code = ANY (sqlc.narg(materials)::text[]))
       -- 状態は数字が小さいほど良い。「3 以上に良い」= condition <= 3
       AND (sqlc.narg(condition_min)::smallint IS NULL OR i.condition <= sqlc.narg(condition_min)::smallint)
       AND (sqlc.narg(price_min)::integer IS NULL OR i.price >= sqlc.narg(price_min)::integer)

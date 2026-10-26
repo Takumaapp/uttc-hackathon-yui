@@ -24,6 +24,7 @@ func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summ
 		Size:         p.Size,
 		Height:       toInt16(p.Height),
 		Gender:       p.Gender,
+		Materials:    p.Materials, // nil なら SQL では NULL になり、素材で絞り込まない
 		ConditionMin: toInt16(p.ConditionMin),
 		PriceMin:     toInt32(p.PriceMin),
 		PriceMax:     toInt32(p.PriceMax),

@@ -346,6 +346,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 | `size` | `M` | サイズ表記 |
 | `height` | `170` | 身長（`fit_height_min <= 170 <= fit_height_max` の商品） |
 | `gender` | `mens` | 対象（`mens` を選ぶと `unisex` も出る） |
+| `material` | `leather,suede` | 素材（`materials` マスタのコード）。カンマ区切りで複数選べて、どれか 1 つに当てはまる商品が出る。最大 13 個、同じものはまとめる。素材が未登録の商品は、素材を選ぶと出ない |
 | `conditionMin` | `3` | 状態が 3 以上に良い（`condition <= 3`） |
 | `priceMin` / `priceMax` | `3000` / `6000` | 価格帯 |
 | `sort` | `new`（既定）/ `price_asc` / `price_desc` / `likes` | 並び替え |
@@ -363,9 +364,10 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 ```
 
 - キーワードは、まずキャッシュ（`search_keyword_normalizations`）を見て、なければ Gemini で正規化（2 秒で打ち切り、だめなら色名の辞書だけで簡易変換）。変換できたカテゴリ・色は絞り込みとして使い、残りの言葉でタイトル・ブランドを部分一致検索します。
-- ★ 需要ログ：3 章のとおり。
+- ★ 需要ログ：3 章のとおり。素材を複数選んだ検索の記録のしかた（`search_events.material_code` は 1 つだけ）は、需要ログを作るときに決める。
+- `cursor` には並び順の値だけが入り、絞り込みの条件は入らない。続きを読むときも、画面は同じ絞り込み（`material` など）を毎回つけて送る。
 
-エラー：400（`priceMin > priceMax` など）
+エラー：400（`priceMin > priceMax`、`material` に知らないコードがある → `fields.material = "invalid"` など）
 
 #### `GET /items/{itemId}` — 商品詳細
 

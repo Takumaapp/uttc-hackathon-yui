@@ -36,14 +36,17 @@ WITH matched AS (
            OR $11::smallint BETWEEN i.fit_height_min AND i.fit_height_max)
       -- メンズ・レディースを選んでも、男女兼用（unisex）は着られるので一緒に出す
       AND ($12::text IS NULL OR i.gender_target IN ($12::text, 'unisex'))
+      -- 素材は複数選べる（例: レザーかスウェード）。どれか 1 つに当てはまれば出す。
+      -- 素材を選んだときは、素材が登録されていない（NULL の）商品は出ない。
+      AND ($13::text[] IS NULL OR i.material_code = ANY ($13::text[]))
       -- 状態は数字が小さいほど良い。「3 以上に良い」= condition <= 3
-      AND ($13::smallint IS NULL OR i.condition <= $13::smallint)
-      AND ($14::integer IS NULL OR i.price >= $14::integer)
-      AND ($15::integer IS NULL OR i.price <= $15::integer)
+      AND ($14::smallint IS NULL OR i.condition <= $14::smallint)
+      AND ($15::integer IS NULL OR i.price >= $15::integer)
+      AND ($16::integer IS NULL OR i.price <= $16::integer)
       -- keyword は Go 側で % と _ を無効化（エスケープ）してから渡す
-      AND ($16::text IS NULL
-           OR i.title ILIKE '%' || $16::text || '%'
-           OR i.brand ILIKE '%' || $16::text || '%')
+      AND ($17::text IS NULL
+           OR i.title ILIKE '%' || $17::text || '%'
+           OR i.brand ILIKE '%' || $17::text || '%')
 )
 SELECT
     m.id,
@@ -87,6 +90,7 @@ type SearchItemsParams struct {
 	Size           *string
 	Height         *int16
 	Gender         *string
+	Materials      []string
 	ConditionMin   *int16
 	PriceMin       *int32
 	PriceMax       *int32
@@ -125,6 +129,7 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 		arg.Size,
 		arg.Height,
 		arg.Gender,
+		arg.Materials,
 		arg.ConditionMin,
 		arg.PriceMin,
 		arg.PriceMax,

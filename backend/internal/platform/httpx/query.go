@@ -57,3 +57,28 @@ func QueryEnum(q url.Values, name string, allowed []string, errs FieldErrors) *s
 	}
 	return s
 }
+
+// QueryEnumList は ?name=a,b,c のようなカンマ区切りの複数選択を読む。
+// 1 つずつ前後の空白を取り、空のもの（"a,,b" や末尾のカンマ）は無視し、同じものは 1 つにまとめる。
+// 何も残らなければ nil（＝条件なし）。選択肢にないものが 1 つでもあれば errs に "invalid" を書き、nil を返す。
+func QueryEnumList(q url.Values, name string, allowed []string, errs FieldErrors) []string {
+	s := QueryString(q, name, errs)
+	if s == nil {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(*s, ",") {
+		v := strings.TrimSpace(part)
+		if v == "" {
+			continue
+		}
+		if !slices.Contains(allowed, v) {
+			errs[name] = "invalid"
+			return nil
+		}
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
