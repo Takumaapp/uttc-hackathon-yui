@@ -24,6 +24,9 @@ docker compose up -d db
 ```sh
 # テーブル一式（新しい DB に 1 回だけ）
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/001_init.up.sql
+# あとから足した変更（番号順に、それぞれ 1 回だけ）
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/002_more_colors.up.sql
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/003_user_demand_opt_out.up.sql
 # サンプルデータ（ユーザー 6 人・商品 17 件・いいね・検索ログ）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
 ```
@@ -32,16 +35,22 @@ docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.s
 
 ```sh
 cd backend
-DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" go run .
+DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" \
+FIREBASE_PROJECT_ID="<Firebase のプロジェクト ID>" \
+go run .
 ```
 
-PowerShell の場合：`$env:DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable"; go run .`
+PowerShell の場合：`$env:DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable"; $env:FIREBASE_PROJECT_ID="<Firebase のプロジェクト ID>"; go run .`
 
 | 環境変数 | 意味 | 既定値 |
 | --- | --- | --- |
 | `DATABASE_URL` | DB の接続先（必須） | なし |
+| `FIREBASE_PROJECT_ID` | Firebase のプロジェクト ID（必須）。ログインのトークンが「このアプリ向けのものか」を確かめるのに使う。`frontend/.env.local` の `VITE_FIREBASE_PROJECT_ID` と同じ値 | なし |
 | `PORT` | サーバーのポート | `8080` |
 | `ALLOWED_ORIGINS` | ブラウザからのアクセスを許す画面の URL（カンマ区切り） | `http://localhost:5173` |
+
+ログインの確認は Google が公開している鍵だけで行うので、`gcloud auth` やサービスアカウントの鍵ファイルは**いりません**。
+`docker compose up backend` で動かすときは、いちばん上のフォルダに `.env` を作って `FIREBASE_PROJECT_ID=...` と書いておくと読み込まれます（`.env` は Git に載りません）。
 
 **4. 試す**（別のターミナルで）
 
@@ -62,6 +71,15 @@ curl localhost:8080/api/demand/rankings
 
 ランキングでは、探している人が 3 人未満のジャンルは人数・予算を隠して「少数」と表示します。
 
+ログインが必要な API（`/api/auth/register`・`/api/users/me` など）は、トークンなしだと 401 になります。
+
+```sh
+curl localhost:8080/api/users/me
+# → {"error":{"code":"UNAUTHENTICATED","message":"ログインしてください"}}
+```
+
+ログインしての確認は、下の「フロントエンド」を起動して画面から行うのがかんたんです。
+
 **テスト**（DB なしで動く）
 
 ```sh
@@ -70,3 +88,38 @@ go vet ./... && go test ./...
 ```
 
 **SQL を変えたとき**は、`backend/` で sqlc を動かして Go コードを作り直します（`docs/architecture.md` の「sqlc の動かし方」）。
+
+## ローカルでの動かし方（フロントエンド）
+
+必要なもの：Node.js 24。先に上のバックエンドを起動しておきます。
+
+**1. Firebase の設定を書く**
+
+```sh
+cd frontend
+cp .env.example .env.local
+```
+
+`.env.local` の `VITE_FIREBASE_*` に値を入れます。値は [Firebase コンソール](https://console.firebase.google.com/) → プロジェクトの設定（歯車）→「全般」タブの下の「マイアプリ」→ ウェブアプリの「SDK の設定と構成」→「構成」に出ている `firebaseConfig` からコピーします。
+
+| `.env.local` の名前 | `firebaseConfig` の項目 |
+| --- | --- |
+| `VITE_FIREBASE_API_KEY` | `apiKey` |
+| `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
+| `VITE_FIREBASE_PROJECT_ID` | `projectId`（バックエンドの `FIREBASE_PROJECT_ID` と同じ） |
+| `VITE_FIREBASE_APP_ID` | `appId` |
+| `VITE_API_BASE_URL` | Go のサーバーの URL（手元なら `http://localhost:8080`） |
+
+これらはブラウザに配られる公開の値で秘密ではありませんが、`.env.local` は Git に載せません（`.gitignore` 済み）。
+
+**2. 起動する**
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+ブラウザで http://localhost:5173 を開くとログイン画面が出ます。「Google でログイン」か、メールアドレス＋パスワード（「新規登録」）で入り、初回だけ表示名・身長・性別を入れるとホームに進みます。
+
+**確認**：`npm run build`（型のチェックとビルド）、`npm run lint`（書き方のチェック）

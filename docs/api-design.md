@@ -97,10 +97,26 @@
 
 1. React：Firebase SDK でメール＋パスワード（または Google）でログイン → `getIdToken()` で ID トークンを取る（1 時間で切れるが SDK が自動で更新）。
 2. React：毎回 `Authorization: Bearer <IDトークン>` をつけて API を呼ぶ。
-3. Go：認証ミドルウェアがトークンを確かめ → `firebase_uid` で `users` を探し → `context` にユーザーを入れる。
-4. 初回だけ `users` に行がないので `403 USER_NOT_REGISTERED` → 画面が `POST /auth/register` → 初期設定（身長・性別）画面へ。
+3. Go：認証ミドルウェア（`internal/platform/auth`）がトークンを確かめ → Firebase の uid（とメールアドレス）を `context` に入れる。`firebase_uid` で `users` を探すのは各 API の側（いまは user モジュール）。`platform` は業務のテーブルを知らない決まりのため。
+4. 初回だけ `users` に行がないので `GET /users/me` が `403 USER_NOT_REGISTERED` → 画面が初期設定画面を出す → `POST /auth/register`（表示名）→ `PATCH /users/me`（身長・性別）。
+
+ミドルウェアは 2 種類（2 章の「認証」列）：
+
+| 列 | ミドルウェア | トークンなし | トークンがおかしい（期限切れ・偽物・形が違う） |
+| --- | --- | --- | --- |
+| ○ | `RequireAuth` | 401 `UNAUTHENTICATED` | 401 `UNAUTHENTICATED` |
+| △ | `OptionalAuth` | 未ログインとして続ける | 401 `UNAUTHENTICATED`（黙って未ログイン扱いにすると、画面が期限切れに気づけないため） |
+
+- Go 側は `firebase.google.com/go/v4` の `VerifyIDToken` を `option.WithoutAuthentication()` で使う。確認に要るのは Google の公開鍵とプロジェクト ID（環境変数 `FIREBASE_PROJECT_ID`）だけなので、鍵ファイルや `gcloud auth` はいらない。
+- Google の公開鍵を取りに行けないなど、サーバー側の理由で確かめられないときは 401 ではなく 500 `INTERNAL`。
 
 ログアウトは React 側で Firebase SDK の `signOut()` を呼ぶだけ（API はいらない）。
+
+### JSON の入力の共通ルール
+
+- 知らない項目は 400 `VALIDATION_ERROR`（`fields` に `"項目名": "unknown_field"`）。項目名の書き間違いに早く気づくため。
+- 型が違う（`"heightCm": "170"` など）は `"invalid_type"`、JSON として読めないときは `"body": "invalid_json"`。
+- 空のボディは `{}` とみなす。
 
 ---
 
@@ -186,17 +202,19 @@
 
 #### `POST /auth/register` — アプリのユーザーを作る
 
-Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んでも同じユーザーを返す（何度呼んでも安全）。
+Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んでも同じユーザーを返す（何度呼んでも安全。表示名も変えない）。
+同時に 2 回呼ばれても 1 行しか作らない（`INSERT ... ON CONFLICT (firebase_uid) DO NOTHING`）。
 
 ```json
 // リクエスト
 { "displayName": "たくま" }
-// レスポンス 201（作った）／ 200（すでにあった）
-{ "user": { "id": "u-1", "displayName": "たくま", "heightCm": null, "gender": "unspecified",
-            "notificationFrequency": "weekly", "onboarded": false } }
+// レスポンス 201（作った）／ 200（すでにあった）。中身は GET /users/me と同じ形
+{ "user": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "bio": "",
+            "heightCm": null, "gender": "unspecified", "notificationFrequency": "weekly",
+            "demandOptOut": false, "onboarded": false, "createdAt": "2026-10-26T03:00:00Z" } }
 ```
 
-エラー：400 `VALIDATION_ERROR`（表示名が空・30 文字超）
+エラー：400 `VALIDATION_ERROR`（表示名が空・30 文字超・改行などの制御文字。前後の空白は取ってから数える）
 
 #### `GET /users/me` — 自分のプロフィール
 
@@ -204,14 +222,15 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 // レスポンス 200
 { "user": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "bio": "",
             "heightCm": 171, "gender": "male", "notificationFrequency": "weekly",
-            "onboarded": true, "createdAt": "2026-10-26T03:00:00Z" } }
+            "demandOptOut": false, "onboarded": true, "createdAt": "2026-10-26T03:00:00Z" } }
 ```
 
 エラー：403 `USER_NOT_REGISTERED`
 
 #### `PATCH /users/me` — プロフィールを直す（初期設定もこれ）
 
-送った項目だけ変わる。身長と性別がそろった時点で `onboarded_at` を入れる。
+送った項目だけ変わる（`null` も「送っていない」と同じ扱い。身長を消す操作はいまはない）。
+身長と性別がそろった時点で `onboarded_at` を入れる。性別は既定値が `unspecified`（回答しない）なので、「今回 `gender` を送った」か「前に `unspecified` 以外を選んでいた」ときに「性別を選んだ」とみなす。一度入った `onboarded_at` は消さない。
 
 ```json
 // リクエスト
@@ -220,11 +239,13 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 { "user": { "...": "GET /users/me と同じ形" } }
 ```
 
-エラー：400（身長が 100〜230 の外、性別が `male/female/other/unspecified` 以外）
+エラー：400（身長が 100〜230 の外、性別が `male/female/other/unspecified` 以外、表示名が 1〜30 文字の外、自己紹介が 500 文字超）、403 `USER_NOT_REGISTERED`
 
-#### `PATCH /users/me/settings` — 通知の設定
+> 画面の初期設定では、性別は「メンズ」（`male`）・「レディース」（`female`）・「回答しない」（`unspecified`）の 3 つから選び、身長は 120〜220cm に絞って入力させる（API は 100〜230 を受け付ける）。
 
-「あなたが持っていそうな物」通知の頻度を選ぶ。
+#### `PATCH /users/me/settings` — 通知・需要の設定
+
+「あなたが持っていそうな物」通知の頻度と、自分の行動を需要に含めるかを選ぶ。どちらも送った項目だけ変わる。
 
 | 値 | 意味 |
 | --- | --- |
@@ -233,14 +254,16 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 | `on_rank_in` | 自分の身長・性別に合うジャンルがランキング（20 位以内）に入るたび。同じジャンルは 1 日 1 回まで |
 | `off` | 送らない |
 
+`demandOptOut`（既定 `false`）：`true` にすると、自分の検索・いいね・閲覧を需要（`search_events`）に記録しない。「あなたの検索から生まれた新着」も届かなくなる（requirements.md「需要に含めない設定」。DB は `users.demand_opt_out`、003 のマイグレーションで追加）。
+
 ```json
-// リクエスト
-{ "notificationFrequency": "on_rank_in" }
+// リクエスト（どちらか片方だけでもよい）
+{ "notificationFrequency": "on_rank_in", "demandOptOut": false }
 // レスポンス 200
-{ "settings": { "notificationFrequency": "on_rank_in" } }
+{ "settings": { "notificationFrequency": "on_rank_in", "demandOptOut": false } }
 ```
 
-エラー：400（上の 4 つ以外の値）
+エラー：400（`notificationFrequency` が上の 4 つ以外、`demandOptOut` が true/false 以外）、403 `USER_NOT_REGISTERED`
 
 > 身長が未登録のあいだは、どの頻度でも通知は届きません（合うジャンルを決められないため）。画面で「身長を登録すると通知が届きます」と案内する。
 

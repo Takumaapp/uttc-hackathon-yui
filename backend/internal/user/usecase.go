@@ -1,0 +1,146 @@
+package user
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Repository は usecase が DB に頼むこと。テストでは偽物（fake）に差し替える。
+// uid はどれも Firebase の uid（users.firebase_uid）。
+type Repository interface {
+	// FindByFirebaseUID は本人を探す。いなければ ErrNotRegistered。
+	FindByFirebaseUID(ctx context.Context, uid string) (User, error)
+	// Create は行を作る。同じ uid の行がすでにあれば何もせず created = false を返す。
+	Create(ctx context.Context, uid, displayName string) (u User, created bool, err error)
+	// UpdateProfile は nil でない項目だけ変える。markOnboarded なら onboarded_at を入れる（入っていなければ）。
+	// いなければ ErrNotRegistered。
+	UpdateProfile(ctx context.Context, uid string, p ProfileUpdate, markOnboarded bool) (User, error)
+	// UpdateSettings は nil でない項目だけ変える。いなければ ErrNotRegistered。
+	UpdateSettings(ctx context.Context, uid string, s SettingsUpdate) (User, error)
+}
+
+type Usecase struct {
+	repo Repository
+}
+
+func NewUsecase(repo Repository) *Usecase {
+	return &Usecase{repo: repo}
+}
+
+// Register はアプリのユーザーを作る（POST /api/auth/register）。
+// 何度呼んでも安全：すでにいれば、何も変えずにその人を返す（created = false → 200）。
+func (u *Usecase) Register(ctx context.Context, uid, displayName string) (Me, bool, error) {
+	errs := map[string]string{}
+	name := checkDisplayName(displayName, errs)
+	if len(errs) > 0 {
+		return Me{}, false, &ValidationError{Fields: errs}
+	}
+
+	created, ok, err := u.repo.Create(ctx, uid, name)
+	if err != nil {
+		return Me{}, false, fmt.Errorf("create user: %w", err)
+	}
+	if ok {
+		return toMe(created), true, nil
+	}
+
+	existing, err := u.repo.FindByFirebaseUID(ctx, uid)
+	if err != nil {
+		return Me{}, false, fmt.Errorf("find existing user: %w", err)
+	}
+	return toMe(existing), false, nil
+}
+
+// GetMe は自分のプロフィールを返す（GET /api/users/me）。まだ登録していなければ ErrNotRegistered。
+func (u *Usecase) GetMe(ctx context.Context, uid string) (Me, error) {
+	found, err := u.repo.FindByFirebaseUID(ctx, uid)
+	if err != nil {
+		return Me{}, err
+	}
+	return toMe(found), nil
+}
+
+// UpdateProfile はプロフィールを直す（PATCH /api/users/me）。初期設定（身長・性別）もこれで行う。
+func (u *Usecase) UpdateProfile(ctx context.Context, uid string, p ProfileUpdate) (Me, error) {
+	errs := map[string]string{}
+	if p.DisplayName != nil {
+		name := checkDisplayName(*p.DisplayName, errs)
+		p.DisplayName = &name
+	}
+	if p.Bio != nil {
+		bio := strings.TrimSpace(*p.Bio)
+		switch {
+		case !utf8.ValidString(bio):
+			errs["bio"] = "invalid_encoding"
+		case utf8.RuneCountInString(bio) > maxBioLength:
+			errs["bio"] = "too_long"
+		}
+		p.Bio = &bio
+	}
+	if p.HeightCm != nil && (*p.HeightCm < minHeightCm || *p.HeightCm > maxHeightCm) {
+		errs["heightCm"] = "out_of_range"
+	}
+	if p.Gender != nil && !slices.Contains(genders, *p.Gender) {
+		errs["gender"] = "invalid"
+	}
+	if len(errs) > 0 {
+		return Me{}, &ValidationError{Fields: errs}
+	}
+
+	current, err := u.repo.FindByFirebaseUID(ctx, uid)
+	if err != nil {
+		return Me{}, err
+	}
+
+	updated, err := u.repo.UpdateProfile(ctx, uid, p, shouldMarkOnboarded(current, p))
+	if err != nil {
+		return Me{}, err
+	}
+	return toMe(updated), nil
+}
+
+// shouldMarkOnboarded は「身長と性別がそろった」かどうか（api-design.md 4.1）。
+// 性別は既定値が unspecified（回答しない）なので、値だけでは「選んだか」がわからない。
+// そこで「今回 gender を送ってきた」か「前に unspecified 以外を選んでいた」ときを「選んだ」とみなす。
+func shouldMarkOnboarded(current User, p ProfileUpdate) bool {
+	if current.OnboardedAt != nil {
+		return false // 一度終えた初期設定は取り消さない
+	}
+	hasHeight := p.HeightCm != nil || current.HeightCm != nil
+	choseGender := p.Gender != nil || current.Gender != GenderUnspecified
+	return hasHeight && choseGender
+}
+
+// UpdateSettings は通知の頻度・需要に含めない設定を変える（PATCH /api/users/me/settings）。
+func (u *Usecase) UpdateSettings(ctx context.Context, uid string, s SettingsUpdate) (Settings, error) {
+	if s.NotificationFrequency != nil && !slices.Contains(notificationFrequencies, *s.NotificationFrequency) {
+		return Settings{}, &ValidationError{Fields: map[string]string{"notificationFrequency": "invalid"}}
+	}
+
+	updated, err := u.repo.UpdateSettings(ctx, uid, s)
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{NotificationFrequency: updated.NotificationFrequency, DemandOptOut: updated.DemandOptOut}, nil
+}
+
+// checkDisplayName は前後の空白を取り、1〜30 文字かを確かめる。問題があれば errs に書く。
+func checkDisplayName(s string, errs map[string]string) string {
+	name := strings.TrimSpace(s)
+	switch {
+	case !utf8.ValidString(name):
+		errs["displayName"] = "invalid_encoding"
+	case name == "":
+		errs["displayName"] = "required"
+	case utf8.RuneCountInString(name) > maxDisplayNameLength:
+		errs["displayName"] = "too_long"
+	case strings.ContainsFunc(name, unicode.IsControl):
+		// 改行やタブなどの見えない文字は、画面の表示を崩すので入れさせない
+		errs["displayName"] = "invalid"
+	}
+	return name
+}

@@ -57,6 +57,7 @@
 | gender | text | NOT NULL, 既定 'unspecified'、CHECK | `male` / `female` / `other` / `unspecified` |
 | notification_frequency | text | NOT NULL, 既定 'weekly'、CHECK | 「あなたが持っていそうな物」通知の頻度。`off` オフ / `weekly` 週1回（初期設定）/ `daily` 毎日 / `on_rank_in` 自分に合うジャンルがランキングに入るたび（詳しくは 4.6） |
 | onboarded_at | timestamptz | | 初期設定（身長・性別）を終えた時刻。null なら初期設定画面へ |
+| demand_opt_out | boolean | NOT NULL, 既定 false | 「自分の行動を需要に含めない」設定（オプトアウト）。true の人の行動は search_events に記録しない（003 のマイグレーションで追加） |
 | created_at | timestamptz | NOT NULL, 既定 now() | 作成時刻 |
 | updated_at | timestamptz | NOT NULL, 既定 now() | 更新時刻（トリガーで自動更新） |
 
@@ -418,6 +419,7 @@ erDiagram
         smallint height_cm
         text gender
         text notification_frequency
+        boolean demand_opt_out
         timestamptz onboarded_at
     }
     items {

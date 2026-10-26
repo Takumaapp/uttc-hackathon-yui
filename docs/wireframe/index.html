@@ -37,6 +37,8 @@
   --video: #151922;
   --on-video: #FFFFFF;
   --cap-bg: rgba(0,0,0,.62);
+  --sw-edge: rgba(19,24,38,.22);
+  --sw-edge-strong: rgba(19,24,38,.48);
   --shadow: 0 1px 2px rgba(19,24,38,.06), 0 4px 14px rgba(19,24,38,.07);
   --font-display: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
   --font-body: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
@@ -50,7 +52,7 @@
     --hot: #FF7A4D; --hot-ink: #FF9E7A; --on-hot: #1F0C05; --hot-soft: #36190F; --good: #55D3A4; --good-soft: #10302A;
     --warn: #F2C14E; --warn-soft: #33290E; --ph: #1D2330; --ph-2: #222938; --ph-stroke: rgba(236,239,246,.38);
     --frame: #000000; --frame-shadow: 0 30px 80px rgba(0,0,0,.6); --scrim: rgba(0,0,0,.62); --video: #04060A;
-    --shadow: 0 1px 2px rgba(0,0,0,.5);
+    --shadow: 0 1px 2px rgba(0,0,0,.5); --sw-edge: rgba(236,239,246,.34); --sw-edge-strong: rgba(236,239,246,.34);
     color-scheme: dark;
   }
 }
@@ -60,7 +62,7 @@
   --hot: #FF7A4D; --hot-ink: #FF9E7A; --on-hot: #1F0C05; --hot-soft: #36190F; --good: #55D3A4; --good-soft: #10302A;
   --warn: #F2C14E; --warn-soft: #33290E; --ph: #1D2330; --ph-2: #222938; --ph-stroke: rgba(236,239,246,.38);
   --frame: #000000; --frame-shadow: 0 30px 80px rgba(0,0,0,.6); --scrim: rgba(0,0,0,.62); --video: #04060A;
-  --shadow: 0 1px 2px rgba(0,0,0,.5);
+  --shadow: 0 1px 2px rgba(0,0,0,.5); --sw-edge: rgba(236,239,246,.34); --sw-edge-strong: rgba(236,239,246,.34);
   color-scheme: dark;
 }
 
@@ -159,7 +161,34 @@ p { margin: 0; }
 .chip[aria-pressed="true"], .chip.on { background: var(--ink); color: var(--app); border-color: var(--ink); }
 .chip .cnt { background: var(--accent); color: var(--on-accent); border-radius: 9px; font-size: 11px; min-width: 18px; padding: 0 5px; line-height: 18px; text-align: center; }
 .sw { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--ph-stroke); flex: none; }
+
+/* color picker: swatch chips (wrapping rows, 8 shown until「すべての色を見る」) */
+.cpick { display: flex; flex-wrap: wrap; gap: 6px; }
+.cpick.collapsed .cchip.extra { display: none; }
+.cchip { min-height: 42px; padding: 0 12px 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.cdot { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 1px var(--sw-edge); }
+.cdot.lt { box-shadow: inset 0 0 0 1.5px var(--sw-edge-strong); }
+.cdot.nil { background: none; box-shadow: none; border: 1.5px dashed var(--ink-3); }
+.cdot .ic { width: 14px; height: 14px; color: #FFFFFF; opacity: 0; }
+.cdot.lt .ic { color: #1A1D24; }
+.cdot.multi .ic { filter: drop-shadow(0 0 1.5px rgba(0,0,0,.7)); }
+.cdot.nil .ic { color: var(--accent-ink); }
+.cchip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
+.cchip[aria-pressed="true"] .cdot { box-shadow: inset 0 0 0 1px var(--sw-edge), 0 0 0 2px var(--accent-soft), 0 0 0 3.5px var(--accent); }
+.cchip[aria-pressed="true"] .cdot.lt { box-shadow: inset 0 0 0 1.5px var(--sw-edge-strong), 0 0 0 2px var(--accent-soft), 0 0 0 3.5px var(--accent); }
+.cchip[aria-pressed="true"] .cdot.nil { box-shadow: none; border-style: solid; border-color: var(--accent); }
+.cchip[aria-pressed="true"] .cdot .ic { opacity: 1; }
+.cmore { min-height: 42px; padding: 0 14px; border-radius: 999px; border: 1px dashed var(--ink-3); background: none; color: var(--accent-ink); font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+/* material picker: text chips (no swatch), same selected style as the color chips; check shows when selected */
+.cchip.txt { padding: 0 14px; gap: 5px; }
+.cchip.txt .ic { width: 15px; height: 15px; display: none; }
+.cchip.txt[aria-pressed="true"] .ic { display: block; }
 .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--ph); color: var(--ink-2); }
+.tag .ic { width: 15px; height: 15px; }
+.mc-sws { display: inline-flex; gap: 2px; margin-left: 2px; }
+.mc-sws .sw { width: 11px; height: 11px; }
+.cp-sum { font-size: 12.5px; color: var(--ink-2); margin-top: 8px; line-height: 1.6; }
+.cp-sum b { color: var(--ink); }
 .ai-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; letter-spacing: .02em; }
 .ai-tag .ic { width: 12px; height: 12px; }
 .hscroll, .cap-chips, .sugg { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
@@ -182,6 +211,10 @@ p { margin: 0; }
 .card-t { font-size: 13.5px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
 .card-m { font-size: 12px; color: var(--ink-3); display: flex; gap: 4px 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .fit-tag { color: var(--good); font-weight: 700; }
+.mc-tag, .dem-tag { align-self: flex-start; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
+.mc-tag { color: var(--ink-2); background: var(--ph); }
+.dem-tag { color: var(--hot-ink); background: var(--hot-soft); }
+.dem-tag.few { color: var(--ink-3); background: var(--ph); }
 .from-tag { align-self: flex-start; max-width: 100%; font-size: 11px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
 .hscroll { scroll-snap-type: x mandatory; padding-bottom: 4px; }
 .hscroll .card { flex: 0 0 140px; scroll-snap-align: start; }
@@ -226,6 +259,80 @@ legend { padding: 0; }
 .teaser { background: var(--hot-soft); border-radius: var(--r-l); padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .teaser-main { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; font-weight: 700; line-height: 1.5; }
 .teaser-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hseg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: var(--ph); }
+.hseg button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 999px; background: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-size: 14px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.hseg button .ic { width: 18px; height: 18px; }
+.hseg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+
+/* ---------- video feed (always dark, like Reels / Shorts) ---------- */
+#view.is-feed { overflow: hidden; }
+.phone.feed-on .sbar { background: #05070B; color: #FFFFFF; }
+.feed-wrap { position: absolute; inset: 0; background: #05070B; color: #FFFFFF; }
+.feed { height: 100%; overflow-y: auto; overflow-x: hidden; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+.feed::-webkit-scrollbar { display: none; }
+.feed:focus { outline: none; }
+.feed:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.feed-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; pointer-events: none;
+  padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px)); }
+.feed-top > * { pointer-events: auto; }
+.feed-top .hseg { justify-self: center; background: rgba(0,0,0,.4); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.feed-top .hseg button { min-height: 36px; padding: 0 14px; font-size: 13.5px; color: rgba(255,255,255,.82); }
+.feed-top .hseg button .ic { display: none; }
+.feed-top .hseg button[aria-pressed="true"] { background: #FFFFFF; color: #11141B; box-shadow: none; }
+.r-ic-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.4); color: #FFFFFF; display: grid; place-items: center; cursor: pointer; }
+.feed-empty { height: 100%; display: grid; place-items: center; padding: 24px; text-align: center; color: rgba(255,255,255,.8); }
+
+.reel { position: relative; height: 100%; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; background: var(--rb2, #05070B); }
+.reel-media { position: absolute; inset: 0; width: 100%; margin: 0; padding: 0; border: 0; display: block; cursor: pointer; background: linear-gradient(168deg, var(--rb1), var(--rb2)); }
+.reel-glow { position: absolute; inset: 0; background: radial-gradient(70% 42% at 50% 38%, rgba(255,255,255,.24), transparent 72%); }
+.reel-stage { position: absolute; left: 0; right: 0; top: 52px; bottom: 30%; display: grid; place-items: center; transform-origin: 50% 45%; animation: kb 16s ease-in-out infinite alternate; animation-play-state: paused; }
+.reel.playing:not(.paused) .reel-stage { animation-play-state: running; }
+.reel-stage .garment { width: min(80%, 330px); height: auto; max-height: 100%; aspect-ratio: 1 / 1; filter: drop-shadow(0 18px 28px rgba(0,0,0,.35)); }
+.reel-stage .garment g { stroke: rgba(8,10,16,.38); }
+.reel-scrim-t { position: absolute; top: 0; left: 0; right: 0; height: 120px; background: linear-gradient(rgba(0,0,0,.5), transparent); pointer-events: none; }
+.reel-scrim-b { position: absolute; left: 0; right: 0; bottom: 0; height: 64%; background: linear-gradient(transparent, rgba(0,0,0,.5) 38%, rgba(0,0,0,.86)); pointer-events: none; }
+.reel-prog { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: 3px; background: rgba(255,255,255,.24); pointer-events: none; }
+.reel-prog i { display: block; height: 100%; background: #FFFFFF; transform-origin: left center; transform: scaleX(0); }
+.reel-pp { position: absolute; left: 50%; top: 38%; z-index: 3; width: 76px; height: 76px; border-radius: 50%; background: rgba(0,0,0,.45); color: #FFFFFF; display: grid; place-items: center; opacity: 0; transform: translate(-50%, -50%) scale(.8); transition: opacity .2s, transform .2s; pointer-events: none; }
+.reel-pp .ic { width: 34px; height: 34px; }
+.reel-pp.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.reel-pp.hold { opacity: .85; transform: translate(-50%, -50%) scale(1); }
+.reel-ui { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  padding-bottom: 14px; padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px)); }
+.reel-ui button { pointer-events: auto; }
+.reel-row { display: flex; align-items: flex-end; gap: 10px; }
+.reel-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.reel-cap { align-self: flex-start; max-width: 100%; display: flex; flex-direction: column; gap: 1px; margin-bottom: 8px; padding: 6px 11px 7px; border-radius: 12px; background: rgba(0,0,0,.58); font-size: 14.5px; font-weight: 700; line-height: 1.5; text-shadow: none; overflow-wrap: anywhere; }
+.reel-cap-l { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; letter-spacing: .04em; color: #C3CEFF; }
+.reel-cap-l .ic { width: 12px; height: 12px; }
+.reel-cap-x.swap { animation: capin .35s ease-out; }
+.reel-seller { display: flex; align-items: center; gap: 8px; font-size: 13.5px; min-width: 0; }
+.reel-seller b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reel-seller .avatar { width: 30px; height: 30px; font-size: 13px; background: rgba(255,255,255,.92); color: #11141B; }
+.reel-rt { color: #FFD66B; font-weight: 700; font-size: 12.5px; flex: none; }
+.reel-title { font-size: 15px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
+.reel-price { font-family: var(--font-display); font-size: 30px; font-weight: 900; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.reel-price small { font-family: var(--font-body); font-size: 12px; font-weight: 500; opacity: .82; margin-left: 6px; }
+.reel-fit { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.18); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: none; }
+.reel-fit.ok { background: #55D3A4; color: #06281C; }
+.reel-fit .ic { width: 15px; height: 15px; }
+.reel-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.reel-act { width: 54px; padding: 0; border: 0; background: none; color: #FFFFFF; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11.5px; font-weight: 700; line-height: 1.3; cursor: pointer; text-shadow: 0 1px 3px rgba(0,0,0,.55); font-variant-numeric: tabular-nums; }
+.reel-act .bub { width: 44px; height: 44px; border-radius: 50%; background: rgba(0,0,0,.32); display: grid; place-items: center; }
+.reel-act .ic { width: 26px; height: 26px; }
+.reel-act[aria-pressed="true"] svg path { fill: currentColor; }
+.reel-act.like[aria-pressed="true"] .bub { color: #FF5A6E; }
+.reel-act.save[aria-pressed="true"] .bub { color: #FFD66B; }
+.reel-act.pop .bub { animation: pop .3s; }
+.reel-btns { display: flex; gap: 8px; }
+.reel-btns .btn { flex: 1; min-height: 46px; }
+.btn.glass { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.4); color: #FFFFFF; }
+@media (max-height: 700px) {
+  .reel-act .bub { width: 40px; height: 40px; }
+  .reel-act .ic { width: 23px; height: 23px; }
+  .reel-price { font-size: 26px; }
+  .reel-cap { margin-bottom: 4px; }
+}
 
 /* ---------- search ---------- */
 .sform { display: flex; gap: 8px; }
@@ -235,7 +342,8 @@ legend { padding: 0; }
 .sbox:focus-within { outline: 3px solid var(--accent); outline-offset: 1px; }
 .ai-note { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--accent-ink); background: var(--accent-soft); padding: 8px 12px; border-radius: 10px; }
 .ai-note .ic { width: 16px; height: 16px; margin-top: 2px; }
-.sort select { min-height: 44px; font-size: 14px; padding: 0 10px; width: auto; border-radius: 10px; }
+.sort select { min-height: 44px; font-size: 14px; padding: 0 10px; width: auto; max-width: 100%; border-radius: 10px; }
+.sort-note { margin-top: -4px; }
 .zero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 24px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); }
 .zero-ic { width: 64px; height: 64px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); display: grid; place-items: center; }
 .zero-ic .ic { width: 32px; height: 32px; }
@@ -286,6 +394,7 @@ button.li, label.li { cursor: pointer; }
 .rank-meta { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .rank-meta b { color: var(--hot-ink); }
 .rank-meta b.few, .few { color: var(--ink-3); }
+.rank-mat { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .you-chip { display: inline-block; margin-left: 6px; font-size: 10.5px; font-weight: 700; color: var(--on-accent); background: var(--accent); padding: 0 6px; border-radius: 4px; vertical-align: 1px; }
 .trend { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .trend.up { color: var(--hot-ink); }
@@ -302,6 +411,9 @@ button.li, label.li { cursor: pointer; }
 .bar i { display: block; height: 100%; border-radius: 5px; background: var(--ink-3); opacity: .55; }
 .bar-row.center .bar i { background: var(--hot); opacity: 1; }
 .bar-row.center > span:first-child { font-weight: 700; color: var(--hot-ink); }
+.bar-row.nospec > span:first-child { color: var(--ink-3); }
+.bar-row.nospec .bar i { opacity: .25; }
+.bar.hide { background: none; border: 1px dashed var(--line); }
 
 /* ---------- sell ---------- */
 .hint-card { background: var(--hot-soft); border-radius: var(--r-l); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.6; }
@@ -362,6 +474,7 @@ button.li, label.li { cursor: pointer; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > label, .flabel, .field > legend { font-size: 13px; font-weight: 700; color: var(--ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .field > legend { margin-bottom: 6px; }
+.lbl-note { font-size: 11.5px; font-weight: 400; color: var(--ink-3); }
 input[type="text"], input[type="number"], select, textarea {
   width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--surface); color: var(--ink); font: inherit; font-size: 16px;
@@ -477,6 +590,51 @@ textarea { min-height: 128px; resize: vertical; line-height: 1.65; }
 .dm-form input { flex: 1; min-width: 0; border-radius: 999px; }
 .dm-form .icon-btn { background: var(--accent); color: var(--on-accent); }
 
+/* ---------- 質問・コメント（公開） ---------- */
+.cm-list { display: flex; flex-direction: column; }
+.cm { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.cm:first-child { border-top: 0; }
+.cm .avatar { width: 32px; height: 32px; font-size: 13px; }
+.cm .avatar .ic { width: 16px; height: 16px; }
+.cm.k-seller .avatar { background: var(--good-soft); color: var(--good); }
+.cm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cm-head { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; font-size: 12.5px; line-height: 1.5; }
+.cm-head b { font-size: 13px; overflow-wrap: anywhere; }
+.cm-ago { color: var(--ink-3); font-size: 11.5px; }
+.cm-badge { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+.cm-badge .ic { width: 12px; height: 12px; }
+.cm-badge.seller { background: var(--good-soft); color: var(--good); }
+.cm-badge.ai { background: var(--accent-soft); color: var(--accent-ink); }
+.cm-to { font-size: 11.5px; color: var(--ink-3); }
+.cm-text { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.cm.k-ai .cm-text { background: var(--accent-soft); border: 1px dashed var(--accent); border-radius: 12px; padding: 7px 11px; margin-top: 2px; }
+.cm-ainote { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+.cm.typing .cm-text { color: var(--ink-3); }
+.cm-more { flex: none; width: 40px; height: 40px; margin: -6px -8px 0 0; border: 0; border-radius: 50%; background: none; color: var(--ink-3); font-size: 11px; letter-spacing: -1px; cursor: pointer; }
+.cm-more:hover { background: var(--ph); }
+.cm-menu { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cm-menu .btn { min-height: 40px; font-size: 13px; padding: 2px 14px; }
+.cm-empty { font-size: 13px; color: var(--ink-3); padding: 6px 0; }
+.cm-compose { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.cm-compose .note { margin: 0; }
+.warnbox.hard { background: var(--hot-soft); color: var(--hot-ink); }
+.cm-wbox > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.cm-wbox .sub { font-weight: 500; font-size: 12.5px; color: var(--ink-2); }
+.cm-wbox .btn-row { margin-top: 4px; }
+.cm-wbox .btn-row > .btn { flex: 1 1 auto; min-height: 40px; font-size: 13px; padding: 2px 14px; }
+.sheet.cm-sheet { height: 65%; }
+.cm-sheet .grab { width: 44px; height: 5px; margin-top: 10px; }
+.cm-sheet .sheet-h { touch-action: none; cursor: grab; }
+.cm-sheet .sheet-body { flex: 1; gap: 0; padding-top: 0; }
+.cm-sheet .sheet-foot { padding-block: 8px 10px; }
+.cm-lead { font-size: 12px; color: var(--ink-3); padding-bottom: 4px; }
+.cm-warn:empty { display: none; }
+.cm-warn { scroll-margin-bottom: 96px; }
+
+/* ---------- 保存した商品 ---------- */
+.saved-cell { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.saved-cell > .btn { min-height: 40px; font-size: 13px; padding: 2px 10px; margin-top: auto; }
+
 /* ---------- mypage ---------- */
 .profile { display: flex; flex-direction: row !important; align-items: center; gap: 14px; }
 .pf-name { font-family: var(--font-display); font-size: 20px; font-weight: 900; }
@@ -535,6 +693,8 @@ textarea { min-height: 128px; resize: vertical; line-height: 1.65; }
 @keyframes up { from { transform: translateY(40px); opacity: .4; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(.3); } }
+@keyframes kb { from { transform: scale(1.02) translate3d(0, 0, 0); } to { transform: scale(1.16) translate3d(-3%, -2%, 0); } }
+@keyframes capin { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -566,7 +726,9 @@ var yen = function (n) { return '¥' + Number(n).toLocaleString('ja-JP'); };
 var en = function (n) { return Number(n).toLocaleString('ja-JP') + '円'; };
 var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var bucket = function (h) { return Math.round(h / 5) * 5; };
-var GL = { male: '男性', female: '女性', none: '回答しない', any: '性別問わず' };
+var GL = { male: 'メンズ', female: 'レディース', none: 'どちらも', any: 'ユニセックス' };
+// 利用者の「よく着る服」と、絞り込みの「どちら向けの服」の表記（none = どちらも：すべて表示）
+var UW = { male: 'メンズ', female: 'レディース', none: 'どちらも' };
 
 var ICONS = {
   back: 'M15 5l-7 7 7 7',
@@ -592,10 +754,17 @@ var ICONS = {
   lock: 'M6.5 11h11v9h-11zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   tag: 'M3.5 12.5l8-8h8v8l-8 8zM15.5 8.5h.01',
   list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
-  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  pause: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
+  vol: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10',
+  mute: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5',
+  bookmark: 'M6.5 4h11v16.5L12 16.8l-5.5 3.7z',
+  share: 'M12 14.5V4M8 7.5l4-4 4 4M6 11v8.5h12V11',
+  eye: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 14.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6z',
+  cmt: 'M12 4c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.1-2.9-.4L4.5 19.5l1.3-3.7C4.4 14.5 3.5 12.8 3.5 11c0-3.9 3.8-7 8.5-7z'
 };
 function ic(n, cls) {
-  var filled = (n === 'sparkle' || n === 'play');
+  var filled = (n === 'sparkle' || n === 'play' || n === 'pause');
   var attrs = filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"';
   return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true" ' + attrs + '><path d="' + ICONS[n] + '"/></svg>';
 }
@@ -611,9 +780,28 @@ var SHAPES = {
   skirt: '<path d="M36 14 L64 14 L64 22 L82 88 L18 88 L36 22 Z"/><path fill="none" d="M36 22 L64 22 M43 22 L36 88 M50 22 L50 88 M57 22 L64 88"/>',
   shoes: '<path d="M10 66 Q12 50 26 48 L40 42 Q47 54 62 55 L82 60 Q92 64 90 74 L10 74 Z"/><path fill="none" d="M10 74 L90 74 L90 80 L10 80 Z M34 47 L38 55 M42 45 L46 54"/>'
 };
-function garment(kind, hex) {
-  return '<svg class="garment" viewBox="0 0 100 100" aria-hidden="true"><g fill="' + hex + '">' + (SHAPES[kind] || SHAPES.tee) + '</g></svg>';
+// colors（任意）：マルチカラーの商品は、含まれている色でチェック柄（靴は色の切り替え）にして描く
+var PAT_N = 0;
+function garment(kind, hex, colors) {
+  var fill = hex, defs = '';
+  if (colors && colors.length > 1) {
+    var id = 'mcp' + (++PAT_N), n = colors.length;
+    if (kind === 'shoes') {
+      defs = '<linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1">' + colors.map(function (c, i) {
+        var h = colorHex(c), a = i === 0 ? 0 : 50 + (i - 1) * 50 / (n - 1), b = i === 0 ? 50 : 50 + i * 50 / (n - 1);
+        return '<stop offset="' + a + '%" stop-color="' + h + '"/><stop offset="' + b + '%" stop-color="' + h + '"/>';
+      }).join('') + '</linearGradient>';
+    } else {
+      var w = 7 * n;
+      defs = '<pattern id="' + id + '" width="' + w + '" height="' + w + '" patternUnits="userSpaceOnUse">' +
+        colors.map(function (c, i) { return '<rect x="' + i * 7 + '" y="0" width="7" height="' + w + '" fill="' + colorHex(c) + '"/>'; }).join('') +
+        colors.map(function (c, i) { return '<rect x="0" y="' + i * 7 + '" width="' + w + '" height="7" fill="' + colorHex(c) + '" opacity=".5"/>'; }).join('') + '</pattern>';
+    }
+    defs = '<defs>' + defs + '</defs>'; fill = 'url(#' + id + ')';
+  }
+  return '<svg class="garment" viewBox="0 0 100 100" aria-hidden="true">' + defs + '<g fill="' + fill + '">' + (SHAPES[kind] || SHAPES.tee) + '</g></svg>';
 }
+function gItem(it) { return garment(it.kind, it.hex, it.colors); }
 function tagSvg(size) {
   return '<svg class="garment tagsvg" viewBox="0 0 100 100" aria-hidden="true"><rect x="26" y="18" width="48" height="64" rx="5"/><text x="50" y="52" text-anchor="middle" font-size="22">' + esc(size) + '</text><line x1="36" y1="64" x2="64" y2="64"/><line x1="40" y1="72" x2="60" y2="72"/></svg>';
 }
@@ -622,8 +810,25 @@ function tagSvg(size) {
 var COND = ['新品、未使用', '未使用に近い', '目立った傷や汚れなし', 'やや傷や汚れあり', '傷や汚れあり', '全体的に状態が悪い'];
 var CATS = ['ジャケット', 'コート', 'ニット', 'スウェット', 'シャツ', 'Tシャツ', 'パンツ', 'スカート', 'スニーカー'];
 var CAT_KIND = { 'ジャケット': 'jacket', 'コート': 'coat', 'ニット': 'knit', 'スウェット': 'hoodie', 'シャツ': 'shirt', 'Tシャツ': 'tee', 'パンツ': 'pants', 'スカート': 'skirt', 'スニーカー': 'shoes' };
-var COLORS = [['ブラック', '#23262E'], ['ホワイト', '#F1F1EE'], ['グレー', '#8D929B'], ['ネイビー', '#283C66'], ['ベージュ', '#C8B08A'], ['ブラウン', '#7A5438'], ['カーキ', '#6F7350'], ['ブルー', '#7FA3C8'], ['ピンク', '#E6A3B4']];
+var COLORS = [
+  ['ブラック', '#23262E'], ['ホワイト', '#F1F1EE'], ['グレー', '#8D929B'], ['ネイビー', '#283C66'], ['ブルー', '#4F7FC4'], ['グリーン', '#3E8A5E'],
+  ['カーキ', '#6F7350'], ['ベージュ', '#C8B08A'], ['ブラウン', '#7A5438'], ['レッド', '#C8352F'], ['ピンク', '#E6A3B4'], ['オレンジ', '#E8833A'],
+  ['イエロー', '#E9C547'], ['パープル', '#7E5BB5'], ['シルバー', '#B9BDC4'], ['ゴールド', '#C9A44C'],
+  ['マルチカラー', '#A0699A'] // hex is only a fallback fill for the garment illustration; swatches use MULTI_BG
+];
+var MULTI_BG = 'conic-gradient(from 200deg, #C8352F, #E8833A, #E9C547, #3E8A5E, #4F7FC4, #7E5BB5, #C8352F)';
 var colorHex = function (c) { for (var i = 0; i < COLORS.length; i++) if (COLORS[i][0] === c) return COLORS[i][1]; return '#8D929B'; };
+var swatchBg = function (c) { return c === 'マルチカラー' ? MULTI_BG : colorHex(c); };
+function lum(hex) { var n = parseInt(String(hex).slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; }
+function mixHex(a, b, t) {
+  var x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16), out = '#';
+  [16, 8, 0].forEach(function (s) { var v = Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t); out += (v < 16 ? '0' : '') + v.toString(16); });
+  return out;
+}
+// 素材（生地）。ランキングの行は素材で分けず、ジャンルの中の「内訳」として数える
+var MATERIALS = ['コットン', 'ウール', 'カシミヤ', 'リネン', 'デニム', 'レザー', 'スウェード', 'ナイロン', 'ポリエステル', 'フリース', 'コーデュロイ', 'キャンバス', 'その他'];
+var CAT_MAT = { 'ジャケット': 'ウール', 'コート': 'ウール', 'ニット': 'ウール', 'スウェット': 'コットン', 'シャツ': 'コットン', 'Tシャツ': 'コットン', 'パンツ': 'コットン', 'スカート': 'ポリエステル', 'スニーカー': 'レザー' };
+function byMatOrder(a, b) { return MATERIALS.indexOf(a) - MATERIALS.indexOf(b); }
 var SIZES = ['XS', 'S', 'M', 'L', 'XL', 'F', '25.5cm', '26.0cm', '26.5cm', '27.0cm'];
 var SHIPS = ['らくらく配送（送料込み）', 'ゆうゆう配送（送料込み）', '着払い（購入者負担）'];
 var PRICE_BANDS = [['〜3,000円', 0, 3000], ['3,000〜6,000円', 3000, 6000], ['6,000〜10,000円', 6000, 10000], ['10,000円〜', 10000, 1e9]];
@@ -631,28 +836,61 @@ var FREQ = [['weekly', '週1回', 'おすすめ・初期設定'], ['daily', '毎
 var freqLabel = function (v) { for (var i = 0; i < FREQ.length; i++) if (FREQ[i][0] === v) return FREQ[i][1]; return ''; };
 
 var ITEMS = [
-  { id: 1, title: 'ブラック テーラードジャケット', cat: 'ジャケット', color: 'ブラック', kind: 'jacket', hex: '#23262E', price: 8200, cond: 2, size: 'M', h: [168, 178], g: 'male', seller: 'mio_closet', rating: 4.9, reviews: 132, fast: '平均 半日で評価', video: true, from: '黒 ジャケット 170cm', ago: '12分前',
+  { id: 1, title: 'ブラック テーラードジャケット', cat: 'ジャケット', color: 'ブラック', material: 'ウール', kind: 'jacket', hex: '#23262E', price: 8200, cond: 2, size: 'M', h: [168, 178], g: 'male', seller: 'mio_closet', rating: 4.9, reviews: 132, fast: '平均 半日で評価', video: true, from: '黒 ジャケット 170cm', ago: '12分前',
     desc: '2年ほど前に購入した黒のテーラードジャケットです。着用は10回ほど。\n肩幅 約46cm／着丈 約72cm／袖丈 約61cm。\n袖口に少しだけスレがあります（動画 0:21）。',
-    caps: [{ t: '0:03', l: '全体', x: '2年前に買った黒のジャケットです' }, { t: '0:09', l: '肩まわり', x: '肩幅は46cm、型くずれなし' }, { t: '0:15', l: '裏地', x: '裏地にほつれはありません' }, { t: '0:21', l: '袖口', x: '袖口に少しだけスレがあります' }] },
-  { id: 2, title: 'ベージュ トレンチコート', cat: 'コート', color: 'ベージュ', kind: 'coat', hex: '#C8B08A', price: 11800, cond: 1, size: 'S', h: [155, 165], g: 'female', seller: 'haru_2nd', rating: 4.8, reviews: 56, video: true, ago: '25分前' },
-  { id: 3, title: 'ネイビー ケーブルニット', cat: 'ニット', color: 'ネイビー', kind: 'knit', hex: '#283C66', price: 4300, cond: 2, size: 'L', h: [170, 180], g: 'male', seller: 'kotaro.f', rating: 4.7, reviews: 21, from: 'ネイビー ニット', ago: '40分前' },
-  { id: 4, title: 'ホワイト レザースニーカー', cat: 'スニーカー', color: 'ホワイト', kind: 'shoes', hex: '#F1F1EE', price: 6500, cond: 3, size: '26.5cm', h: null, g: 'male', seller: 'sneaker_ya', rating: 4.6, reviews: 88, ago: '1時間前' },
-  { id: 5, title: 'グレー スウェットパーカー', cat: 'スウェット', color: 'グレー', kind: 'hoodie', hex: '#8D929B', price: 3200, cond: 2, size: 'M', h: [163, 173], g: 'any', seller: 'nana_room', rating: 5.0, reviews: 9, video: true, ago: '1時間前' },
-  { id: 6, title: 'ブラウン プリーツロングスカート', cat: 'スカート', color: 'ブラウン', kind: 'skirt', hex: '#7A5438', price: 3600, cond: 1, size: 'F', h: [150, 162], g: 'female', seller: 'haru_2nd', rating: 4.8, reviews: 56, ago: '2時間前' },
-  { id: 7, title: 'カーキ ミリタリーシャツ', cat: 'シャツ', color: 'カーキ', kind: 'shirt', hex: '#6F7350', price: 4800, cond: 3, size: 'L', h: [172, 182], g: 'male', seller: 'kotaro.f', rating: 4.7, reviews: 21, video: true, ago: '3時間前' },
-  { id: 8, title: 'ブラック ワイドスラックス', cat: 'パンツ', color: 'ブラック', kind: 'pants', hex: '#2A2A2E', price: 5400, cond: 0, size: 'M', h: [166, 176], g: 'male', seller: 'mio_closet', rating: 4.9, reviews: 132, from: '黒 パンツ 170cm', ago: '3時間前' },
-  { id: 9, title: 'ホワイト オックスフォードシャツ', cat: 'シャツ', color: 'ホワイト', kind: 'shirt', hex: '#EEF0F4', price: 2800, cond: 4, size: 'M', h: [165, 175], g: 'male', seller: 'sora_works', rating: 4.5, reviews: 40, ago: '5時間前' },
-  { id: 10, title: 'チャコール ウールチェスターコート', cat: 'コート', color: 'グレー', kind: 'coat', hex: '#3F4148', price: 14500, cond: 2, size: 'L', h: [175, 185], g: 'male', seller: 'sora_works', rating: 4.5, reviews: 40, ago: '6時間前' },
-  { id: 11, title: 'ライトブルー デニムジャケット', cat: 'ジャケット', color: 'ブルー', kind: 'jacket', hex: '#7FA3C8', price: 5900, cond: 3, size: 'M', h: [158, 168], g: 'any', seller: 'nana_room', rating: 5.0, reviews: 9, ago: '8時間前' },
-  { id: 12, title: 'ピンク ロゴTシャツ', cat: 'Tシャツ', color: 'ピンク', kind: 'tee', hex: '#E6A3B4', price: 1500, cond: 1, size: 'S', h: [150, 160], g: 'female', seller: 'momo_k', rating: 4.9, reviews: 14, ago: '昨日' }
+    caps: [{ t: '0:03', l: '全体', x: '2年前に買った黒のジャケットです' }, { t: '0:09', l: '肩まわり', x: '肩幅は46cm、型くずれなし' }, { t: '0:15', l: '裏地', x: '裏地にほつれはありません' }, { t: '0:21', l: '袖口', x: '袖口に少しだけスレがあります' }],
+    speech: ['2年前に買って、10回ほど着ました', '肩幅は46cmです。型くずれはありません', '袖口にほんの少し擦れがあります'] },
+  { id: 2, title: 'ベージュ トレンチコート', cat: 'コート', color: 'ベージュ', material: 'コットン', kind: 'coat', hex: '#C8B08A', price: 11800, cond: 1, size: 'S', h: [155, 165], g: 'female', seller: 'haru_2nd', rating: 4.8, reviews: 56, video: true, ago: '25分前',
+    speech: ['去年の春に買ったトレンチコートです', '一度だけ着ました。ほぼ新品です', '160cmの私で、ひざが隠れるくらいの丈です'] },
+  { id: 3, title: 'ネイビー ケーブルニット', cat: 'ニット', color: 'ネイビー', material: 'ウール', kind: 'knit', hex: '#283C66', price: 4300, cond: 2, size: 'L', h: [170, 180], g: 'male', seller: 'kotaro.f', rating: 4.7, reviews: 21, from: 'ネイビー ニット', ago: '40分前' },
+  { id: 4, title: 'ホワイト レザースニーカー', cat: 'スニーカー', color: 'ホワイト', material: 'レザー', kind: 'shoes', hex: '#F1F1EE', price: 6500, cond: 3, size: '26.5cm', h: null, g: 'male', seller: 'sneaker_ya', rating: 4.6, reviews: 88, ago: '1時間前' },
+  { id: 5, title: 'グレー スウェットパーカー', cat: 'スウェット', color: 'グレー', material: 'コットン', kind: 'hoodie', hex: '#8D929B', price: 3200, cond: 2, size: 'M', h: [163, 173], g: 'any', seller: 'nana_room', rating: 5.0, reviews: 9, video: true, ago: '1時間前',
+    speech: ['ゆったりめのスウェットパーカーです', '168cmの自分でちょうどいいサイズ感でした', '毛玉はほとんどありません'] },
+  { id: 6, title: 'ブラウン プリーツロングスカート', cat: 'スカート', color: 'ブラウン', material: 'ポリエステル', kind: 'skirt', hex: '#7A5438', price: 3600, cond: 1, size: 'F', h: [150, 162], g: 'female', seller: 'haru_2nd', rating: 4.8, reviews: 56, ago: '2時間前' },
+  { id: 7, title: 'カーキ ミリタリーシャツ', cat: 'シャツ', color: 'カーキ', material: 'コットン', kind: 'shirt', hex: '#6F7350', price: 4800, cond: 3, size: 'L', h: [172, 182], g: 'male', seller: 'kotaro.f', rating: 4.7, reviews: 21, video: true, ago: '3時間前',
+    speech: ['古着屋で買ったミリタリーシャツです', '肩幅は48cm。175cmの自分でジャストでした', '胸ポケットに小さなシミがあります'] },
+  { id: 8, title: 'ブラック ワイドスラックス', cat: 'パンツ', color: 'ブラック', material: 'ポリエステル', kind: 'pants', hex: '#2A2A2E', price: 5400, cond: 0, size: 'M', h: [166, 176], g: 'male', seller: 'mio_closet', rating: 4.9, reviews: 132, from: '黒 パンツ 170cm', ago: '3時間前' },
+  // マルチカラーのサンプル：colors に含まれている色を入れる（単色の商品は color だけ）
+  { id: 17, title: 'レッド×ブラック チェックシャツ', cat: 'シャツ', color: 'マルチカラー', colors: ['レッド', 'ブラック'], material: 'コットン', kind: 'shirt', hex: '#C8352F', price: 3800, cond: 2, size: 'M', h: [166, 176], g: 'male', seller: 'yuto_wear', rating: 4.8, reviews: 37, ago: '4時間前',
+    desc: 'レッドとブラックのブロックチェックのネルシャツです。着用は数回です。\n肩幅 約45cm／着丈 約74cm。\n目立った傷や汚れはありません。' },
+  { id: 9, title: 'ホワイト オックスフォードシャツ', cat: 'シャツ', color: 'ホワイト', material: 'コットン', kind: 'shirt', hex: '#EEF0F4', price: 2800, cond: 4, size: 'M', h: [165, 175], g: 'male', seller: 'sora_works', rating: 4.5, reviews: 40, ago: '5時間前' },
+  { id: 10, title: 'チャコール ウールチェスターコート', cat: 'コート', color: 'グレー', material: 'ウール', kind: 'coat', hex: '#3F4148', price: 14500, cond: 2, size: 'L', h: [175, 185], g: 'male', seller: 'sora_works', rating: 4.5, reviews: 40, ago: '6時間前' },
+  { id: 11, title: 'ライトブルー デニムジャケット', cat: 'ジャケット', color: 'ブルー', material: 'デニム', kind: 'jacket', hex: '#7FA3C8', price: 5900, cond: 3, size: 'M', h: [158, 168], g: 'any', seller: 'nana_room', rating: 5.0, reviews: 9, ago: '8時間前' },
+  { id: 12, title: 'ピンク ロゴTシャツ', cat: 'Tシャツ', color: 'ピンク', material: 'コットン', kind: 'tee', hex: '#E6A3B4', price: 1500, cond: 1, size: 'S', h: [150, 160], g: 'female', seller: 'momo_k', rating: 4.9, reviews: 14, ago: '昨日' },
+  // 動画フィード用に追加した動画つきサンプル（服と靴のみ）
+  { id: 13, title: 'グリーン ナイロンジャケット', cat: 'ジャケット', color: 'グリーン', material: 'ナイロン', kind: 'jacket', hex: '#3E8A5E', price: 6800, cond: 2, size: 'L', h: [170, 180], g: 'male', seller: 'yuto_wear', rating: 4.8, reviews: 37, video: true, ago: '昨日',
+    desc: '軽くて撥水するナイロンジャケットです。着用は5回ほど。\n肩幅 約48cm／着丈 約70cm。\nファスナーやスナップに不具合はありません。',
+    speech: ['軽くて撥水するナイロンジャケットです', '着たのは5回くらい。175cmの自分でちょうどです', 'ファスナーもスムーズに動きます'] },
+  { id: 14, title: 'ラベンダー ニットカーディガン', cat: 'ニット', color: 'パープル', material: 'カシミヤ', kind: 'knit', hex: '#A592C8', price: 3900, cond: 1, size: 'M', h: [155, 165], g: 'female', seller: 'saki.closet', rating: 4.9, reviews: 63, video: true, ago: '昨日',
+    desc: 'やわらかいラベンダー色のカーディガンです。一度だけ着用しました。\n着丈 約58cm。毛玉はありません。',
+    speech: ['ふんわりしたラベンダー色のカーディガンです', '一度だけ着ました。毛玉はありません', '160cmの私で、腰が隠れるくらいの丈です'] },
+  { id: 18, title: 'ホワイト×ブラック×レッド スニーカー', cat: 'スニーカー', color: 'マルチカラー', colors: ['ホワイト', 'ブラック', 'レッド'], material: 'レザー', kind: 'shoes', hex: '#F1F1EE', price: 7900, cond: 2, size: '26.5cm', h: null, g: 'male', seller: 'sneaker_ya', rating: 4.6, reviews: 88, video: true, ago: '昨日',
+    desc: 'ホワイトをベースに、ブラックとレッドが入ったスニーカーです。\nサイズは26.5cm。いつものサイズでぴったりでした。\nつま先に少しだけ汚れがあります（動画 0:12）。',
+    speech: ['白に黒と赤が入ったスニーカーです', 'サイズは26.5cm。いつものサイズでぴったりでした', 'つま先に少しだけ汚れがあります'] },
+  { id: 15, title: 'ブラック ハイカットスニーカー', cat: 'スニーカー', color: 'ブラック', material: 'キャンバス', kind: 'shoes', hex: '#23262E', price: 7400, cond: 3, size: '27.0cm', h: null, g: 'male', seller: 'sneaker_ya', rating: 4.6, reviews: 88, video: true, ago: '2日前',
+    desc: '半年ほど履いたハイカットスニーカーです。\nサイズは27.0cm。少し大きめのつくりです。\nかかとの内側に少し擦れがあります（動画 0:14）。',
+    speech: ['半年ほど履いたハイカットスニーカーです', 'サイズは27.0cm。少し大きめのつくりです', 'かかとの内側に少しだけ擦れがあります'] },
+  { id: 16, title: 'ベージュ ワイドチノパンツ', cat: 'パンツ', color: 'ベージュ', material: 'コットン', kind: 'pants', hex: '#C8B08A', price: 3400, cond: 2, size: 'M', h: [166, 176], g: 'any', seller: 'sora_works', rating: 4.5, reviews: 40, video: true, ago: '2日前',
+    desc: 'センタープレス入りのきれいめなワイドチノです。\nウエスト 約76cm／股下 約72cm。裾上げはしていません。',
+    speech: ['センタープレス入りのきれいめなチノです', 'ウエストは76cm、股下は72cmです', '裾上げはしていません。171cmで少し長めでした'] },
+  // あなた（たくま）の出品。マイページ「出品中」の2件目とつながっている（コメントの削除を試せる）
+  { id: 19, title: 'グレー チェスターコート', cat: 'コート', color: 'グレー', material: 'ウール', kind: 'coat', hex: '#6B6E75', price: 9800, cond: 2, size: 'L', h: [170, 180], g: 'male', seller: 'あなた', rating: 4.8, reviews: 12, fast: '平均 半日で評価', mine: true, ago: '12日前', likes: 6,
+    desc: '2シーズン着たグレーのチェスターコートです。\n肩幅 約45cm／着丈 約98cm。\nボタンの欠けはありません。裏地に少しだけスレがあります。' }
 ];
+// 閲覧数（同じ人の閲覧は1回と数える）と、値下げ交渉の可否（'ok' 相談できる / 'none' 受け付けない）
+var VIEWS = { 1: 342, 2: 288, 3: 156, 4: 410, 5: 97, 6: 64, 7: 133, 8: 121, 9: 58, 10: 201, 11: 89, 12: 45, 13: 76, 14: 112, 15: 168, 16: 54, 17: 38, 18: 92, 19: 48 };
+var NEGO_NONE = { 2: 1, 6: 1, 14: 1, 15: 1 };
 ITEMS.forEach(function (it) {
+  if (it.views == null) it.views = VIEWS[it.id] || 20;
+  if (!it.nego) it.nego = NEGO_NONE[it.id] ? 'none' : 'ok';
   if (!it.brand) it.brand = 'ノーブランド';
+  if (!it.material) it.material = CAT_MAT[it.cat] || 'その他';
   if (!it.fast) it.fast = '平均 1日以内に評価';
   if (!it.likes) it.likes = (it.id * 7) % 23 + 2;
   if (!it.desc) it.desc = it.color + 'の' + it.cat + 'です。着用回数は少なめです。\n状態は「' + COND[it.cond] + '」です。' + (it.h ? '\n合う身長の目安は' + it.h[0] + '〜' + it.h[1] + 'cmです。' : '');
   if (it.video && !it.caps) it.caps = genCaps(it);
 });
+function speechOf(it) { return it.speech || (it.caps || []).slice(0, 3).map(function (c) { return c.x; }); }
 function genCaps(it) {
   return [
     { t: '0:03', l: '全体', x: it.color + 'の' + it.cat + 'です' },
@@ -663,14 +901,14 @@ function genCaps(it) {
 }
 
 var RANK = [
-  { rank: 1, t: 'ブラック テーラードジャケット', color: 'ブラック', cat: 'ジャケット', h: 170, g: 'male', n: 24, budget: 8000, delta: 6, spark: [9, 11, 12, 14, 17, 20, 24], cond: '目立った傷や汚れなし 以上', kind: 'jacket', hex: '#23262E' },
-  { rank: 2, t: 'ベージュ トレンチコート', color: 'ベージュ', cat: 'コート', h: 160, g: 'female', n: 19, budget: 12000, delta: 4, spark: [10, 12, 13, 13, 15, 17, 19], cond: '未使用に近い 以上', kind: 'coat', hex: '#C8B08A' },
-  { rank: 3, t: 'ホワイト レザースニーカー', color: 'ホワイト', cat: 'スニーカー', h: null, size: '26.5cm', g: 'male', n: 17, budget: 6500, delta: 1, spark: [15, 16, 15, 16, 16, 16, 17], cond: 'やや傷や汚れあり 以上', kind: 'shoes', hex: '#F1F1EE' },
-  { rank: 4, t: 'ネイビー ケーブルニット', color: 'ネイビー', cat: 'ニット', h: 170, g: 'male', n: 15, budget: 4500, delta: 5, spark: [6, 7, 8, 10, 11, 13, 15], cond: '目立った傷や汚れなし 以上', kind: 'knit', hex: '#283C66' },
-  { rank: 5, t: 'グレー スウェットパーカー', color: 'グレー', cat: 'スウェット', h: 165, g: 'any', n: 12, budget: 3500, delta: -1, spark: [14, 14, 13, 13, 12, 13, 12], cond: 'やや傷や汚れあり 以上', kind: 'hoodie', hex: '#8D929B' },
-  { rank: 6, t: 'ブラウン ロングスカート', color: 'ブラウン', cat: 'スカート', h: 155, g: 'female', n: 9, budget: 3800, isNew: true, spark: [0, 0, 1, 3, 5, 7, 9], cond: '目立った傷や汚れなし 以上', kind: 'skirt', hex: '#7A5438' },
-  { rank: 7, t: 'カーキ ミリタリーシャツ', color: 'カーキ', cat: 'シャツ', h: 175, g: 'male', n: 6, budget: 5000, delta: -2, spark: [9, 9, 8, 8, 7, 7, 6], cond: 'やや傷や汚れあり 以上', kind: 'shirt', hex: '#6F7350' },
-  { rank: 8, t: 'ブラック ワイドパンツ', color: 'ブラック', cat: 'パンツ', h: 170, g: 'male', n: 2, budget: 6000, delta: 1, spark: [1, 1, 1, 1, 2, 2, 2], cond: '—', kind: 'pants', hex: '#2A2A2E' }
+  { rank: 1, t: 'ブラック テーラードジャケット', color: 'ブラック', cat: 'ジャケット', h: 170, g: 'male', n: 24, budget: 8000, delta: 6, spark: [9, 11, 12, 14, 17, 20, 24], cond: '目立った傷や汚れなし 以上', mats: [['ウール', 12], ['ポリエステル', 4], ['リネン', 1]], kind: 'jacket', hex: '#23262E' },
+  { rank: 2, t: 'ベージュ トレンチコート', color: 'ベージュ', cat: 'コート', h: 160, g: 'female', n: 19, budget: 12000, delta: 4, spark: [10, 12, 13, 13, 15, 17, 19], cond: '未使用に近い 以上', mats: [['コットン', 11], ['ポリエステル', 3]], kind: 'coat', hex: '#C8B08A' },
+  { rank: 3, t: 'ホワイト レザースニーカー', color: 'ホワイト', cat: 'スニーカー', h: null, size: '26.5cm', g: 'male', n: 17, budget: 6500, delta: 1, spark: [15, 16, 15, 16, 16, 16, 17], cond: 'やや傷や汚れあり 以上', mats: [['レザー', 10], ['キャンバス', 2], ['スウェード', 1]], kind: 'shoes', hex: '#F1F1EE' },
+  { rank: 4, t: 'ネイビー ケーブルニット', color: 'ネイビー', cat: 'ニット', h: 170, g: 'male', n: 15, budget: 4500, delta: 5, spark: [6, 7, 8, 10, 11, 13, 15], cond: '目立った傷や汚れなし 以上', mats: [['ウール', 7], ['カシミヤ', 3], ['コットン', 2]], kind: 'knit', hex: '#283C66' },
+  { rank: 5, t: 'グレー スウェットパーカー', color: 'グレー', cat: 'スウェット', h: 165, g: 'any', n: 12, budget: 3500, delta: -1, spark: [14, 14, 13, 13, 12, 13, 12], cond: 'やや傷や汚れあり 以上', mats: [['コットン', 8], ['フリース', 2]], kind: 'hoodie', hex: '#8D929B' },
+  { rank: 6, t: 'ブラウン ロングスカート', color: 'ブラウン', cat: 'スカート', h: 155, g: 'female', n: 9, budget: 3800, isNew: true, spark: [0, 0, 1, 3, 5, 7, 9], cond: '目立った傷や汚れなし 以上', mats: [['ポリエステル', 4], ['ウール', 2], ['コーデュロイ', 1]], kind: 'skirt', hex: '#7A5438' },
+  { rank: 7, t: 'カーキ ミリタリーシャツ', color: 'カーキ', cat: 'シャツ', h: 175, g: 'male', n: 6, budget: 5000, delta: -2, spark: [9, 9, 8, 8, 7, 7, 6], cond: 'やや傷や汚れあり 以上', mats: [['コットン', 3], ['リネン', 1]], kind: 'shirt', hex: '#6F7350' },
+  { rank: 8, t: 'ブラック ワイドパンツ', color: 'ブラック', cat: 'パンツ', h: 170, g: 'male', n: 2, budget: 6000, delta: 1, spark: [1, 1, 1, 1, 2, 2, 2], cond: '—', mats: [['ポリエステル', 1]], kind: 'pants', hex: '#2A2A2E' }
 ];
 
 var SUGG = ['肩幅は何cmですか？', '値下げはできますか？', '発送までの日数は？', '傷や汚れはありますか？'];
@@ -680,21 +918,55 @@ var AI_RATE = {
   bad: '受け取りました。説明になかった汚れが少しありました。'
 };
 
+// 公開の「質問・コメント」。kind: 'buyer' | 'seller' | 'ai'。replyTo は返信先のユーザー名
+var CMT_SEED = {
+  1: [
+    { user: 'ren_k', kind: 'buyer', text: '裏地のすべりはどうですか？', ago: '2日前' },
+    { user: 'mio_closet', kind: 'seller', replyTo: 'ren_k', text: '裏地はすべりが良く、ほつれもありません。動画の0:15で見られます。', ago: '2日前' },
+    { user: 'yuka_s', kind: 'buyer', text: '着丈は何cmですか？', ago: '5時間前' },
+    { user: 'AI', kind: 'ai', replyTo: 'yuka_s', text: '着丈は約72cmです（説明文より：肩幅 約46cm／着丈 約72cm／袖丈 約61cm）。', ago: '5時間前' }
+  ],
+  2: [
+    { user: 'aya.m', kind: 'buyer', text: 'ベルトは付いていますか？', ago: '1日前' },
+    { user: 'haru_2nd', kind: 'seller', replyTo: 'aya.m', text: 'はい、共布のベルトが付いています。', ago: '1日前' }
+  ],
+  7: [
+    { user: 'shun_88', kind: 'buyer', text: '胸ポケットのシミは目立ちますか？', ago: '2時間前' },
+    { user: 'AI', kind: 'ai', replyTo: 'shun_88', text: '動画で「胸ポケットに小さなシミがあります」と話しています（動画より）。', ago: '2時間前' }
+  ],
+  18: [
+    { user: 'kei_t', kind: 'buyer', text: '箱は付きますか？', ago: '20時間前' },
+    { user: 'sneaker_ya', kind: 'seller', replyTo: 'kei_t', text: '箱はありません。袋に入れてから梱包して発送します。', ago: '18時間前' },
+    { user: 'natsu', kind: 'buyer', text: 'ソールの減りはどのくらいですか？', ago: '3時間前' }
+  ],
+  19: [
+    { user: 'daichi_w', kind: 'buyer', text: 'ボタンの欠けはありますか？', ago: '3日前' },
+    { user: 'AI', kind: 'ai', replyTo: 'daichi_w', text: 'ボタンの欠けはありません（説明文より）。', ago: '3日前' },
+    { user: 'momo_k', kind: 'buyer', text: '肩幅を教えてください', ago: '1日前' }
+  ]
+};
+var CID = 0;
+Object.keys(CMT_SEED).forEach(function (k) { CMT_SEED[k].forEach(function (c) { c.cid = ++CID; }); });
+
 /* ================= state ================= */
 var S = {
   user: { height: 172, gender: 'male' },
   freq: 'weekly',
   setupDone: false,
   stack: [{ n: 'setup', p: {} }],
-  q: '', filters: {}, tmpF: {}, sort: 'new', normNote: '',
+  q: '', filters: {}, tmpF: {}, sort: 'rec', normNote: '', // filters.color は配列（複数選択）
   saved: [{ label: 'ブラック・ジャケット・170cm前後', q: '黒 ジャケット 170cm', news: 2 }, { label: 'ネイビー・ニット', q: 'ネイビー ニット', news: 1 }],
   genre: 0, draft: null, sb: null, rec: { on: false, sec: 0 },
   trade: null, liked: {}, theme: 'auto', vidx: 0,
+  homeMode: 'list', // ホームの表示：'feed'（動画で探す）/ 'list'（新着一覧）
+  feed: { idx: 0, el: 0, paused: false, muted: true, line: -1, hinted: false },
+  savedItems: { 2: true, 18: true }, everSaved: { 2: true, 18: true }, cpOpen: {}, // 保存した商品（自分だけに見える）
+  comments: CMT_SEED,
   myTab: 'listing', notifyOn: true,
   myListings: [
     { title: 'ブラック テーラードジャケット', kind: 'jacket', hex: '#23262E', price: 7000, views: 120, likes: 18, n: 24,
       sugg: { to: 7800, when: '今すぐ', why: 'このジャンルを探す人が今週6人増えて24人になりました。予算の中心は8,000円で、今の価格は安めです。いいねも閲覧の15%と多く、値上げしても売れる見込みです。' } },
-    { title: 'グレー チェスターコート', kind: 'coat', hex: '#6B6E75', price: 9800, views: 48, likes: 6, n: 4,
+    { title: 'グレー チェスターコート', kind: 'coat', hex: '#6B6E75', price: 9800, views: 48, likes: 6, n: 4, itemId: 19,
       sugg: { to: 8800, when: '週末（金曜の夜）', why: '出品から12日で、閲覧48回に対していいねは6件です。探す人の予算の中心は9,000円です。閲覧が増える金曜の夜に下げると、値下げ通知が届いた人に見てもらいやすくなります。' } }
   ],
   standby: [{ title: 'ネイビー ケーブルニット', kind: 'knit', hex: '#283C66', n: 15, delta: '今週 +5人', ri: 3 }],
@@ -725,14 +997,48 @@ function matches() {
   return RANK.filter(function (r) { return r.h === b && (g === 'none' || r.g === 'any' || r.g === g); });
 }
 function isMine(r) { return matches().indexOf(r) >= 0; }
-var CW = { 'ブラック': '黒', 'ホワイト': '白', 'ネイビー': '紺の', 'グレー': 'グレーの', 'ベージュ': 'ベージュの', 'ブラウン': '茶色の', 'カーキ': 'カーキの' };
+var CW = { 'ブラック': '黒', 'ホワイト': '白', 'ネイビー': '紺の', 'グレー': 'グレーの', 'ベージュ': 'ベージュの', 'ブラウン': '茶色の', 'カーキ': 'カーキの',
+  'ブルー': '青い', 'グリーン': '緑の', 'レッド': '赤い', 'ピンク': 'ピンクの', 'オレンジ': 'オレンジ色の', 'イエロー': '黄色い', 'パープル': '紫の',
+  'シルバー': 'シルバーの', 'ゴールド': 'ゴールドの', 'マルチカラー': 'カラフルな' };
 function notifText() {
   var m = matches().filter(function (r) { return r.n >= 3; })[0];
   if (!m) return '今週いちばん探されているのは「' + rankLabel(RANK[0]) + '」です';
-  var who = S.user.gender === 'none' ? m.h + 'cm前後' : m.h + 'cm前後・' + GL[S.user.gender];
+  var who = S.user.gender === 'none' ? m.h + 'cm前後' : m.h + 'cm前後・' + UW[S.user.gender];
   return 'あなたと同じ' + who + '向けの' + (CW[m.color] || m.color + 'の') + m.cat + 'が今週' + m.rank + '位です';
 }
 function genreRow() { return typeof S.genre === 'object' && S.genre ? S.genre : RANK[S.genre || 0]; }
+// 素材の内訳：[素材, 人数] の多い順 ＋ 残りを「素材の指定なし」（3つ目の要素 true）
+function matBreakdown(r) {
+  var list = (r.mats || []).slice().sort(function (a, b) { return b[1] - a[1] || byMatOrder(a[0], b[0]); }), sum = 0;
+  list.forEach(function (m) { sum += m[1]; });
+  if (r.n - sum > 0) list.push(['素材の指定なし', r.n - sum, true]);
+  return list;
+}
+// ランキングの行に出す1行：上位2つ・ほか・指定なし。ジャンル全体が3人未満なら人数は出さない
+function matLine(r) {
+  var bd = matBreakdown(r);
+  if (r.n < 3) return '素材：' + bd.map(function (m) { return m[2] ? '指定なし' : m[0]; }).join('・') + '（少数）';
+  var named = bd.filter(function (m) { return !m[2]; }), none = bd.filter(function (m) { return m[2]; })[0];
+  var parts = named.slice(0, 2).map(function (m) { return m[0] + ' ' + m[1] + '人'; });
+  var rest = named.slice(2).reduce(function (s, m) { return s + m[1]; }, 0);
+  if (rest) parts.push('ほか ' + rest + '人');
+  if (none) parts.push('指定なし ' + none[1] + '人');
+  return '素材：' + parts.join('・');
+}
+function matDist(r) {
+  var few = r.n < 3;
+  return '<div class="dist"><span class="flabel">素材の内訳（ランキングは素材で分けずに数えます）</span>' + matBreakdown(r).map(function (m) {
+    return '<div class="bar-row' + (m[2] ? ' nospec' : '') + '"><span>' + m[0] + '</span>' +
+      (few ? '<span class="bar hide"></span>' : '<span class="bar"><i style="width:' + Math.round(m[1] / r.n * 100) + '%"></i></span>') +
+      '<span>' + (few ? '少数' : m[1] + '人') + '</span></div>';
+  }).join('') + '</div>';
+}
+// 下書き・スタンバイの素材（AIがタグから読み取った想定）：ジャンルでいちばん多い素材 → カテゴリの定番
+function guessMat(r) {
+  if (r.material) return r.material;
+  var top = (r.mats || []).slice().sort(function (a, b) { return b[1] - a[1]; })[0];
+  return top ? top[0] : (CAT_MAT[r.cat] || 'その他');
+}
 
 /* ================= timers / nav ================= */
 function later(fn, ms) { S.timers.push(setTimeout(fn, ms)); }
@@ -752,6 +1058,9 @@ function render(keep) {
   var c = cur(), view = $('#view'), st = view.scrollTop;
   view.innerHTML = SCREENS[c.n](c.p || {});
   view.scrollTop = keep ? st : 0;
+  var isFeed = c.n === 'home' && S.homeMode === 'feed';
+  view.classList.toggle('is-feed', isFeed);
+  $('#phone').classList.toggle('feed-on', isFeed);
   $('#tabbar').hidden = !!NO_TAB[c.n];
   var root = S.stack[0].n;
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
@@ -768,20 +1077,31 @@ function hdr(title, o) {
     '<h1>' + title + '</h1>' + (o.right || '') + '</header>';
 }
 function bellBtn() { return '<button class="icon-btn" data-go="notifs" aria-label="お知らせ（未読3件）">' + ic('bell') + '<span class="dot-badge">3</span></button>'; }
-function card(it) {
+function card(it) { return cardHtml(it, {}); }
+// o.set: 選んでいる色（マルチカラーの「○○を含む」表示用）／o.sort: 並び順に合わせて出す小さな情報
+function cardHtml(it, o) {
+  var extra = '', meta = '';
+  if (o.set && o.set.length && it.color === 'マルチカラー' && it.colors) {
+    var inter = it.colors.filter(function (c) { return o.set.indexOf(c) >= 0; });
+    extra += '<span class="mc-tag"><span class="sw" style="background:' + MULTI_BG + '"></span>' + (inter.length ? inter : it.colors).join('・') + 'を含む</span>';
+  }
+  if (o.sort === 'demand') { var n = demandN(it); if (n > 0) extra += '<span class="dem-tag' + (n < 3 ? ' few' : '') + '">探している人 ' + nText(n) + '</span>'; }
+  if (o.sort === 'likes') meta = '<span>いいね ' + likesOf(it) + '</span>';
+  if (o.sort === 'views') meta = '<span>閲覧 ' + it.views + '</span>';
   return '<button class="card" data-go="detail" data-id="' + it.id + '">' +
-    '<span class="ph">' + garment(it.kind, it.hex) + (it.video ? '<span class="ph-badge">' + ic('video') + '動画</span>' : '') + '<span class="ph-price">' + yen(it.price) + '</span></span>' +
-    '<span class="card-t">' + esc(it.title) + '</span>' +
-    '<span class="card-m"><span>' + esc(it.size) + '</span>' + (it.h ? '<span>' + hText(it) + '</span>' : '') + (fits(it) ? '<span class="fit-tag">身長に合う</span>' : '') + '</span></button>';
+    '<span class="ph">' + gItem(it) + (it.video ? '<span class="ph-badge">' + ic('video') + '動画</span>' : '') + '<span class="ph-price">' + yen(it.price) + '</span></span>' +
+    extra + '<span class="card-t">' + esc(it.title) + '</span>' +
+    '<span class="card-m"><span>' + esc(it.size) + '</span>' + (it.h ? '<span>' + hText(it) + '</span>' : '') + (fits(it) ? '<span class="fit-tag">身長に合う</span>' : '') + meta + '</span></button>';
 }
+function likesOf(it) { return it.likes + (S.liked[it.id] ? 1 : 0); }
 function fromCard(it) {
   return '<button class="card" data-go="detail" data-id="' + it.id + '">' +
-    '<span class="ph">' + garment(it.kind, it.hex) + '<span class="ph-price">' + yen(it.price) + '</span></span>' +
+    '<span class="ph">' + gItem(it) + '<span class="ph-price">' + yen(it.price) + '</span></span>' +
     '<span class="from-tag">「' + esc(it.from) + '」から</span>' +
     '<span class="card-t">' + esc(it.title) + '</span></button>';
 }
 function mini(it) {
-  return '<button class="mini" data-go="detail" data-id="' + it.id + '"><span class="ph sm">' + garment(it.kind, it.hex) + '</span>' +
+  return '<button class="mini" data-go="detail" data-id="' + it.id + '"><span class="ph sm">' + gItem(it) + '</span>' +
     '<span class="li-main"><span class="li-t">' + esc(it.title) + '</span><span class="li-s">' + yen(it.price) + ' ・ ' + COND[it.cond] + '</span></span>' + ic('chev') + '</button>';
 }
 function spark(arr) {
@@ -809,13 +1129,74 @@ function radioList(name, opts, val, dataK) {
       '<span class="rt">' + o[1] + (o[2] ? '<span class="rs">' + o[2] + '</span>' : '') + '</span>' + (o[3] ? '<span class="lv">' + o[3] + '</span>' : '') + '</label>';
   }).join('') + '</div>';
 }
+/* color picker: swatch chips. scope = 'draft' | 'sb' | 'filter'; attrs = data-act etc. for each chip */
+var CP_FEW = 8;
+// val が配列なら複数選択（絞り込み・マルチカラーの含まれている色）。noMulti: 「マルチカラー」を選択肢から外す
+function colorPicker(scope, val, attrs, withNone, noMulti) {
+  var open = !!S.cpOpen[scope], multi = Array.isArray(val);
+  var on = function (name) { return multi ? val.indexOf(name) >= 0 : name === val; };
+  var list = COLORS.filter(function (c) { return !(noMulti && c[0] === 'マルチカラー'); });
+  var chip = function (name, bg, cls, pressed, extra) {
+    return '<button type="button" class="cchip' + (extra ? ' extra' : '') + '" ' + attrs + ' data-v="' + name + '" aria-pressed="' + pressed + '">' +
+      '<span class="cdot' + cls + '"' + (bg ? ' style="background:' + bg + '"' : '') + '>' + ic('check') + '</span>' + (name || '指定なし') + '</button>';
+  };
+  return '<div class="cpick' + (open ? '' : ' collapsed') + '" role="group" aria-label="' + (multi ? '色（複数選べます）' : '色') + '">' +
+    (withNone ? chip('', '', ' nil', multi ? !val.length : !val, false) : '') +
+    list.map(function (c, i) {
+      var cls = c[0] === 'マルチカラー' ? ' multi' : (lum(c[1]) > 0.6 ? ' lt' : '');
+      return chip(c[0], swatchBg(c[0]), cls, on(c[0]), i >= CP_FEW && !on(c[0]));
+    }).join('') +
+    (open ? '' : '<button type="button" class="cmore" data-act="cp-more" data-scope="' + scope + '">すべての色を見る（' + list.length + '色）</button>') +
+    '</div>';
+}
+var COLOR_NAMES = COLORS.map(function (c) { return c[0]; });
+function byColorOrder(a, b) { return COLOR_NAMES.indexOf(a) - COLOR_NAMES.indexOf(b); }
+// 複数選んだ色の要約：「レッド・ブラック（それぞれ単色＋この色を含むマルチカラー）」
+function colorSum(arr) {
+  if (!arr || !arr.length) return '指定なし（すべての色）';
+  var singles = arr.filter(function (c) { return c !== 'マルチカラー'; }), parts = [];
+  if (singles.length) parts.push('<b>' + singles.join('・') + '</b>（' + (singles.length > 1 ? 'それぞれ' : '') + '単色＋この色を含むマルチカラー）');
+  if (arr.indexOf('マルチカラー') >= 0) parts.push('<b>マルチカラー</b>はすべて');
+  return parts.join('、');
+}
+/* material picker（絞り込み用・複数選択）：スウォッチなしの文字チップ。最初の6つ＋「すべての素材を見る」 */
+var MP_FEW = 6;
+function matPicker(scope, val, attrs, withNone) {
+  var open = !!S.cpOpen[scope];
+  var chip = function (name, pressed, extra) {
+    return '<button type="button" class="cchip txt' + (extra ? ' extra' : '') + '" ' + attrs + ' data-v="' + name + '" aria-pressed="' + pressed + '">' + ic('check') + (name || '指定なし') + '</button>';
+  };
+  return '<div class="cpick' + (open ? '' : ' collapsed') + '" role="group" aria-label="素材（複数選べます）">' +
+    (withNone ? chip('', !val.length, false) : '') +
+    MATERIALS.map(function (m, i) { var on = val.indexOf(m) >= 0; return chip(m, on, i >= MP_FEW && !on); }).join('') +
+    (open ? '' : '<button type="button" class="cmore" data-act="cp-more" data-scope="' + scope + '">すべての素材を見る（' + MATERIALS.length + '種類）</button>') +
+    '</div>';
+}
 function freqField(id) {
   return '<fieldset class="field-card"><legend class="sr-only">通知の頻度</legend><div class="lbl" aria-hidden="true">通知の頻度</div>' +
     radioList(id, FREQ, S.freq) + '<p class="note">「あなたが持っていそうな物」の需要をお知らせする頻度です。あとでマイページから変えられます。</p></fieldset>';
 }
 
 /* ================= search logic ================= */
-var NORM = { '黒': 'ブラック', 'くろ': 'ブラック', 'black': 'ブラック', '白': 'ホワイト', 'しろ': 'ホワイト', 'white': 'ホワイト', '紺': 'ネイビー', 'navy': 'ネイビー', '灰色': 'グレー', 'グレイ': 'グレー', 'gray': 'グレー', 'grey': 'グレー', '茶': 'ブラウン', '茶色': 'ブラウン', '靴': 'スニーカー', 'くつ': 'スニーカー', 'シューズ': 'スニーカー', 'パーカー': 'スウェット', 'セーター': 'ニット', 'ズボン': 'パンツ', 'スラックス': 'パンツ', 'アウター': 'ジャケット', 'メンズ': '男性', 'レディース': '女性' };
+var NORM = { '黒': 'ブラック', 'くろ': 'ブラック', 'black': 'ブラック', '白': 'ホワイト', 'しろ': 'ホワイト', 'white': 'ホワイト', '紺': 'ネイビー', 'navy': 'ネイビー', '灰色': 'グレー', 'グレイ': 'グレー', 'gray': 'グレー', 'grey': 'グレー', '茶': 'ブラウン', '茶色': 'ブラウン', '靴': 'スニーカー', 'くつ': 'スニーカー', 'シューズ': 'スニーカー', 'パーカー': 'スウェット', 'セーター': 'ニット', 'ズボン': 'パンツ', 'スラックス': 'パンツ', 'アウター': 'ジャケット', '男性': 'メンズ', '女性': 'レディース', 'ユニセックス': 'ユニセックス',
+  'オフホワイト': 'ホワイト', 'アイボリー': 'ホワイト', 'きなり': 'ホワイト', 'こん': 'ネイビー', 'ちゃいろ': 'ブラウン', 'キャメル': 'ブラウン', 'brown': 'ブラウン', 'beige': 'ベージュ', 'khaki': 'カーキ', 'オリーブ': 'カーキ',
+  '赤': 'レッド', 'あか': 'レッド', 'red': 'レッド', 'ボルドー': 'レッド', 'ワイン': 'レッド', 'ワインレッド': 'レッド',
+  '橙': 'オレンジ', 'だいだい': 'オレンジ', 'orange': 'オレンジ',
+  '黄': 'イエロー', '黄色': 'イエロー', 'きいろ': 'イエロー', 'yellow': 'イエロー', 'マスタード': 'イエロー',
+  '紫': 'パープル', 'むらさき': 'パープル', 'purple': 'パープル', 'ラベンダー': 'パープル',
+  '緑': 'グリーン', 'みどり': 'グリーン', 'green': 'グリーン',
+  '青': 'ブルー', 'あお': 'ブルー', 'blue': 'ブルー', '水色': 'ブルー', 'みずいろ': 'ブルー',
+  '桃色': 'ピンク', 'pink': 'ピンク',
+  '銀': 'シルバー', '銀色': 'シルバー', 'silver': 'シルバー',
+  '金': 'ゴールド', '金色': 'ゴールド', 'gold': 'ゴールド',
+  '柄': 'マルチカラー', 'マルチ': 'マルチカラー', '花柄': 'マルチカラー', 'multi': 'マルチカラー' };
+// 素材のことば → 素材マスタ（NORM に足して、検索の表記そろえと同じしくみで使う）
+var MAT_NORM = { '革': 'レザー', '本革': 'レザー', 'レザー': 'レザー', 'leather': 'レザー', 'スエード': 'スウェード', 'スウェード': 'スウェード',
+  '綿': 'コットン', 'コットン': 'コットン', 'cotton': 'コットン', '羊毛': 'ウール', 'ウール': 'ウール', 'wool': 'ウール',
+  'カシミア': 'カシミヤ', 'カシミヤ': 'カシミヤ', '麻': 'リネン', 'リネン': 'リネン', 'デニム': 'デニム', 'ジーンズ地': 'デニム',
+  'ナイロン': 'ナイロン', 'ポリ': 'ポリエステル', 'ポリエステル': 'ポリエステル', 'フリース': 'フリース', 'ボア': 'フリース',
+  'コーデュロイ': 'コーデュロイ', 'コール天': 'コーデュロイ', 'キャンバス': 'キャンバス', '帆布': 'キャンバス' };
+Object.keys(MAT_NORM).forEach(function (k) { NORM[k] = MAT_NORM[k]; });
 function tokens(q) { return q.trim().split(/[\s　]+/).filter(Boolean); }
 function normTok(t) { return NORM[t.toLowerCase()] || NORM[t] || t; }
 function tokMatch(it, t) {
@@ -824,13 +1205,74 @@ function tokMatch(it, t) {
   var s = t.match(/^(2\d(\.\d)?)(cm)?$/i);
   if (s) return it.size.indexOf(s[1]) === 0;
   var v = normTok(t);
-  if (v === '男性' || v === '女性') return it.g === 'any' || GL[it.g] === v;
+  if (v === 'メンズ' || v === 'レディース') return it.g === 'any' || UW[it.g] === v; // ユニセックスはどちらにも含める
+  if (v === 'ユニセックス') return it.g === 'any';
   return (it.title + ' ' + it.cat + ' ' + it.color).toLowerCase().indexOf(v.toLowerCase()) >= 0;
 }
+// 色：キーワードの色（「赤」→レッド など）は、絞り込みの色の選択に足して扱う
+function isColorTok(t) { return !/^\d/.test(t) && COLOR_NAMES.indexOf(normTok(t)) >= 0; }
+function kwColors(q) { return tokens(q == null ? S.q : q).filter(isColorTok).map(normTok); }
+function colorsOf(f) { return !f || !f.color ? [] : (Array.isArray(f.color) ? f.color : [f.color]); }
+function selColors(f) {
+  var out = colorsOf(f).slice();
+  kwColors().forEach(function (c) { if (out.indexOf(c) < 0) out.push(c); });
+  return out.sort(byColorOrder);
+}
+// 素材：キーワードの素材（「革」→レザー など）も、色と同じく絞り込みの素材の選択に足す（「その他」はキーワードにしない）
+function isMatTok(t) { var v = normTok(t); return !/^\d/.test(t) && v !== 'その他' && MATERIALS.indexOf(v) >= 0; }
+function kwMats(q) { return tokens(q == null ? S.q : q).filter(isMatTok).map(normTok); }
+function matsOf(f) { return !f || !f.material ? [] : (Array.isArray(f.material) ? f.material : [f.material]); }
+function selMats(f) {
+  var out = matsOf(f).slice();
+  kwMats().forEach(function (m) { if (out.indexOf(m) < 0) out.push(m); });
+  return out.sort(byMatOrder);
+}
+// 単色はその色、マルチカラーは「含まれている色」で照合。マルチカラー自体を選んだらマルチカラーはすべて
+function colorMatch(it, set) {
+  if (set.indexOf(it.color) >= 0) return true;
+  return it.color === 'マルチカラー' && (it.colors || []).some(function (c) { return set.indexOf(c) >= 0; });
+}
+// 探している人：ホットのランキングから、色×カテゴリが同じジャンルの人数（マルチカラーは含まれている色の最大）
+function demandN(it) {
+  var cs = it.color === 'マルチカラー' ? (it.colors || []).concat('マルチカラー') : [it.color], n = 0;
+  RANK.forEach(function (r) { if (r.cat === it.cat && cs.indexOf(r.color) >= 0) n = Math.max(n, r.n); });
+  return n;
+}
+function agoMin(it) {
+  var a = it.ago || '', m;
+  if (a === 'たった今') return 0;
+  if ((m = a.match(/(\d+)分前/))) return +m[1];
+  if ((m = a.match(/(\d+)時間前/))) return +m[1] * 60;
+  if (a === '昨日') return 1440;
+  if ((m = a.match(/(\d+)日前/))) return +m[1] * 1440;
+  return 1e5;
+}
+// おすすめ順：身長・よく着る服が合う ＋ そのジャンルの需要 ＋ 新しさ。需要の加点は古さに関係なく入るので、古い出品も埋もれない
+function recScore(it) {
+  var g = S.user.gender, gOk = g === 'none' || it.g === 'any' || it.g === g, n = demandN(it);
+  return (fits(it) ? 3 : 0) + (gOk ? 1.5 : 0) + Math.min(n, 24) / 24 * 3 + (n >= 3 ? 1 : 0) + 2 * Math.exp(-agoMin(it) / 60 / 24);
+}
+var SORTS = [['rec', 'おすすめ順'], ['new', '新着順'], ['cheap', '安い順'], ['high', '高い順'], ['likes', 'いいねが多い順'], ['views', '閲覧数が多い順'], ['demand', '探している人が多い順']];
+var SORT_NOTE = {
+  rec: 'あなたの身長・よく着る服に合う物、探している人が多い物、新しい物を合わせて並べます',
+  views: '同じ人の閲覧は1回と数えます',
+  demand: '同じ色・カテゴリを探している人の数です（ホットのランキングより）'
+};
+function sortList(list, k) {
+  var key = {
+    rec: function (it) { return -recScore(it); }, new: agoMin, cheap: function (it) { return it.price; }, high: function (it) { return -it.price; },
+    likes: function (it) { return -likesOf(it); }, views: function (it) { return -it.views; }, demand: function (it) { return -demandN(it); }
+  }[k] || agoMin;
+  return list.map(function (it, i) { return { it: it, k: key(it), i: i }; })
+    .sort(function (a, b) { return a.k - b.k || agoMin(a.it) - agoMin(b.it) || a.i - b.i; })
+    .map(function (x) { return x.it; });
+}
 function applyFilters(list, f) {
+  var set = selColors(f), mset = selMats(f);
   return list.filter(function (it) {
     if (f.cat && it.cat !== f.cat) return false;
-    if (f.color && it.color !== f.color) return false;
+    if (set.length && !colorMatch(it, set)) return false;
+    if (mset.length && mset.indexOf(it.material) < 0) return false;
     if (f.height) {
       var hv = f.height === 'mine' ? S.user.height : Number(f.height);
       if (!it.h || hv < it.h[0] - 2 || hv > it.h[1] + 2) return false;
@@ -843,15 +1285,15 @@ function applyFilters(list, f) {
 }
 function results(f) {
   var tk = tokens(S.q);
-  var list = ITEMS.filter(function (it) { return tk.every(function (t) { return tokMatch(it, t); }); });
+  var list = ITEMS.filter(function (it) { return tk.every(function (t) { return isColorTok(t) || isMatTok(t) || tokMatch(it, t); }); });
   list = applyFilters(list, f || S.filters);
-  if (S.sort === 'cheap') list = list.slice().sort(function (a, b) { return a.price - b.price; });
-  if (S.sort === 'fit') list = list.slice().sort(function (a, b) { return (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0); });
-  return list;
+  return sortList(list, S.sort);
 }
 function fLabel(k, v) {
+  if (k === 'color') return colorsOf({ color: v }).join('・');
+  if (k === 'material') return matsOf({ material: v }).join('・');
   if (k === 'height') return v === 'mine' ? '身長 ' + S.user.height + 'cm' : v + 'cm前後';
-  if (k === 'gender') return GL[v];
+  if (k === 'gender') return UW[v];
   if (k === 'cond') return COND[+v] + (+v > 0 ? ' 以上' : '');
   if (k === 'price') return PRICE_BANDS[+v][0];
   return v;
@@ -868,9 +1310,14 @@ function demandTags() {
     var m = t.match(/^(\d{3})(cm)?$/i);
     return m ? bucket(+m[1]) + 'cm前後' : normTok(t);
   });
-  Object.keys(S.filters).forEach(function (k) { tags.push(fLabel(k, S.filters[k])); });
-  return tags;
+  Object.keys(S.filters).forEach(function (k) {
+    if (k === 'color') colorsOf(S.filters).forEach(function (c) { tags.push(c); });
+    else if (k === 'material') matsOf(S.filters).forEach(function (m) { tags.push(m); });
+    else tags.push(fLabel(k, S.filters[k]));
+  });
+  return tags.filter(function (t, i) { return tags.indexOf(t) === i; });
 }
+function fCount(f) { return Object.keys(f).reduce(function (s, k) { return s + (k === 'color' ? colorsOf(f).length : k === 'material' ? matsOf(f).length : 1); }, 0); }
 
 /* ================= screens ================= */
 var SCREENS = {};
@@ -878,7 +1325,7 @@ var AFTER = {};
 
 SCREENS.setup = function (p) {
   var edit = !!p.edit, h = S.user.height;
-  var gopts = [['male', '男性'], ['female', '女性'], ['none', '回答しない']];
+  var gopts = [['male', 'メンズ'], ['female', 'レディース'], ['none', 'どちらも']];
   return (edit ? hdr('プロフィールを編集') : '') +
     '<div class="content" style="padding-top:' + (edit ? '6' : '28') + 'px">' +
     (edit ? '' : '<div class="brand"><span class="logo">' + ic('tag') + '</span><span>需要が見えるフリマ<small>仮称</small></span></div><h1 class="h1">はじめに、2つだけ教えてください</h1>') +
@@ -890,22 +1337,138 @@ SCREENS.setup = function (p) {
       '<input type="range" id="h-range" min="140" max="200" step="1" value="' + h + '" aria-labelledby="h-lbl">' +
       '<div class="ruler" aria-hidden="true"><span>140</span><span>160</span><span>180</span><span>200</span></div>' +
       '<p class="note" id="h-note">' + bucket(h) + 'cm前後のグループとして集計します（5cm刻み）</p></section>' +
-    '<fieldset class="field-card"><legend class="sr-only">性別</legend><div class="lbl" aria-hidden="true">性別</div><div class="seg">' +
+    '<fieldset class="field-card"><legend class="sr-only">よく着る服は？</legend><div class="lbl" aria-hidden="true">よく着る服は？</div><div class="seg">' +
       gopts.map(function (g) { return '<label class="seg-opt"><input type="radio" name="gender" value="' + g[0] + '"' + (S.user.gender === g[0] ? ' checked' : '') + '><span>' + g[1] + '</span></label>'; }).join('') +
-    '</div></fieldset>' +
+    '</div><p class="note">おすすめを選ぶために使います。ほかの人には見えません</p></fieldset>' +
     freqField('freq-setup') +
-    '<p class="note">' + ic('lock') + '<span>身長・性別はほかの人には表示されません。需要は人数だけで数えます。</span></p>' +
+    '<p class="note">' + ic('lock') + '<span>身長・よく着る服はほかの人には表示されません。需要は人数だけで数えます。</span></p>' +
     '</div><div class="cta-bar"><button class="btn primary block" data-act="setup-done" data-edit="' + (edit ? 1 : 0) + '">' + (edit ? '保存する' : 'はじめる') + '</button></div>';
 };
 
+function homeSeg() {
+  return '<div class="hseg" role="group" aria-label="ホームの表示">' + [['feed', '動画で探す', 'video'], ['list', '新着一覧', 'list']].map(function (o) {
+    return '<button data-act="home-mode" data-v="' + o[0] + '" aria-pressed="' + (S.homeMode === o[0]) + '">' + ic(o[2]) + o[1] + '</button>';
+  }).join('') + '</div>';
+}
+
+/* ---------- 動画フィード（縦スワイプ。本物の動画はないので、イラスト＋ズーム＋字幕で再生を再現） ---------- */
+var FEED_LEN = 15; // 1本あたりの疑似再生時間（秒）。字幕はこの間に2〜3行が切り替わる
+function fitsMe(it) { var g = S.user.gender; return fits(it) && (g === 'none' || it.g === 'any' || it.g === g); }
+function feedItems() {
+  var g = S.user.gender;
+  var score = function (it) { var gOk = g === 'none' || it.g === 'any' || it.g === g; return (fitsMe(it) ? 2 : 0) + (gOk ? 1 : 0); };
+  return ITEMS.filter(function (it) { return it.video && !it.mine; })
+    .map(function (it, i) { return { it: it, s: score(it), i: i }; })
+    .sort(function (a, b) { return b.s - a.s || a.i - b.i; })
+    .map(function (x) { return x.it; });
+}
+function reelHtml(it, i) {
+  var light = lum(it.hex) > 0.55;
+  var c1 = light ? mixHex(it.hex, '#0B0D12', 0.5) : mixHex(it.hex, '#FFFFFF', 0.42);
+  var c2 = mixHex(it.hex, '#06070A', 0.82);
+  var liked = !!S.liked[it.id], saved = !!S.savedItems[it.id], lines = speechOf(it);
+  var range = it.h ? it.h[0] + '–' + it.h[1] + 'cm' : '';
+  var fit = fitsMe(it) ? '<span class="reel-fit ok">' + ic('check') + 'あなたに合う ' + range + '</span>'
+    : '<span class="reel-fit">' + (it.h ? '合う身長 ' + range : 'サイズ ' + esc(it.size)) + '</span>';
+  var act = function (cls, extra, icon, label, pressed) {
+    return '<button class="reel-act ' + cls + '" ' + extra + (pressed != null ? ' aria-pressed="' + pressed + '"' : '') + '><span class="bub">' + ic(icon) + '</span>' + label + '</button>';
+  };
+  return '<article class="reel" data-i="' + i + '" data-id="' + it.id + '" style="--rb1:' + c1 + ';--rb2:' + c2 + '" aria-label="' + esc(it.title) + ' ' + yen(it.price) + '">' +
+    '<button class="reel-media" data-act="reel-tap" aria-label="動画を一時停止"><span class="reel-glow"></span><span class="reel-stage">' + gItem(it) + '</span></button>' +
+    '<span class="reel-scrim-t"></span><span class="reel-scrim-b"></span>' +
+    '<span class="reel-prog" aria-hidden="true"><i></i></span>' +
+    '<span class="reel-pp" aria-hidden="true"></span>' +
+    '<div class="reel-ui"><div class="reel-row"><div class="reel-left">' +
+      '<p class="reel-cap"><span class="reel-cap-l">' + ic('sparkle') + 'AI字幕</span><span class="reel-cap-x">' + esc(lines[0] || '') + '</span></p>' +
+      '<span class="reel-seller"><span class="avatar" aria-hidden="true">' + esc(it.seller.charAt(0).toUpperCase()) + '</span><b>' + esc(it.seller) + '</b><span class="reel-rt">★' + it.rating.toFixed(1) + '</span></span>' +
+      '<p class="reel-title">' + esc(it.title) + '</p>' +
+      '<p class="reel-price">' + yen(it.price) + '<small>送料込み</small></p>' + fit +
+    '</div><div class="reel-side">' +
+      act('like', 'data-act="reel-like" data-id="' + it.id + '" aria-label="いいね"', 'heart', '<span class="n">' + (it.likes + (liked ? 1 : 0)) + '</span>', liked) +
+      act('cmt', 'data-act="reel-cm" data-id="' + it.id + '" aria-label="質問・コメント（' + cmCount(it.id) + '件）" aria-haspopup="dialog"', 'cmt', '<span class="n">' + cmCount(it.id) + '</span>') +
+      act('ask', 'data-go="dm" data-id="' + it.id + '" aria-label="出品者にDM"', 'send', 'DM') +
+      act('save', 'data-act="reel-save" data-id="' + it.id + '"', 'bookmark', '保存', saved) +
+      act('share', 'data-act="reel-share" data-id="' + it.id + '"', 'share', '共有') +
+    '</div></div>' +
+    '<div class="reel-btns"><button class="btn glass" data-go="detail" data-id="' + it.id + '">詳しく見る</button><button class="btn primary" data-act="buy" data-id="' + it.id + '">購入へ</button></div>' +
+    '</div></article>';
+}
+function feedHtml() {
+  var list = feedItems(), F = S.feed;
+  return '<div class="feed-wrap"><div class="feed" id="feed" tabindex="0" aria-label="動画フィード（上下にスワイプで切り替え）">' +
+    (list.length ? list.map(reelHtml).join('') : '<p class="feed-empty">動画つきの出品はまだありません</p>') + '</div>' +
+    '<div class="feed-top"><span aria-hidden="true"></span>' + homeSeg() +
+    '<button class="r-ic-btn" data-act="reel-mute" aria-pressed="' + F.muted + '" aria-label="' + (F.muted ? '音声をオンにする' : 'ミュートする') + '">' + ic(F.muted ? 'mute' : 'vol') + '</button></div></div>';
+}
+function feedEls() { return document.querySelectorAll('#feed .reel'); }
+var ppTimer = null;
+function feedActivate(i) {
+  var F = S.feed;
+  F.idx = i; F.el = 0; F.paused = false; F.line = -1;
+  clearTimeout(ppTimer);
+  Array.prototype.forEach.call(feedEls(), function (r, k) {
+    r.classList.toggle('playing', k === i); r.classList.remove('paused');
+    var pp = r.querySelector('.reel-pp'); pp.classList.remove('show', 'hold');
+    var m = r.querySelector('.reel-media'); m.setAttribute('aria-label', '動画を一時停止');
+    r.querySelector('.reel-prog i').style.transform = 'scaleX(0)';
+  });
+  feedPaint();
+}
+function feedPaint() {
+  var F = S.feed, r = feedEls()[F.idx]; if (!r) return;
+  r.querySelector('.reel-prog i').style.transform = 'scaleX(' + Math.min(1, F.el / FEED_LEN).toFixed(4) + ')';
+  var lines = speechOf(item(r.getAttribute('data-id'))); if (!lines.length) return;
+  var li = Math.min(lines.length - 1, Math.floor(F.el / (FEED_LEN / lines.length)));
+  if (li !== F.line) {
+    F.line = li;
+    var x = r.querySelector('.reel-cap-x');
+    x.textContent = lines[li]; x.classList.remove('swap'); void x.offsetWidth; x.classList.add('swap');
+  }
+}
+function toggleReel(r) {
+  if (!r) return;
+  var i = +r.getAttribute('data-i');
+  if (i !== S.feed.idx) feedActivate(i);
+  var F = S.feed; F.paused = !F.paused;
+  r.classList.toggle('paused', F.paused);
+  r.querySelector('.reel-media').setAttribute('aria-label', F.paused ? '動画を再生' : '動画を一時停止');
+  var pp = r.querySelector('.reel-pp');
+  pp.innerHTML = ic(F.paused ? 'pause' : 'play'); pp.classList.remove('hold'); pp.classList.add('show');
+  clearTimeout(ppTimer);
+  ppTimer = setTimeout(function () {
+    pp.classList.remove('show');
+    if (S.feed.paused && r.classList.contains('paused')) { pp.innerHTML = ic('play'); pp.classList.add('hold'); }
+  }, 650);
+}
+AFTER.home = function () {
+  if (S.homeMode !== 'feed') return;
+  var feed = $('#feed'); if (!feed || !feedEls().length) return;
+  var n = feedEls().length;
+  S.feed.idx = Math.max(0, Math.min(S.feed.idx, n - 1));
+  feed.scrollTop = S.feed.idx * feed.clientHeight;
+  feedActivate(S.feed.idx);
+  // 見えているカードだけ「再生」する（スクロール位置から今のカードを判定）
+  feed.addEventListener('scroll', function () {
+    var i = Math.round(feed.scrollTop / Math.max(1, feed.clientHeight));
+    if (i !== S.feed.idx && i >= 0 && i < n) feedActivate(i);
+  }, { passive: true });
+  every(function () {
+    if (S.feed.paused) return;
+    S.feed.el += 0.1;
+    if (S.feed.el >= FEED_LEN) { S.feed.el = 0; S.feed.line = -1; }
+    feedPaint();
+  }, 100);
+};
+
 SCREENS.home = function () {
+  if (S.homeMode === 'feed') return feedHtml();
   var m = matches().filter(function (r) { return r.n >= 3; })[0];
   var teaser = m ? '<section class="teaser"><span class="eyebrow hot">' + ic('flame') + '今週のあなた向けの需要</span>' +
     '<p class="teaser-main"><span class="demand-n">' + nText(m.n) + '</span><span>が「' + rankLabel(m) + '」を探しています</span></p>' +
     '<div class="teaser-foot"><span class="muted">予算の中心 ' + budgetText(m) + ' ・ ホット' + m.rank + '位</span><button class="btn sm soft" data-tab="hot">ホットを見る</button></div></section>' : '';
   var fromList = ITEMS.filter(function (i) { return i.from; });
   return '<header class="hdr root"><h1><span class="brand"><span class="logo">' + ic('tag') + '</span>需要が見えるフリマ</span></h1>' + bellBtn() + '</header>' +
-    '<div class="content">' +
+    '<div class="content">' + homeSeg() +
     '<button class="search-fake" data-tab="search">' + ic('search') + '<span>色・カテゴリ・身長などで探す</span></button>' +
     teaser +
     '<section><div class="sec-h"><h2>あなたの検索から生まれた新着</h2><span class="sec-sub">保存した条件・0件だった検索に合う商品が出品されました</span></div>' +
@@ -922,7 +1485,7 @@ SCREENS.notifs = function () {
     { ic: 'check', cls: 'ok', text: '「ホワイト Tシャツ 2枚セット」の取引が完了しました', time: '3日前', unread: false, act: 'buy' }
   ];
   return hdr('お知らせ') + '<div class="content">' +
-    '<p class="note">' + ic('bell') + '<span>通知の頻度：<b>' + freqLabel(S.freq) + '</b>。需要のお知らせは、あなたの身長・性別に合うものだけ届きます。</span></p>' +
+    '<p class="note">' + ic('bell') + '<span>通知の頻度：<b>' + freqLabel(S.freq) + '</b>。需要のお知らせは、あなたの身長・よく着る服に合うものだけ届きます。</span></p>' +
     '<div class="list">' + N.map(function (n) {
       return '<button class="li" data-act="notif" data-v="' + n.act + '"><span class="li-ic ' + n.cls + '">' + ic(n.ic) + '</span>' +
         '<span class="li-main"><span class="li-t">' + n.text + '</span><span class="li-s">' + n.time + '</span></span>' + (n.unread ? '<span class="unread" aria-label="未読"></span>' : '') + '</button>';
@@ -931,8 +1494,11 @@ SCREENS.notifs = function () {
 };
 
 SCREENS.search = function () {
-  var res = results(), f = S.filters, keys = Object.keys(f);
+  var res = results(), f = S.filters, keys = Object.keys(f), set = selColors(f), mset = selMats(f);
   var hasCond = !!S.q || keys.length > 0;
+  var multiDemand = set.length > 1 ? set.join('・') + 'を探している需要として、それぞれのジャンルに届けました' : '';
+  // 素材はランキングの行を分けず、ジャンルの中の内訳として届ける
+  if (mset.length) multiDemand = multiDemand ? multiDemand + '。素材は' + mset.join('・') + 'として内訳に数えます' : mset.join('・') + 'を探している需要として届けました';
   var saved = '<section><div class="sec-h"><h2>保存した条件</h2><span class="sec-sub">新着が出たらお知らせします</span></div><div class="list">' +
     S.saved.map(function (s) {
       return '<button class="li" data-act="set-q" data-v="' + esc(s.q) + '"><span class="li-ic ai">' + ic('search') + '</span><span class="li-main"><span class="li-t">' + esc(s.label) + '</span><span class="li-s">' + esc(s.q) + '</span></span>' +
@@ -942,20 +1508,25 @@ SCREENS.search = function () {
     RANK.slice(0, 4).map(function (r) { var q = r.color + ' ' + r.cat + (r.h ? ' ' + r.h + 'cm' : ''); return '<button class="chip" data-act="set-q" data-v="' + q + '">' + q + '</button>'; }).join('') +
     '<button class="chip" data-act="set-q" data-v="白 ワンピース 150cm">0件の例：白 ワンピース 150cm</button></div></section>';
   var zero = '<section class="zero" aria-live="polite"><span class="zero-ic">' + ic('search') + '</span>' +
-    '<p class="zero-main">見つかりませんでした。<br>あなたの検索を売り手に届けました。出品されたらお知らせします</p>' +
+    '<p class="zero-main">見つかりませんでした。<br>' + (multiDemand ? esc(multiDemand) + '。' : 'あなたの検索を売り手に届けました。') + '出品されたらお知らせします</p>' +
     '<div class="sent"><span class="sent-h">売り手に届く内容</span><div class="chips">' + demandTags().map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</div>' +
     '<p class="note">名前やアカウントは届きません。「探している人 1人」として数えるだけです。</p></div>' +
     '<div class="btn-row" style="width:100%"><button class="btn secondary sm" data-act="clear-search">条件を変える</button><button class="btn soft sm" data-act="save-search">この条件を保存</button></div></section>';
   var resBlock = '<section><div class="sec-h row"><h2>' + (hasCond ? '検索結果' : 'すべての新着') + ' <span class="muted">' + res.length + '件</span></h2>' +
-    '<label class="sort"><span class="sr-only">並び替え</span><select id="sort">' +
-    [['new', '新着順'], ['cheap', '安い順'], ['fit', '身長が合う順']].map(function (o) { return '<option value="' + o[0] + '"' + (S.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-    '</select></label></div><div class="grid">' + res.map(card).join('') + '</div>' +
+    '<label class="sort"><span class="sr-only">並び替え</span><select id="sort" aria-describedby="sort-note">' +
+    SORTS.map(function (o) { return '<option value="' + o[0] + '"' + (S.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+    '</select></label></div>' + (SORT_NOTE[S.sort] ? '<p class="muted sort-note" id="sort-note">' + SORT_NOTE[S.sort] + '</p>' : '') +
+    '<div class="grid">' + res.map(function (it) { return cardHtml(it, { set: set, sort: S.sort }); }).join('') + '</div>' +
     (hasCond ? '<button class="btn secondary" data-act="save-search">' + ic('bell') + 'この条件を保存して新着を受け取る</button>' : '') + '</section>';
   return hdr('さがす', { root: true }) + '<div class="content">' +
     '<form class="sform" id="sform" role="search"><div class="sbox">' + ic('search') + '<input type="search" id="q" value="' + esc(S.q) + '" placeholder="例：黒 ジャケット 170cm" aria-label="キーワード" enterkeyhint="search" autocomplete="off"></div><button class="btn primary sm" type="submit">検索</button></form>' +
-    '<div class="chips"><button class="chip" data-act="open-filter" aria-haspopup="dialog">' + ic('filter') + '絞り込み' + (keys.length ? '<span class="cnt">' + keys.length + '</span>' : '') + '</button>' +
-    keys.map(function (k) { return '<button class="chip on" data-act="rm-filter" data-k="' + k + '" aria-label="' + fLabel(k, f[k]) + 'の条件を外す">' + fLabel(k, f[k]) + ' ×</button>'; }).join('') + '</div>' +
-    (S.normNote ? '<p class="ai-note">' + ic('sparkle') + '<span>' + S.normNote + '</span></p>' : '') +
+    '<div class="chips"><button class="chip" data-act="open-filter" aria-haspopup="dialog">' + ic('filter') + '絞り込み' + (fCount(f) ? '<span class="cnt">' + fCount(f) + '</span>' : '') + '</button>' +
+    keys.map(function (k) {
+      if (k === 'color') return colorsOf(f).map(function (c) { return '<button class="chip on" data-act="rm-filter" data-k="color" data-v="' + c + '" aria-label="' + c + 'の条件を外す"><span class="sw" style="background:' + swatchBg(c) + '"></span>' + c + ' ×</button>'; }).join('');
+      if (k === 'material') return matsOf(f).map(function (m) { return '<button class="chip on" data-act="rm-filter" data-k="material" data-v="' + m + '" aria-label="素材 ' + m + 'の条件を外す">' + m + ' ×</button>'; }).join('');
+      return '<button class="chip on" data-act="rm-filter" data-k="' + k + '" aria-label="' + fLabel(k, f[k]) + 'の条件を外す">' + fLabel(k, f[k]) + ' ×</button>';
+    }).join('') + '</div>' +
+    (S.normNote ? '<p class="ai-note">' + ic('sparkle') + '<span>' + S.normNote + (multiDemand && res.length ? '<br>' + esc(multiDemand) : '') + '</span></p>' : '') +
     (hasCond ? '' : saved) +
     (res.length ? resBlock : zero) +
     '</div>';
@@ -963,15 +1534,21 @@ SCREENS.search = function () {
 
 function filterBody() {
   var t = S.tmpF;
-  var grp = function (k, title, opts) {
+  // 値が '' の選択肢は「指定なし」（その条件がないときに選択中）。note はチップの下の小さな説明
+  var grp = function (k, title, opts, note) {
     return '<fieldset class="fgrp"><legend>' + title + '</legend><div class="chips">' + opts.map(function (o) {
-      return '<button class="chip" data-act="f" data-k="' + k + '" data-v="' + o[1] + '" aria-pressed="' + (String(t[k]) === String(o[1])) + '">' + (o[2] ? '<span class="sw" style="background:' + o[2] + '"></span>' : '') + o[0] + '</button>';
-    }).join('') + '</div></fieldset>';
+      var on = o[1] === '' ? t[k] == null : String(t[k]) === String(o[1]);
+      return '<button class="chip" data-act="f" data-k="' + k + '" data-v="' + o[1] + '" aria-pressed="' + on + '">' + (o[2] ? '<span class="sw" style="background:' + o[2] + '"></span>' : '') + o[0] + '</button>';
+    }).join('') + '</div>' + (note ? '<p class="note" style="margin-top:6px">' + note + '</p>' : '') + '</fieldset>';
   };
   return grp('cat', 'カテゴリ', CATS.map(function (c) { return [c, c]; })) +
-    grp('color', '色', COLORS.map(function (c) { return [c[0], c[0], c[1]]; })) +
+    '<fieldset class="fgrp"><legend>色（複数選べます）</legend>' + colorPicker('filter', colorsOf(t), 'data-act="f" data-k="color"', true) +
+      '<p class="cp-sum" aria-live="polite">' + colorSum(colorsOf(t)) + '</p>' +
+      (kwColors().length ? '<p class="note">' + ic('sparkle') + '<span>キーワードの色（' + kwColors().join('・') + '）も合わせて探します</span></p>' : '') + '</fieldset>' +
+    '<fieldset class="fgrp"><legend>素材（複数選べます）</legend>' + matPicker('filter-mat', matsOf(t), 'data-act="f" data-k="material"', true) +
+      (kwMats().length ? '<p class="note">' + ic('sparkle') + '<span>キーワードの素材（' + kwMats().join('・') + '）も合わせて探します</span></p>' : '') + '</fieldset>' +
     grp('height', '身長（合う身長の目安で照合）', [['あなたの身長（' + S.user.height + 'cm）', 'mine'], ['155cm前後', 155], ['160cm前後', 160], ['165cm前後', 165], ['170cm前後', 170], ['175cm前後', 175], ['180cm前後', 180]]) +
-    grp('gender', '性別', [['男性', 'male'], ['女性', 'female']]) +
+    grp('gender', 'どちら向けの服', [['メンズ', 'male'], ['レディース', 'female'], ['指定なし', '']], 'メンズ・レディースどちらにも、ユニセックスの服が含まれます') +
     grp('cond', '状態', COND.slice(0, 5).map(function (c, i) { return [c + (i > 0 ? ' 以上' : ''), i]; })) +
     grp('price', '価格帯', PRICE_BANDS.map(function (b, i) { return [b[0], i]; }));
 }
@@ -981,14 +1558,14 @@ function filterFoot() {
 
 SCREENS.hot = function () {
   var ms = matches();
-  var who = S.user.height + 'cm' + (S.user.gender === 'none' ? '' : '・' + GL[S.user.gender]);
+  var who = S.user.height + 'cm' + (S.user.gender === 'none' ? '' : '・' + UW[S.user.gender]);
   var mineHtml = ms.length ? ms.slice(0, 2).map(function (r) {
     var i = RANK.indexOf(r);
     return '<article class="mine-card"><div class="mine-top"><span class="rank-badge">今週' + r.rank + '位</span>' + trend(r, false) + '</div>' +
       '<h3 class="mine-label">' + rankLabel(r) + '</h3>' +
       '<div class="mine-stats"><div><span class="demand-n">' + nText(r.n) + '</span><span class="lbl-s">探している人</span></div><div><span class="stat-n">' + budgetText(r) + '</span><span class="lbl-s">予算の中心</span></div></div>' +
       '<div class="btn-row"><button class="btn primary" data-act="hot-sell" data-i="' + i + '">持っていたら出品する</button><button class="btn secondary" data-act="hot-standby" data-i="' + i + '">スタンバイに登録</button></div></article>';
-  }).join('') : '<div class="act-card"><p>いまは、あなたの身長・性別に合う需要が少なめです。ランキングが変わったらお知らせします。</p><button class="btn secondary sm" data-go="setup" data-edit="1">身長・性別を確認する</button></div>';
+  }).join('') : '<div class="act-card"><p>いまは、あなたの身長・よく着る服に合う需要が少なめです。ランキングが変わったらお知らせします。</p><button class="btn secondary sm" data-go="setup" data-edit="1">身長・よく着る服を確認する</button></div>';
   return hdr('ホット', { root: true, right: bellBtn() }) + '<div class="content">' +
     '<section><div class="sec-h"><h2>あなたが持っていそうな物</h2><span class="sec-sub">' + who + 'のあなたと同じ条件で探されています</span></div>' + mineHtml + '</section>' +
     '<section><div class="sec-h row"><h2>近日ホットなジャンル</h2><span class="sec-sub">過去30日・先週比</span></div>' +
@@ -997,7 +1574,8 @@ SCREENS.hot = function () {
       return '<button class="rank-row' + (mine ? ' mine' : '') + '" data-act="hot-row" data-i="' + i + '">' +
         '<span class="rank-no' + (r.rank <= 3 ? ' top' : '') + '">' + r.rank + '<small>位</small></span>' +
         '<span class="rank-body"><span class="rank-label">' + rankLabel(r) + (mine ? '<span class="you-chip">あなた向け</span>' : '') + '</span>' +
-        '<span class="rank-meta">探している人 <b class="' + (r.n < 3 ? 'few' : '') + '">' + nText(r.n) + '</b> ・ 予算の中心 ' + budgetText(r) + '</span></span>' +
+        '<span class="rank-meta">探している人 <b class="' + (r.n < 3 ? 'few' : '') + '">' + nText(r.n) + '</b> ・ 予算の中心 ' + budgetText(r) + '</span>' +
+        '<span class="rank-mat">' + matLine(r) + '</span></span>' +
         trend(r, true) + '</button>';
     }).join('') + '</div>' +
     '<p class="note">人数は同じ条件を探した人の数です（同じ人の繰り返し検索は1人）。3人未満は「少数」と表示し、くわしい数字は出しません。</p></section>' +
@@ -1015,6 +1593,7 @@ function openHotSheet(i) {
         return '<div class="bar-row' + (x[2] ? ' center' : '') + '"><span>' + x[0] + '</span><span class="bar"><i style="width:' + x[1] * 2 + '%"></i></span><span>' + x[1] + '%</span></div>';
       }).join('') + '</div>' +
       '<div class="list"><div class="kv"><span>よく希望される状態</span><b>' + r.cond + '</b></div><div class="kv"><span>この1週間の推移</span><b>' + trend(r, true) + '</b></div></div>') +
+    matDist(r) +
     '<p class="note">' + ic('lock') + '<span>売り手に見えるのは人数と予算の目安だけです。誰が探しているかはわかりません。</span></p>';
   var foot = '<button class="btn secondary grow" data-act="hot-standby" data-i="' + i + '">スタンバイに登録</button><button class="btn primary grow" data-act="hot-sell" data-i="' + i + '">出品する</button>';
   openSheet('ジャンルの詳細', body, foot);
@@ -1111,7 +1690,7 @@ function makeDraft(r, mode) {
   var desc = mode === 'photo'
     ? r.color + 'の' + r.cat + 'です。タグからサイズ' + size + 'と判断しました。\n写真で見る限り、目立つ傷や汚れはありません。'
     : '2年ほど前に買った' + r.color + 'の' + r.cat + 'です。着たのは10回くらいで、目立つ傷や汚れはありません。\n袖口に少しだけスレがあります（動画 0:21）。\n' + S.user.height + 'cmの自分でちょうどいいサイズ感でした。';
-  return { mode: mode, row: r, title: r.t || (r.color + ' ' + r.cat), desc: desc, cat: r.cat, color: r.color, kind: r.kind, hex: r.hex, cond: 2, size: size,
+  return { mode: mode, row: r, title: r.t || (r.color + ' ' + r.cat), desc: desc, cat: r.cat, color: r.color, material: guessMat(r), kind: r.kind, hex: r.hex, cond: 2, size: size,
     h1: b - 2, h2: b + 8, price: r.budget, budget: r.budget, n: r.n, ship: SHIPS[0], g: r.g };
 }
 function hRuler(h1, h2) {
@@ -1127,6 +1706,21 @@ function priceHint(d) {
     '<span class="muted">探している人 ' + nText(d.n) + '（' + rankLabel(d.row) + '）</span><span>' + msg + '</span>' +
     (Number(d.price) !== d.budget ? '<button class="btn sm soft" data-act="price-center">' + en(d.budget) + 'にする</button>' : '');
 }
+// マルチカラーを選んだとき：含まれている色（AIが読み取った想定で、あらかじめ選んでおく）
+function aiGuessColors(d) {
+  var base = d.row && d.row.color && d.row.color !== 'マルチカラー' ? d.row.color : 'ブラック';
+  return (base === 'ホワイト' ? ['ホワイト', 'ブラック'] : [base, 'ホワイト']).sort(byColorOrder);
+}
+function multiSum(arr) {
+  return arr && arr.length ? arr.join('・') + 'で探している人の検索にも表示されます' : '色を1つ以上選んでください';
+}
+function draftMultiHtml(d) {
+  if (d.color !== 'マルチカラー') return '';
+  if (!d.colors || !d.colors.length) d.colors = aiGuessColors(d);
+  return '<fieldset class="field"><legend>含まれている色（AIが' + (d.mode === 'video' ? '動画' : '写真') + 'から読み取り） <span class="ai-tag">' + ic('sparkle') + 'AI</span></legend>' +
+    colorPicker('draftm', d.colors, 'data-act="pick-multi"', false, true) +
+    '<p class="note" id="d-multi-sum" aria-live="polite">' + multiSum(d.colors) + '</p></fieldset>';
+}
 function opts(list, val) { return list.map(function (v) { return '<option' + (v === val ? ' selected' : '') + '>' + v + '</option>'; }).join(''); }
 SCREENS.draft = function () {
   var d = S.draft || (S.draft = makeDraft(RANK[0], 'video'));
@@ -1140,9 +1734,11 @@ SCREENS.draft = function () {
     '<div class="field"><label for="d-title">タイトル ' + ai + '</label><input type="text" id="d-title" data-k="title" value="' + esc(d.title) + '"></div>' +
     '<div class="field"><label for="d-desc">説明 ' + ai + '</label><textarea id="d-desc" data-k="desc">' + esc(d.desc) + '</textarea></div>' +
     '<div class="two"><div class="field"><label for="d-cat">カテゴリ ' + ai + '</label><select id="d-cat" data-k="cat">' + opts(CATS, d.cat) + '</select></div>' +
-    '<div class="field"><label for="d-color">色 ' + ai + '</label><select id="d-color" data-k="color">' + opts(COLORS.map(function (c) { return c[0]; }), d.color) + '</select></div></div>' +
+    '<div class="field"><label for="d-size">サイズ表記 ' + ai + '</label><select id="d-size" data-k="size">' + opts(SIZES, d.size) + '</select></div></div>' +
+    '<div class="field"><label for="d-mat">素材 ' + ai + '<span class="lbl-note">AIがタグから読み取り</span></label><select id="d-mat" data-k="material">' + opts(MATERIALS, d.material) + '</select></div>' +
+    '<fieldset class="field"><legend>色 ' + ai + '</legend>' + colorPicker('draft', d.color, 'data-act="pick-color" data-scope="draft"') + '</fieldset>' +
+    '<div id="d-multi">' + draftMultiHtml(d) + '</div>' +
     '<fieldset class="field"><legend>状態（6段階） ' + ai + '</legend>' + radioList('cond', COND.map(function (c, i) { return [i, c, '', (i + 1) + '/6']; }), d.cond, 'cond') + '</fieldset>' +
-    '<div class="field"><label for="d-size">サイズ表記 ' + ai + '</label><select id="d-size" data-k="size">' + opts(SIZES, d.size) + '</select></div>' +
     '<div class="field"><span class="flabel" id="hl">合う身長の目安 ' + ai + '</span><div class="hr-inputs" role="group" aria-labelledby="hl"><input type="number" id="d-h1" data-k="h1" value="' + d.h1 + '" min="140" max="200" aria-label="下限（cm）"><span>〜</span><input type="number" id="d-h2" data-k="h2" value="' + d.h2 + '" min="140" max="200" aria-label="上限（cm）"><span>cm</span></div>' +
     hRuler(d.h1, d.h2) + '<p class="note">肩幅・着丈と、動画で話した「' + S.user.height + 'cmの自分でちょうど」から推定しました。赤い線があなたの身長です。</p></div>' +
     '<div class="field"><label for="d-price">価格</label><div class="price-in"><span class="yen">¥</span><input type="number" id="d-price" data-k="price" value="' + d.price + '" min="300" step="100" inputmode="numeric"></div><div class="hint" id="price-hint" aria-live="polite">' + priceHint(d) + '</div></div>' +
@@ -1153,9 +1749,10 @@ SCREENS.draft = function () {
 function publish() {
   var d = S.draft; if (!d) return;
   var id = 100 + ITEMS.length;
-  var it = { id: id, title: d.title || (d.color + ' ' + d.cat), cat: d.cat, color: d.color, kind: CAT_KIND[d.cat] || d.kind, hex: colorHex(d.color), price: Number(d.price) || d.budget,
+  var it = { id: id, title: d.title || (d.color + ' ' + d.cat), cat: d.cat, color: d.color, material: d.material || 'その他', kind: CAT_KIND[d.cat] || d.kind, hex: colorHex(d.color), price: Number(d.price) || d.budget,
     cond: Number(d.cond), size: d.size, h: [Math.min(d.h1, d.h2), Math.max(d.h1, d.h2)], g: d.g || 'any', seller: 'あなた', rating: 4.8, reviews: 12, fast: '平均 半日で評価',
-    video: d.mode === 'video', mine: true, ago: 'たった今', desc: d.desc, brand: 'ノーブランド', likes: 0 };
+    video: d.mode === 'video', mine: true, ago: 'たった今', desc: d.desc, brand: 'ノーブランド', likes: 0, views: 0, nego: 'ok' };
+  if (d.color === 'マルチカラー' && d.colors && d.colors.length) it.colors = d.colors.slice();
   if (it.video) it.caps = genCaps(it);
   ITEMS.unshift(it);
   S.myListings.unshift({ title: it.title, kind: it.kind, hex: it.hex, price: it.price, views: 0, likes: 0, n: d.n, itemId: id });
@@ -1178,7 +1775,7 @@ function sbCount(sb) {
 }
 function openStandby(i) {
   var r = RANK[i] || RANK[0], b = r.h || bucket(S.user.height);
-  S.sb = { cat: r.cat, color: r.color, kind: r.kind, hex: r.hex, h1: b - 2, h2: b + 8, price: '', n: r.n, ri: i };
+  S.sb = { cat: r.cat, color: r.color, material: guessMat(r), kind: r.kind, hex: r.hex, h1: b - 2, h2: b + 8, price: '', n: r.n, ri: i };
   S.stack = [{ n: 'sell', p: {} }, { n: 'standby-form', p: {} }];
   render();
 }
@@ -1187,8 +1784,9 @@ SCREENS['standby-form'] = function () {
   return hdr('スタンバイに登録') + '<div class="content">' +
     '<p>まだ出品せずに、持ち物として登録しておけます。この条件を探す人が現れたら（増えたら）お知らせします。</p>' +
     '<div class="pgrid"><div class="pslot" id="sb-ph">' + garment(sb.kind, sb.hex) + '<span class="pslot-l">写真</span></div><button class="pslot add" data-act="noop">' + ic('camera') + '<span>写真を追加</span></button></div>' +
-    '<div class="two"><div class="field"><label for="s-cat">カテゴリ</label><select id="s-cat" data-sk="cat">' + opts(CATS, sb.cat) + '</select></div>' +
-    '<div class="field"><label for="s-color">色</label><select id="s-color" data-sk="color">' + opts(COLORS.map(function (c) { return c[0]; }), sb.color) + '</select></div></div>' +
+    '<div class="field"><label for="s-cat">カテゴリ</label><select id="s-cat" data-sk="cat">' + opts(CATS, sb.cat) + '</select></div>' +
+    '<fieldset class="field"><legend>色</legend>' + colorPicker('sb', sb.color, 'data-act="pick-color" data-scope="sb"') + '</fieldset>' +
+    '<div class="field"><label for="s-mat">素材<span class="lbl-note">AIが写真から推定</span></label><select id="s-mat" data-sk="material">' + opts(MATERIALS, sb.material || 'その他') + '</select></div>' +
     '<div class="field"><span class="flabel" id="shl">合う身長の目安</span><div class="hr-inputs" role="group" aria-labelledby="shl"><input type="number" id="s-h1" data-sk="h1" value="' + sb.h1 + '" aria-label="下限（cm）"><span>〜</span><input type="number" id="s-h2" data-sk="h2" value="' + sb.h2 + '" aria-label="上限（cm）"><span>cm</span></div></div>' +
     '<div class="field"><label for="s-price">希望価格（任意）</label><div class="price-in"><span class="yen">¥</span><input type="number" id="s-price" data-sk="price" value="' + sb.price + '" placeholder="未定" inputmode="numeric"></div></div>' +
     '<div class="hint"><span>いま、この条件を探している人 <b id="sb-n">' + nText(sb.n) + '</b></span><span class="muted">通知の頻度：' + freqLabel(S.freq) + '（マイページで変更）</span></div>' +
@@ -1217,19 +1815,26 @@ SCREENS.detail = function (p) {
   var cta = it.mine
     ? '<div class="cta-bar"><div class="cta-price"><b>' + yen(it.price) + '</b><span>送料込み</span></div><button class="btn secondary grow" disabled>あなたの出品です</button></div>'
     : '<div class="cta-bar"><div class="cta-price"><b>' + yen(it.price) + '</b><span>送料込み</span></div><button class="btn primary grow" data-act="buy" data-id="' + it.id + '">購入手続きへ</button></div>';
-  return hdr('商品詳細', { right: '<button class="icon-btn" data-act="like" data-id="' + it.id + '" aria-pressed="' + liked + '" aria-label="いいね">' + ic('heart') + '</button>' }) +
+  var multi = it.color === 'マルチカラー' && it.colors;
+  var colorTag = '<span class="tag"><span class="sw" style="background:' + swatchBg(it.color) + '"></span>' + it.color +
+    (multi ? '<span class="mc-sws" role="img" aria-label="含まれている色：' + it.colors.join('・') + '">' + it.colors.map(function (c) { return '<span class="sw" style="background:' + colorHex(c) + '" title="' + c + '"></span>'; }).join('') + '</span>' : '') + '</span>';
+  return hdr('商品詳細', { right: saveBtn(it.id, 'icon-btn') + '<button class="icon-btn" data-act="like" data-id="' + it.id + '" aria-pressed="' + liked + '" aria-label="いいね">' + ic('heart') + '</button>' }) +
     '<div class="car-wrap"><div class="carousel" id="car" aria-label="商品写真">' +
-    ['正面', '背面', 'タグ・素材'].map(function (l, i) { return '<div class="slide">' + (i === 2 ? tagSvg(it.size) : garment(it.kind, it.hex)) + '<span class="slide-l">' + l + '</span></div>'; }).join('') +
+    ['正面', '背面', 'タグ・素材'].map(function (l, i) { return '<div class="slide">' + (i === 2 ? tagSvg(it.size) : gItem(it)) + '<span class="slide-l">' + l + '</span></div>'; }).join('') +
     '</div><button class="car-nav prev" data-act="car" data-d="-1" aria-label="前の写真">' + ic('back') + '</button><button class="car-nav next" data-act="car" data-d="1" aria-label="次の写真">' + ic('chev') + '</button>' +
     '<span class="car-count" id="car-count">1 / 3</span></div><div class="dots" id="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>' +
     '<div class="content">' +
     '<section><div class="price-row"><span class="price">' + yen(it.price) + '</span><span class="muted">送料込み ・ ' + it.ago + '</span></div>' +
     '<h1 class="item-title">' + esc(it.title) + '</h1>' +
-    '<div class="chips"><span class="tag">状態：' + COND[it.cond] + '</span><span class="tag">サイズ ' + esc(it.size) + '</span><span class="tag"><span class="sw" style="background:' + it.hex + '"></span>' + it.color + '</span><span class="tag">' + ic('heart') + ' ' + (it.likes + (liked ? 1 : 0)) + '</span></div>' +
+    '<div class="chips"><span class="tag">状態：' + COND[it.cond] + '</span><span class="tag">サイズ ' + esc(it.size) + '</span>' + colorTag +
+    (it.material ? '<span class="tag">素材 ' + esc(it.material) + '</span>' : '') +
+    '<span class="tag" aria-label="いいね ' + likesOf(it) + '">' + ic('heart') + ' ' + likesOf(it) + '</span><span class="tag" aria-label="閲覧 ' + it.views + '">' + ic('eye') + ' ' + it.views + '</span></div>' +
     fitHtml + '</section>' + video +
     '<section><div class="sec-h"><h2>商品の説明</h2></div><p class="desc">' + esc(it.desc) + '</p>' +
-    '<dl class="spec"><dt>カテゴリ</dt><dd>' + it.cat + '</dd><dt>ブランド</dt><dd>' + esc(it.brand) + '</dd><dt>色</dt><dd>' + it.color + '</dd><dt>サイズ表記</dt><dd>' + esc(it.size) + '</dd>' +
-    '<dt>合う身長の目安</dt><dd>' + (it.h ? hText(it) + '（AI推定）' : '—') + '</dd><dt>状態</dt><dd>' + COND[it.cond] + '</dd><dt>性別</dt><dd>' + GL[it.g] + '</dd><dt>配送</dt><dd>らくらく配送・2〜3日で発送</dd></dl></section>' +
+    '<dl class="spec"><dt>カテゴリ</dt><dd>' + it.cat + '</dd><dt>ブランド</dt><dd>' + esc(it.brand) + '</dd><dt>色</dt><dd>' + it.color + (multi ? '（' + it.colors.join('・') + '）' : '') + '</dd><dt>素材</dt><dd>' + esc(it.material || '—') + '</dd><dt>サイズ表記</dt><dd>' + esc(it.size) + '</dd>' +
+    '<dt>合う身長の目安</dt><dd>' + (it.h ? hText(it) + '（AI推定）' : '—') + '</dd><dt>状態</dt><dd>' + COND[it.cond] + '</dd><dt>性別</dt><dd>' + GL[it.g] + '</dd><dt>配送</dt><dd>らくらく配送・2〜3日で発送</dd>' +
+    '<dt>値下げ</dt><dd>' + (it.nego === 'none' ? '受け付けていません' : '相談できます（値下げ依頼から）') + '</dd></dl></section>' +
+    commentSection(it) +
     '<section><div class="sec-h"><h2>出品者</h2></div><div class="seller"><span class="avatar">' + esc(it.seller.charAt(0).toUpperCase()) + '</span><span class="li-main"><span class="li-t">' + esc(it.seller) + '</span>' +
     '<span class="li-s"><span class="stars">★' + it.rating.toFixed(1) + '</span>（評価 ' + it.reviews + '件）・ ' + it.fast + '</span></span></div>' +
     (it.mine ? '' : '<button class="btn secondary" data-go="dm" data-id="' + it.id + '">' + ic('chat') + '出品者に質問（DM）</button><p class="note">' + ic('sparkle') + '<span>質問はあなたから始められます。よくある質問はAIが説明や動画からすぐに答えます。</span></p>') +
@@ -1311,7 +1916,7 @@ SCREENS.dm = function (p) {
 AFTER.dm = function () { var v = $('#view'); v.scrollTop = v.scrollHeight; };
 function aiAnswer(text, it) {
   if (/肩幅|サイズ|着丈|身幅|寸法/.test(text)) return it.id === 1 ? '肩幅は約46cm、着丈は約72cmです（出品者の説明と動画 0:09 より）。' : 'サイズ表記は' + it.size + 'です。' + (it.h ? '合う身長の目安は' + hText(it) + 'です。' : '');
-  if (/値下げ|安く|値引/.test(text)) return '出品者は「1割引きまでなら相談可」と設定しています。購入前にこのDMで相談できます。';
+  if (/値下げ|安く|値引/.test(text)) return it.nego === 'none' ? 'この商品は値下げを受け付けていません（出品時の設定より）。' : '出品者は「1割引きまでなら相談可」と設定しています。購入前にこのDMで相談できます。';
   if (/発送|いつ|届/.test(text)) return '支払いから2〜3日で発送予定です（出品時の設定より）。';
   if (/傷|汚れ|状態/.test(text)) return '状態は「' + COND[it.cond] + '」です。' + (it.id === 1 ? '動画 0:21 で袖口のスレを確認できます。' : '');
   return null;
@@ -1329,6 +1934,164 @@ function sendDm(text) {
     if (cur().n === 'dm') render(true);
   }, 900);
 }
+
+/* ---------- 質問・コメント（商品ごとに公開。商品詳細と、動画フィードのシートで同じものを表示） ---------- */
+function cmList(id) { return S.comments[id] || (S.comments[id] = []); }
+function cmCount(id) { return cmList(id).filter(function (c) { return c.kind !== 'typing'; }).length; }
+function cmHtml(it, c) {
+  if (c.kind === 'typing') return '<div class="cm k-ai typing"><span class="avatar" aria-hidden="true">' + ic('sparkle') + '</span><div class="cm-main"><p class="cm-text">AIが説明文から答えを探しています…</p></div></div>';
+  var ai = c.kind === 'ai', seller = c.kind === 'seller';
+  var badge = seller ? '<span class="cm-badge seller">出品者</span>' : ai ? '<span class="cm-badge ai">' + ic('sparkle') + 'AIの回答</span>' : '';
+  return '<div class="cm k-' + c.kind + '" data-cid="' + c.cid + '">' +
+    '<span class="avatar" aria-hidden="true">' + (ai ? ic('sparkle') : esc(c.user.charAt(0).toUpperCase())) + '</span>' +
+    '<div class="cm-main"><div class="cm-head"><b>' + (ai ? 'AI' : esc(c.user)) + '</b>' + badge + '<span class="cm-ago">' + esc(c.ago) + '</span></div>' +
+      (c.replyTo ? '<span class="cm-to">' + esc(c.replyTo) + 'さんへの回答</span>' : '') +
+      '<p class="cm-text">' + esc(c.text) + '</p>' +
+      (ai ? '<p class="cm-ainote">説明文から回答しました。出品者の回答もお待ちください</p>' : '') +
+      '<div class="cm-menu" hidden><button class="btn secondary" data-act="cm-report" data-id="' + it.id + '" data-cid="' + c.cid + '">通報する</button>' +
+        (it.mine ? '<button class="btn secondary" data-act="cm-del" data-id="' + it.id + '" data-cid="' + c.cid + '">削除する</button>' : '') + '</div>' +
+    '</div><button class="cm-more" data-act="cm-more" aria-expanded="false" aria-label="' + (ai ? 'AI' : esc(c.user)) + 'さんのコメントのその他の操作"><span aria-hidden="true">・・・</span></button></div>';
+}
+function cmItems(it, list) { return list.length ? list.map(function (c) { return cmHtml(it, c); }).join('') : '<p class="cm-empty">まだ質問・コメントはありません。気になることを聞いてみましょう。</p>'; }
+function cmPreview(it) { return cmItems(it, cmList(it.id).slice(-3)); }
+function cmComposer(it) {
+  return '<div class="cm-compose"><form class="dm-form cm-form" data-id="' + it.id + '">' +
+    '<input type="text" class="cm-in" placeholder="' + (it.mine ? '出品者として回答する' : '質問・コメントを書く') + '" aria-label="質問・コメント" autocomplete="off" maxlength="200">' +
+    '<button class="icon-btn" type="submit" aria-label="投稿する">' + ic('send') + '</button></form>' +
+    '<div class="cm-warn"></div></div>';
+}
+function commentSection(it) {
+  return '<section><div class="sec-h row"><h2>質問・コメント（<span class="cm-n" data-id="' + it.id + '">' + cmCount(it.id) + '</span>）</h2>' +
+    '<button class="btn sm ghost" data-act="cm-open" data-id="' + it.id + '" aria-haspopup="dialog">すべて見る</button></div>' +
+    '<div class="cm-list cm-prev" data-id="' + it.id + '">' + cmPreview(it) + '</div>' + cmComposer(it) +
+    '<p class="note">' + ic('lock') + '<span>みんなに公開されます。投稿の前にAIが内容をチェックします。</span></p></section>';
+}
+function openComments(id) {
+  var it = item(id), F = S.feed;
+  var body = '<p class="cm-lead">質問とその答えは、みんなに公開されます。</p><div class="cm-list cm-full" data-id="' + it.id + '">' + cmItems(it, cmList(it.id)) + '</div>';
+  openSheet('質問・コメント（' + cmCount(it.id) + '）', body, cmComposer(it));
+  var sh = document.querySelector('#layer .sheet'); sh.classList.add('cm-sheet');
+  var sb = sh.querySelector('.sheet-body'); sb.scrollTop = sb.scrollHeight;
+  // 動画フィードの上で開いたら、再生中の動画を止める（閉じたら再開）
+  if (cur().n === 'home' && S.homeMode === 'feed' && !F.paused) {
+    var r = feedEls()[F.idx];
+    if (r) { F.paused = true; F.sheetPause = true; r.classList.add('paused'); }
+  }
+  sheetDrag(sh);
+}
+// つまみ（見出し部分）を下へドラッグすると閉じる
+function sheetDrag(sh) {
+  var zone = sh.querySelector('.sheet-h'), grab = sh.querySelector('.grab'), y0 = null, dy = 0;
+  var down = function (e) {
+    if (e.target.closest('button')) return;
+    y0 = e.clientY; dy = 0; sh.style.transition = 'none';
+    try { e.target.setPointerCapture(e.pointerId); } catch (x) { /* noop */ }
+  };
+  var move = function (e) { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); sh.style.transform = 'translateY(' + dy + 'px)'; };
+  var up = function () {
+    if (y0 == null) return; y0 = null;
+    if (dy > 90) { closeSheet(); return; }
+    sh.style.transition = 'transform .2s'; sh.style.transform = '';
+  };
+  [zone, grab].forEach(function (z) {
+    if (!z) return;
+    z.style.touchAction = 'none';
+    z.addEventListener('pointerdown', down); z.addEventListener('pointermove', move);
+    z.addEventListener('pointerup', up); z.addEventListener('pointercancel', up);
+  });
+}
+function refreshComments(id) {
+  var it = item(id), n = cmCount(id);
+  Array.prototype.forEach.call(document.querySelectorAll('.cm-n[data-id="' + id + '"]'), function (e) { e.textContent = n; });
+  Array.prototype.forEach.call(document.querySelectorAll('.reel-act.cmt[data-id="' + id + '"]'), function (b) {
+    b.querySelector('.n').textContent = n; b.setAttribute('aria-label', '質問・コメント（' + n + '件）');
+  });
+  var prev = document.querySelector('.cm-prev[data-id="' + id + '"]'); if (prev) prev.innerHTML = cmPreview(it);
+  var full = document.querySelector('#layer .cm-full[data-id="' + id + '"]');
+  if (full) {
+    full.innerHTML = cmItems(it, cmList(id));
+    var h = document.querySelector('#layer .sheet-h h2'); if (h) h.textContent = '質問・コメント（' + n + '）';
+    var sb = document.querySelector('#layer .sheet-body'); if (sb) sb.scrollTop = sb.scrollHeight;
+  }
+}
+// 投稿前のAIチェック（デモなので正規表現とキーワードで再現）
+var CM_RUDE = /バカ|ばか|馬鹿|アホ|あほ|ゴミ|クソ|くそ|ふざけ|ぼったくり|ボッタクリ|ぼったくり|うざ|ウザ/;
+function checkComment(text, it) {
+  var t = text.replace(/[０-９]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0xFEE0); });
+  if (/0\d{1,4}[-ー−‐ ]?\d{1,4}[-ー−‐ ]?\d{3,4}|\d{10,11}/.test(t) || /LINE|ＬＩＮＥ|ライン(で|の|交換|ID|ＩＤ|を?教え)|(^|[^a-z])id([^a-z]|$)|ＩＤ|アイディ|[@＠]|メアド|メールアドレス|mail|インスタ|直接取引|直接やりとり|直接やり取り|直接買|振込|振り込み/i.test(t))
+    return { hard: true, msg: '連絡先の書き込みや、アプリの外での取引の誘いはできません', sub: '電話番号・LINE・メールアドレスなどは書けません。取引はアプリの中で行ってください。' };
+  if (!it.mine && /値下げ|値引|安く|まけて|負けて|\d+円に(なり|でき|して|なら)|割引/.test(t)) {
+    if (it.nego === 'none') return { hard: true, msg: 'この商品は値下げを受け付けていません', sub: '出品者が「値下げは受け付けない」と設定しています。' };
+    return { nego: true, msg: '値下げの相談は「値下げ依頼」ボタンを使ってください', sub: 'コメントに書くと、ほかの人にも見えてしまいます。ボタンからなら出品者だけに届きます。' };
+  }
+  if (CM_RUDE.test(t)) return { soft: true, msg: '強い言い方になっていませんか？', sub: 'やわらかい言い方のほうが、出品者も答えやすくなります。' };
+  return null;
+}
+function showCmWarn(box, chk) {
+  var btns = '<button type="button" class="btn sm secondary" data-act="cm-rewrite">書き直す</button>' +
+    (chk.soft ? '<button type="button" class="btn sm ghost" data-act="cm-force">このまま投稿</button>' : '') +
+    (chk.nego ? '<button type="button" class="btn sm primary" data-act="cm-nego">値下げを依頼する</button>' : '');
+  box.innerHTML = '<div class="warnbox cm-wbox' + (chk.hard ? ' hard' : '') + '" role="alert">' + ic('warn') +
+    '<div><span>' + chk.msg + '</span><span class="sub">' + chk.sub + '（AIのチェック）</span><div class="btn-row">' + btns + '</div></div></div>';
+  if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
+}
+// 説明文・動画の字幕に答えがあれば、AIが回答する（キーワードで照合）
+var CM_KW = [[/肩幅/, /肩幅/], [/着丈|丈/, /着丈|丈/], [/袖丈|袖/, /袖丈|袖/], [/ウエスト/, /ウエスト/], [/股下/, /股下/], [/サイズ|大きさ|何cm|何センチ/, /サイズ|cm/],
+  [/傷|汚れ|状態|スレ|擦れ|シミ|ダメージ/, /傷|汚れ|スレ|擦れ|シミ|欠け/], [/毛玉/, /毛玉/], [/ボタン/, /ボタン/], [/ベルト/, /ベルト/]];
+function cmAiAnswer(text, it) {
+  if (/送料/.test(text)) return '送料は出品者の負担です（送料込みの価格です）。らくらく配送で、2〜3日で発送予定です。';
+  var lines = it.desc.split(/\n|。/).map(function (s) { return s.trim(); }).filter(Boolean);
+  var speech = speechOf(it), out = [], fromVideo = false;
+  CM_KW.forEach(function (k) {
+    if (!k[0].test(text)) return;
+    lines.forEach(function (l) { if (k[1].test(l) && out.indexOf(l) < 0) out.push(l); });
+    if (!out.length) speech.forEach(function (l) { if (k[1].test(l) && out.indexOf(l) < 0) { out.push(l); fromVideo = true; } });
+  });
+  if (!out.length) return null;
+  return out.slice(0, 2).join('。') + '。（' + (fromVideo ? '動画' : '説明文') + 'より）';
+}
+function postComment(form, force) {
+  var id = +form.getAttribute('data-id'), it = item(id), inp = form.querySelector('.cm-in'), box = form.parentNode.querySelector('.cm-warn');
+  var text = inp.value.trim(); if (!text) return;
+  if (!force) { var chk = checkComment(text, it); if (chk) { showCmWarn(box, chk); return; } }
+  box.innerHTML = ''; inp.value = '';
+  var me = it.mine ? it.seller : 'たくま', list = cmList(id);
+  list.push({ cid: ++CID, user: me, kind: it.mine ? 'seller' : 'buyer', text: text, ago: 'たった今' });
+  var ans = it.mine ? null : cmAiAnswer(text, it);
+  if (ans) list.push({ cid: ++CID, kind: 'typing' });
+  refreshComments(id);
+  toast(it.mine ? '回答を投稿しました' : ans ? '投稿しました。AIが説明文から答えています' : '投稿しました。出品者に通知しました');
+  if (ans) setTimeout(function () {
+    var l = cmList(id);
+    for (var i = l.length - 1; i >= 0; i--) if (l[i].kind === 'typing') l.splice(i, 1);
+    l.push({ cid: ++CID, user: 'AI', kind: 'ai', replyTo: me, text: ans, ago: 'たった今' });
+    refreshComments(id);
+  }, 1000);
+}
+
+/* ---------- 保存（自分だけに見える。動画フィード・商品詳細で同じ状態を使う） ---------- */
+function saveBtn(id, cls) {
+  var on = !!S.savedItems[id];
+  return '<button class="' + cls + '" data-act="save-item" data-id="' + id + '" aria-pressed="' + on + '" aria-label="保存">' + ic('bookmark') + '</button>';
+}
+function savedIds() { return Object.keys(S.savedItems).filter(function (k) { return S.savedItems[k]; }).map(Number); }
+function toggleSave(id) {
+  var first = !S.everSaved[id];
+  S.savedItems[id] = !S.savedItems[id];
+  if (S.savedItems[id]) S.everSaved[id] = true;
+  toast(S.savedItems[id] ? (first ? '保存しました（マイページ › 保存した商品）' : '保存しました') : '保存を外しました');
+  return S.savedItems[id];
+}
+SCREENS.saved = function () {
+  var list = savedIds().map(item);
+  return hdr('保存した商品') + '<div class="content">' +
+    '<p class="note">' + ic('lock') + '<span>保存は自分だけに見えます。値下げ・売り切れ間近になったらお知らせします</span></p>' +
+    (list.length ? '<div class="grid">' + list.map(function (it) {
+      return '<div class="saved-cell">' + card(it) + '<button class="btn sm secondary" data-act="unsave" data-id="' + it.id + '">' + ic('bookmark') + '保存解除</button></div>';
+    }).join('') + '</div>'
+      : '<div class="zero"><span class="zero-ic">' + ic('bookmark') + '</span><p class="zero-main">保存した商品はまだありません</p><p class="muted">動画フィードや商品詳細の「保存」から追加できます。</p><button class="btn soft sm" data-act="to-feed">動画で探す</button></div>') +
+    '</div>';
+};
 
 SCREENS.mypage = function () {
   var u = S.user, rows;
@@ -1365,9 +2128,10 @@ SCREENS.mypage = function () {
   return hdr('マイページ', { root: true }) + '<div class="content">' +
     '<section class="profile"><span class="avatar lg">た</span><span class="li-main"><span class="pf-name">たくま</span><span class="pf-meta"><span class="stars">★4.8</span> 評価12件 ・ 受取評価が早い</span></span>' +
       '<button class="btn sm secondary" data-go="setup" data-edit="1">編集</button></section>' +
-    '<section><div class="sec-h"><h2>プロフィールと通知</h2><span class="sec-sub">身長・性別を変えると「あなたが持っていそうな物」が変わります</span></div><div class="list">' +
+    '<div class="list"><button class="li" data-go="saved"><span class="li-ic">' + ic('bookmark') + '</span><span class="li-main"><span class="li-t">保存した商品</span><span class="li-s">自分だけに見えます</span></span><span class="status wait">' + savedIds().length + '件</span>' + ic('chev') + '</button></div>' +
+    '<section><div class="sec-h"><h2>プロフィールと通知</h2><span class="sec-sub">身長・よく着る服を変えると「あなたが持っていそうな物」が変わります</span></div><div class="list">' +
       '<button class="li" data-go="setup" data-edit="1"><span class="li-main"><span class="li-s">身長</span><span class="li-t">' + u.height + 'cm（' + bucket(u.height) + 'cm前後として集計）</span></span><span class="status wait">編集</span></button>' +
-      '<button class="li" data-go="setup" data-edit="1"><span class="li-main"><span class="li-s">性別</span><span class="li-t">' + GL[u.gender] + '</span></span><span class="status wait">編集</span></button>' +
+      '<button class="li" data-go="setup" data-edit="1"><span class="li-main"><span class="li-s">よく着る服</span><span class="li-t">' + UW[u.gender] + '</span></span><span class="status wait">編集</span></button>' +
       '<fieldset class="set-block"><legend class="li-t" style="margin-bottom:4px">通知の頻度（あなたが持っていそうな物）</legend>' + radioList('freq-my', FREQ, S.freq) + '</fieldset>' +
       '<label class="li"><span class="li-main"><span class="li-t">新着のお知らせ（買い手として）</span><span class="li-s">保存した条件や0件だった検索に合う商品が出たとき</span></span><input type="checkbox" class="switch" role="switch" id="notify"' + (S.notifyOn ? ' checked' : '') + '></label>' +
     '</div></section>' +
@@ -1382,10 +2146,11 @@ SCREENS.mypage = function () {
 };
 
 var JUMPS = [
-  ['setup', '初回の初期設定'], ['home', 'ホーム'], ['notifs', 'お知らせ一覧'], ['banner', '通知バナー'], ['hot', 'ホット'], ['hotsheet', 'ジャンルの詳細'],
+  ['setup', '初回の初期設定'], ['home', 'ホーム'], ['feed', '動画フィード'], ['notifs', 'お知らせ一覧'], ['banner', '通知バナー'], ['hot', 'ホット'], ['hotsheet', 'ジャンルの詳細'],
   ['search', 'さがす'], ['filter', '絞り込み'], ['zero', 'さがす：0件'], ['sell', '＋出品'], ['sell-video', '動画で出品'], ['analyzing', 'AIが解析中'],
   ['draft', 'AIの下書き'], ['sell-done', '出品完了'], ['sell-photo', '写真で出品'], ['standby-form', 'スタンバイ登録'], ['detail', '商品詳細'],
-  ['buy', '購入確認'], ['bought', '購入完了'], ['trade', '取引・受取評価'], ['dm', 'DM'], ['mypage', 'マイページ']
+  ['comments', '質問・コメント'], ['comments-mine', 'コメント（自分の出品）'],
+  ['buy', '購入確認'], ['bought', '購入完了'], ['trade', '取引・受取評価'], ['dm', 'DM'], ['mypage', 'マイページ'], ['saved', '保存した商品']
 ];
 SCREENS.index = function () {
   return hdr('画面一覧') + '<div class="content"><p class="muted">デモ用。タップするとその画面へ移動します。</p><div class="list">' +
@@ -1395,6 +2160,8 @@ function jump(k) {
   closeSheet(); hideBanner(); S.setupDone = true;
   switch (k) {
     case 'setup': S.stack = [{ n: 'setup', p: {} }]; render(); break;
+    case 'home': S.homeMode = 'list'; tab('home'); break;
+    case 'feed': S.homeMode = 'feed'; S.feed.idx = 0; tab('home'); break;
     case 'notifs': S.stack = [{ n: 'home', p: {} }, { n: 'notifs', p: {} }]; render(); break;
     case 'banner': tab('home'); showBanner(); break;
     case 'hotsheet': tab('hot'); openHotSheet(0); break;
@@ -1411,6 +2178,9 @@ function jump(k) {
     case 'bought': ensureTrade(); S.stack = [{ n: 'home', p: {} }, { n: 'bought', p: { id: S.trade.itemId } }]; render(); break;
     case 'trade': ensureTrade(); S.myTab = 'buy'; S.stack = [{ n: 'mypage', p: {} }, { n: 'trade', p: {} }]; render(); break;
     case 'dm': S.stack = [{ n: 'home', p: {} }, { n: 'detail', p: { id: 1 } }, { n: 'dm', p: { id: 1 } }]; render(); break;
+    case 'comments': S.stack = [{ n: 'home', p: {} }, { n: 'detail', p: { id: 1 } }]; render(); openComments(1); break;
+    case 'comments-mine': S.myTab = 'listing'; S.stack = [{ n: 'mypage', p: {} }, { n: 'detail', p: { id: 19 } }]; render(); openComments(19); break;
+    case 'saved': S.stack = [{ n: 'mypage', p: {} }, { n: 'saved', p: {} }]; render(); break;
     default: if (SCREENS[k]) tab(k);
   }
 }
@@ -1423,7 +2193,15 @@ function openSheet(title, body, foot) {
     '<div class="sheet-body">' + body + '</div>' + (foot ? '<div class="sheet-foot">' + foot + '</div>' : '') + '</div></div>';
   var b = document.querySelector('#layer .sheet-h .icon-btn'); if (b) b.focus();
 }
-function closeSheet() { $('#layer').innerHTML = ''; }
+function closeSheet() {
+  $('#layer').innerHTML = '';
+  // 動画フィードでコメントを開いたときに止めた動画を再開
+  var F = S.feed;
+  if (F.sheetPause) {
+    F.sheetPause = false; F.paused = false;
+    var r = feedEls()[F.idx]; if (r) r.classList.remove('paused');
+  }
+}
 function openFilter() { S.tmpF = JSON.parse(JSON.stringify(S.filters)); openSheet('絞り込み', filterBody(), filterFoot()); }
 function refreshFilter(k, v) {
   var body = document.querySelector('#layer .sheet-body'), foot = document.querySelector('#layer .sheet-foot');
@@ -1469,12 +2247,23 @@ var ACTS = {
   'close-sheet': closeSheet,
   f: function (el) {
     var k = el.getAttribute('data-k'), v = el.getAttribute('data-v');
-    if (String(S.tmpF[k]) === v) delete S.tmpF[k]; else S.tmpF[k] = v;
+    if (k === 'color' || k === 'material') { // 色・素材は複数選択。「指定なし」で全部外す
+      var a = (k === 'color' ? colorsOf(S.tmpF) : matsOf(S.tmpF)).slice(), i = a.indexOf(v);
+      if (v === '') a = []; else if (i >= 0) a.splice(i, 1); else a.push(v);
+      if (a.length) S.tmpF[k] = a.sort(k === 'color' ? byColorOrder : byMatOrder); else delete S.tmpF[k];
+    } else if (v === '' || String(S.tmpF[k]) === v) delete S.tmpF[k]; else S.tmpF[k] = v;
     refreshFilter(k, v);
   },
   'f-clear': function () { S.tmpF = {}; refreshFilter(); },
   'f-apply': function () { S.filters = JSON.parse(JSON.stringify(S.tmpF)); closeSheet(); render(); },
-  'rm-filter': function (el) { delete S.filters[el.getAttribute('data-k')]; render(true); },
+  'rm-filter': function (el) {
+    var k = el.getAttribute('data-k'), v = el.getAttribute('data-v');
+    if ((k === 'color' || k === 'material') && v) {
+      var a = (k === 'color' ? colorsOf(S.filters) : matsOf(S.filters)).filter(function (c) { return c !== v; });
+      if (a.length) S.filters[k] = a; else delete S.filters[k];
+    } else delete S.filters[k];
+    render(true);
+  },
   'set-q': function (el) { doSearch(el.getAttribute('data-v')); },
   'clear-search': function () { S.q = ''; S.filters = {}; S.normNote = ''; render(); },
   'save-search': function () {
@@ -1499,7 +2288,7 @@ var ACTS = {
   publish: publish,
   'draft-standby': function () {
     var d = S.draft;
-    S.sb = { cat: d.cat, color: d.color, kind: CAT_KIND[d.cat] || d.kind, hex: colorHex(d.color), h1: d.h1, h2: d.h2, price: d.price, n: d.n };
+    S.sb = { cat: d.cat, color: d.color, material: d.material, kind: CAT_KIND[d.cat] || d.kind, hex: colorHex(d.color), h1: d.h1, h2: d.h2, price: d.price, n: d.n };
     S.standby.unshift({ title: d.title, kind: S.sb.kind, hex: S.sb.hex, n: d.n, delta: '登録したばかり', row: d.row });
     S.stack = [{ n: 'sell', p: {} }, { n: 'standby-done', p: {} }]; render();
   },
@@ -1565,6 +2354,7 @@ var ACTS = {
   'apply-price': function (el) {
     var l = S.myListings[+el.getAttribute('data-i')]; if (!l || !l.sugg) return;
     l.price = l.sugg.to; delete l.sugg;
+    if (l.itemId) item(l.itemId).price = l.price;
     toast('価格を' + yen(l.price) + 'に変更しました'); render(true);
   },
   'skip-price': function (el) {
@@ -1584,12 +2374,91 @@ var ACTS = {
   },
   'banner-demo': function () { showBanner(); },
   'banner-open': function () { hideBanner(); closeSheet(); tab('hot'); },
-  'banner-close': hideBanner
+  'banner-close': hideBanner,
+  // 色のスウォッチ（出品の下書き・スタンバイ登録）
+  'pick-color': function (el) {
+    var sc = el.getAttribute('data-scope'), v = el.getAttribute('data-v'), box = el.closest('.cpick');
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('.cchip'), function (b) { b.setAttribute('aria-pressed', String(b === el)); });
+    if (sc === 'draft' && S.draft) {
+      var was = S.draft.color;
+      S.draft.color = v; S.draft.hex = colorHex(v);
+      var g = document.querySelector('.mthumb .garment g'); if (g) g.setAttribute('fill', S.draft.hex);
+      // マルチカラーにしたら「含まれている色」を出す（外したら隠す）
+      if ((was === 'マルチカラー') !== (v === 'マルチカラー')) { var dm = $('#d-multi'); if (dm) dm.innerHTML = draftMultiHtml(S.draft); }
+    }
+    if (sc === 'sb' && S.sb) { S.sb.color = v; sbSync(); }
+  },
+  'cp-more': function (el) {
+    S.cpOpen[el.getAttribute('data-scope')] = true;
+    var box = el.closest('.cpick'); if (!box) return;
+    var kb = el.matches(':focus-visible'); // キーボード操作のときだけ、開いた先頭の色へフォーカスを移す
+    box.classList.remove('collapsed'); el.hidden = true;
+    var first = box.querySelector('.cchip.extra'); if (first && kb) first.focus();
+  },
+  // ホームの表示切り替え・動画フィード
+  'home-mode': function (el) {
+    var v = el.getAttribute('data-v'); if (S.homeMode === v) return;
+    S.homeMode = v; render();
+    if (v === 'feed' && !S.feed.hinted) { S.feed.hinted = true; toast('上にスワイプで次の動画へ'); }
+  },
+  'reel-tap': function (el) { toggleReel(el.closest('.reel')); },
+  'reel-like': function (el) {
+    var id = +el.getAttribute('data-id'), it = item(id); S.liked[id] = !S.liked[id];
+    el.setAttribute('aria-pressed', String(S.liked[id]));
+    var n = el.querySelector('.n'); if (n) n.textContent = it.likes + (S.liked[id] ? 1 : 0);
+    el.classList.remove('pop'); void el.offsetWidth; if (S.liked[id]) el.classList.add('pop');
+    toast(S.liked[id] ? 'いいねしました（需要として数えます）' : 'いいねを外しました');
+  },
+  'reel-save': function (el) { el.setAttribute('aria-pressed', String(toggleSave(+el.getAttribute('data-id')))); },
+  'save-item': function (el) { el.setAttribute('aria-pressed', String(toggleSave(+el.getAttribute('data-id')))); },
+  unsave: function (el) { S.savedItems[+el.getAttribute('data-id')] = false; toast('保存を外しました'); render(true); },
+  'to-feed': function () { S.homeMode = 'feed'; tab('home'); },
+  // マルチカラーの「含まれている色」（出品の下書き）
+  'pick-multi': function (el) {
+    var d = S.draft; if (!d) return;
+    var v = el.getAttribute('data-v'), a = d.colors || (d.colors = []), i = a.indexOf(v);
+    if (i >= 0) a.splice(i, 1); else a.push(v);
+    a.sort(byColorOrder);
+    el.setAttribute('aria-pressed', String(i < 0));
+    var s = $('#d-multi-sum'); if (s) s.textContent = multiSum(a);
+  },
+  // 質問・コメント
+  'cm-open': function (el) { openComments(+el.getAttribute('data-id')); },
+  'reel-cm': function (el) { openComments(+el.getAttribute('data-id')); },
+  'cm-more': function (el) {
+    var m = el.closest('.cm').querySelector('.cm-menu'), open = m.hidden;
+    m.hidden = !open; el.setAttribute('aria-expanded', String(open));
+    if (open) { var b = m.querySelector('button'); if (b) b.focus(); }
+  },
+  'cm-report': function (el) {
+    var m = el.closest('.cm-menu'); if (m) m.hidden = true;
+    toast('通報しました。運営が内容を確認します');
+  },
+  'cm-del': function (el) {
+    var id = +el.getAttribute('data-id'), cid = +el.getAttribute('data-cid');
+    S.comments[id] = cmList(id).filter(function (c) { return c.cid !== cid; });
+    refreshComments(id); toast('コメントを削除しました');
+  },
+  'cm-rewrite': function (el) {
+    var box = el.closest('.cm-compose'), inp = box.querySelector('.cm-in');
+    box.querySelector('.cm-warn').innerHTML = '';
+    inp.focus(); inp.select();
+  },
+  'cm-force': function (el) { postComment(el.closest('.cm-compose').querySelector('.cm-form'), true); },
+  'cm-nego': function () { toast('値下げ依頼の画面はデモでは省略しています'); },
+  'reel-share': function () { toast('共有用のリンクをコピーしました（デモ）'); },
+  'reel-mute': function (el) {
+    var F = S.feed; F.muted = !F.muted;
+    el.setAttribute('aria-pressed', String(F.muted));
+    el.setAttribute('aria-label', F.muted ? '音声をオンにする' : 'ミュートする');
+    el.innerHTML = ic(F.muted ? 'mute' : 'vol');
+    if (!F.muted) toast('デモでは音は出ません。AI字幕で内容がわかります');
+  }
 };
 function rowFromSb(sb) {
   for (var i = 0; i < RANK.length; i++) if (RANK[i].cat === sb.cat && RANK[i].color === sb.color) return i;
   var b = bucket(S.user.height);
-  return { rank: '-', t: sb.color + ' ' + sb.cat, color: sb.color, cat: sb.cat, h: b, g: S.user.gender === 'none' ? 'any' : S.user.gender, n: sb.n || 1, budget: Number(sb.price) || 5000, kind: CAT_KIND[sb.cat] || 'tee', hex: colorHex(sb.color), cond: '—', spark: [1, 1, 1, 1, 1, 1, 1], delta: 0 };
+  return { rank: '-', t: sb.color + ' ' + sb.cat, color: sb.color, cat: sb.cat, material: sb.material, h: b, g: S.user.gender === 'none' ? 'any' : S.user.gender, n: sb.n || 1, budget: Number(sb.price) || 5000, kind: CAT_KIND[sb.cat] || 'tee', hex: colorHex(sb.color), cond: '—', spark: [1, 1, 1, 1, 1, 1, 1], delta: 0 };
 }
 
 /* ================= events ================= */
@@ -1611,6 +2480,7 @@ document.addEventListener('click', function (e) {
 document.addEventListener('submit', function (e) {
   e.preventDefault();
   if (e.target.id === 'sform') { var q = $('#q'); doSearch(q ? q.value : ''); }
+  if (e.target.classList.contains('cm-form')) postComment(e.target, false);
   if (e.target.id === 'dm-form') {
     var i = $('#dm-in'), v = i ? i.value.trim() : '';
     if (v) { sendDm(v); var n = $('#dm-in'); if (n) n.focus(); }
@@ -1618,6 +2488,10 @@ document.addEventListener('submit', function (e) {
 });
 function onField(e) {
   var t = e.target, k = t.getAttribute('data-k'), sk = t.getAttribute('data-sk');
+  if (t.classList.contains('cm-in')) { // 書き直し始めたら、AIの注意を消す
+    var wb = t.closest('.cm-compose'); if (wb && e.type === 'input') wb.querySelector('.cm-warn').innerHTML = '';
+    return;
+  }
   if (t.id === 'h-range') { setHeight(+t.value); return; }
   if (t.name === 'gender') { S.user.gender = t.value; return; }
   if (t.name === 'freq-setup' || t.name === 'freq-my') {
@@ -1637,13 +2511,15 @@ function onField(e) {
   }
   if (sk && S.sb) {
     S.sb[sk] = (sk === 'h1' || sk === 'h2') ? Number(t.value) : t.value;
-    if (sk === 'cat' || sk === 'color') {
-      S.sb.kind = CAT_KIND[S.sb.cat]; S.sb.hex = colorHex(S.sb.color); S.sb.n = sbCount(S.sb); S.sb.ri = null;
-      for (var i = 0; i < RANK.length; i++) if (RANK[i].cat === S.sb.cat && RANK[i].color === S.sb.color) S.sb.ri = i;
-      var n = $('#sb-n'); if (n) n.textContent = nText(S.sb.n);
-      var ph2 = $('#sb-ph'); if (ph2) ph2.innerHTML = garment(S.sb.kind, S.sb.hex) + '<span class="pslot-l">写真</span>';
-    }
+    if (sk === 'cat' || sk === 'color') sbSync();
   }
+}
+// スタンバイ登録：カテゴリ・色が変わったら、写真・需要の人数を更新
+function sbSync() {
+  S.sb.kind = CAT_KIND[S.sb.cat]; S.sb.hex = colorHex(S.sb.color); S.sb.n = sbCount(S.sb); S.sb.ri = null;
+  for (var i = 0; i < RANK.length; i++) if (RANK[i].cat === S.sb.cat && RANK[i].color === S.sb.color) S.sb.ri = i;
+  var n = $('#sb-n'); if (n) n.textContent = nText(S.sb.n);
+  var ph2 = $('#sb-ph'); if (ph2) ph2.innerHTML = garment(S.sb.kind, S.sb.hex) + '<span class="pslot-l">写真</span>';
 }
 document.addEventListener('input', onField);
 document.addEventListener('change', onField);
