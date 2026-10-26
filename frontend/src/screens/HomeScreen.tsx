@@ -5,8 +5,8 @@ import { useAuth } from '../auth/AuthContext'
 const genderLabels: Record<Me['gender'], string> = {
   male: 'メンズ',
   female: 'レディース',
-  other: 'その他',
-  unspecified: '回答しない',
+  other: 'どちらも',
+  unspecified: 'どちらも',
 }
 
 export function HomeScreen({ me }: { me: Me }) {

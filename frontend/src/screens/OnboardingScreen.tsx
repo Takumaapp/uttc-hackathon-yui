@@ -12,10 +12,12 @@ const MAX_HEIGHT = 220
 const MAX_NAME_LENGTH = 30
 
 // 画面の言葉 → API の値（docs/db-design.md「用語の対応」）
+// 本人の性別ではなく「どちら向けの服をよく着るか」を聞く。おすすめと「持っていそうな物」の通知に使う。
+// 「どちらも」は unspecified として保存し、メンズ・レディース・男女兼用のすべてを対象にする
 const genderOptions: { value: Gender; label: string }[] = [
   { value: 'male', label: 'メンズ' },
   { value: 'female', label: 'レディース' },
-  { value: 'unspecified', label: '回答しない' },
+  { value: 'unspecified', label: 'どちらも' },
 ]
 
 type FieldErrors = Partial<Record<'displayName' | 'heightCm' | 'gender', string>>
@@ -137,7 +139,7 @@ export function OnboardingScreen() {
 
         <fieldset className="field">
           <legend>
-            性別<span className="hint">他の人には見えません</span>
+            よく着る服は？<span className="hint">おすすめを選ぶために使います。ほかの人には見えません</span>
           </legend>
           <div className="seg">
             {genderOptions.map((opt) => (
@@ -179,6 +181,6 @@ function serverFieldErrors(fields: Record<string, string>): FieldErrors {
   const errs: FieldErrors = {}
   if (fields.displayName) errs.displayName = `表示名は1〜${MAX_NAME_LENGTH}文字で入力してください。`
   if (fields.heightCm) errs.heightCm = '身長の値が正しくありません。'
-  if (fields.gender) errs.gender = '性別の値が正しくありません。'
+  if (fields.gender) errs.gender = '選び方が正しくありません。'
   return errs
 }
