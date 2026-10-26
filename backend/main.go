@@ -14,9 +14,11 @@ import (
 
 	"github.com/uttc-hackathon/backend/internal/demand"
 	"github.com/uttc-hackathon/backend/internal/item"
+	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/config"
 	"github.com/uttc-hackathon/backend/internal/platform/database"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
+	"github.com/uttc-hackathon/backend/internal/user"
 )
 
 func main() {
@@ -45,15 +47,28 @@ func run() error {
 	}
 	defer pool.Close()
 
+	// ログインの確認（Firebase の ID トークン）。Google の公開鍵だけで確かめるので、鍵ファイルはいらない
+	verifier, err := auth.NewFirebaseVerifier(ctx, cfg.FirebaseProjectID)
+	if err != nil {
+		return err
+	}
+	requireAuth := auth.RequireAuth(verifier)   // 認証「○」：ログイン必須
+	optionalAuth := auth.OptionalAuth(verifier) // 認証「△」：なくても使えるが、あると中身が変わる
+
 	// 部品の組み立て：repository（DB）→ usecase（ルール）→ handler（HTTP）
+	userHandler := user.NewHandler(user.NewUsecase(user.NewRepository(pool)))
 	itemHandler := item.NewHandler(item.NewUsecase(item.NewRepository(pool)))
 	demandHandler := demand.NewHandler(demand.NewUsecase(demand.NewRepository(pool)))
 
-	// このサーバーにある API の一覧
+	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", httpx.Health(pool))
-	mux.HandleFunc("GET /api/items", itemHandler.List)
-	mux.HandleFunc("GET /api/demand/rankings", demandHandler.Rankings)
+	mux.Handle("POST /api/auth/register", requireAuth(http.HandlerFunc(userHandler.Register)))
+	mux.Handle("GET /api/users/me", requireAuth(http.HandlerFunc(userHandler.GetMe)))
+	mux.Handle("PATCH /api/users/me", requireAuth(http.HandlerFunc(userHandler.UpdateMe)))
+	mux.Handle("PATCH /api/users/me/settings", requireAuth(http.HandlerFunc(userHandler.UpdateSettings)))
+	mux.Handle("GET /api/items", optionalAuth(http.HandlerFunc(itemHandler.List)))
+	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	// TODO(認証): デプロイ前に Cloud Scheduler の OIDC トークン確認で守る（いまは誰でも呼べる）
 	mux.HandleFunc("POST /api/internal/jobs/refresh-demand", demandHandler.RefreshSnapshot)
 

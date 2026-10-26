@@ -39,9 +39,11 @@ func (u *Usecase) Search(ctx context.Context, p SearchParams) (SearchResult, err
 		nextCursor = &c
 	}
 
-	// TODO(需要ログ): ログイン機能ができたら、ここで demand の Recorder（RecordSearch）を呼び、
+	// TODO(需要ログ): ここで demand の Recorder（RecordSearch）を呼び、
 	// search_events に filtered_search（0 件なら zero_result）を 1 行記録する。
 	// 記録するのは「ログイン中・何か条件がある・1 ページ目（p.Cursor == nil）」のときだけ（api-design.md 3 章）。
+	// ログイン中かは auth.UID(ctx) でわかる（GET /api/items は OptionalAuth の後ろ）。uid → users.id への変換と、
+	// 「需要に含めない」（users.demand_opt_out）の人を記録しないことも忘れずに。
 
 	if items == nil {
 		items = []Summary{} // JSON で null ではなく [] を返すため
