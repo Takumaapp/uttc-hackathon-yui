@@ -825,3 +825,12 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - 買い手への通知は、買い手がオンにしたもの（`saved_searches.notify_enabled`）だけ。
 - 「あなたが持っていそうな物」通知は本人が選んだ頻度（`users.notification_frequency`）を守る。`off` なら送らない。
 - 古いログは消す：`search_events` 90 日、`demand_snapshots` 35 日。
+
+## 追記（2026-10-26）：素材の内訳
+
+- `materials` マスタを追加（コットン・ウール・レザー・スウェードなど13種）。
+- `items.material_code`、`search_events.material_code`、`search_keyword_normalizations.material_code` を追加。
+- 需要ランキングの行（カテゴリ×色×身長×性別）は分けない。素材は行の中の内訳として扱う。
+  - ビュー `demand_material_breakdown_live`：ジャンル×素材ごとの人数（素材の指定なし＝NULL）。
+  - `demand_snapshots.material_breakdown`（jsonb）：定期ジョブが内訳を書き写す。例 `{"leather": 3, "suede": 1, "none": 2}`。
+- 理由：素材まで行を分けると需要が細かく割れ、ほとんどの行が「少数」表示になるため。

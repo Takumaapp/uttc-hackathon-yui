@@ -116,6 +116,28 @@ INSERT INTO colors (code, name_ja, hex, sort_order) VALUES
     ('purple', 'パープル',   '#7E57C2', 13),
     ('multi',  'マルチカラー', '#999999', 14);
 
+-- 素材。需要の「行」は分けず、行の中の内訳として使う
+CREATE TABLE materials (
+    code       text     PRIMARY KEY,
+    name_ja    text     NOT NULL,
+    sort_order smallint NOT NULL DEFAULT 0
+);
+
+INSERT INTO materials (code, name_ja, sort_order) VALUES
+    ('cotton',    'コットン',     1),
+    ('wool',      'ウール',       2),
+    ('cashmere',  'カシミヤ',     3),
+    ('linen',     'リネン',       4),
+    ('denim',     'デニム',       5),
+    ('leather',   'レザー',       6),
+    ('suede',     'スウェード',   7),
+    ('nylon',     'ナイロン',     8),
+    ('polyester', 'ポリエステル', 9),
+    ('fleece',    'フリース',     10),
+    ('corduroy',  'コーデュロイ', 11),
+    ('canvas',    'キャンバス',   12),
+    ('other',     'その他',       99);
+
 -- =========================================================
 -- ai_jobs（items より先に作る。items から参照されるため）
 -- =========================================================
@@ -154,6 +176,7 @@ CREATE TABLE items (
     description       text        NOT NULL DEFAULT '' CHECK (char_length(description) <= 1000),
     category_code     text        NOT NULL REFERENCES categories (code),
     color_code        text        REFERENCES colors (code),
+    material_code     text        REFERENCES materials (code),
     brand             text        CHECK (char_length(brand) <= 50),
     size_label        text        CHECK (char_length(size_label) <= 20),
     condition         smallint    NOT NULL CHECK (condition BETWEEN 1 AND 6),
@@ -288,6 +311,7 @@ CREATE TABLE search_events (
     event_type      text        NOT NULL REFERENCES demand_event_weights (event_type),
     category_code   text        REFERENCES categories (code),
     color_code      text        REFERENCES colors (code),
+    material_code   text        REFERENCES materials (code),
     height_bucket   smallint    CHECK (height_bucket BETWEEN 100 AND 230 AND height_bucket % 5 = 0),
     height_source   text        CHECK (height_source IN ('filter', 'profile')),
     gender_target   text        CHECK (gender_target IN ('mens', 'womens', 'unisex')),
@@ -315,6 +339,7 @@ CREATE TABLE search_keyword_normalizations (
     keyword_key       text        PRIMARY KEY,
     category_code     text        REFERENCES categories (code),
     color_code        text        REFERENCES colors (code),
+    material_code     text        REFERENCES materials (code),
     gender_target     text        CHECK (gender_target IN ('mens', 'womens', 'unisex')),
     height_cm         smallint    CHECK (height_cm BETWEEN 100 AND 230),
     brand             text        CHECK (char_length(brand) <= 50),
@@ -375,6 +400,22 @@ SELECT
 FROM per_user
 GROUP BY category_code, color_code, height_bucket, gender_target;
 
+-- ジャンルの中の素材の内訳（例：黒・アウター・170cm・男性 の中で レザー 3人・スウェード 1人）。
+-- 素材を指定しなかった検索は material_code が NULL（画面では「素材の指定なし」）。
+-- 同じ人が複数の素材で探していれば、それぞれに1人ずつ数える。
+CREATE VIEW demand_material_breakdown_live AS
+SELECT
+    category_code,
+    color_code,
+    height_bucket,
+    gender_target,
+    material_code,
+    count(DISTINCT user_id)::integer AS people_count
+FROM search_events
+WHERE created_at >= now() - interval '30 days'
+  AND category_code IS NOT NULL
+GROUP BY category_code, color_code, height_bucket, gender_target, material_code;
+
 CREATE TABLE demand_snapshots (
     id                 bigint        GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     snapshot_at        timestamptz   NOT NULL,
@@ -387,6 +428,8 @@ CREATE TABLE demand_snapshots (
     score              numeric(10,3) NOT NULL CHECK (score >= 0),
     budget_median      integer       CHECK (budget_median >= 0),
     condition_min_mode smallint      CHECK (condition_min_mode BETWEEN 1 AND 6),
+    -- 素材の内訳。例: {"leather": 3, "suede": 1, "none": 5}（"none" = 素材の指定なし）
+    material_breakdown jsonb         NOT NULL DEFAULT '{}'::jsonb,
 
     CONSTRAINT demand_snapshots_rank_uq UNIQUE (snapshot_at, rank),
     CONSTRAINT demand_snapshots_key_uq UNIQUE NULLS NOT DISTINCT
