@@ -2,6 +2,7 @@ package item
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -116,5 +117,18 @@ func TestSearchEmptyResultIsEmptyListNotNull(t *testing.T) {
 	}
 	if got.Items == nil || len(got.Items) != 0 {
 		t.Errorf("items: got %#v, want empty non-nil slice", got.Items)
+	}
+}
+
+func TestSearchPassesMaterialsToRepository(t *testing.T) {
+	repo := &fakeRepository{}
+	uc := NewUsecase(repo)
+
+	materials := []string{"leather", "suede"}
+	if _, err := uc.Search(context.Background(), SearchParams{Materials: materials, Sort: SortNew, Limit: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(repo.gotParams.Materials, materials) {
+		t.Errorf("materials: got %v, want %v", repo.gotParams.Materials, materials)
 	}
 }

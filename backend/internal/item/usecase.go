@@ -42,6 +42,9 @@ func (u *Usecase) Search(ctx context.Context, p SearchParams) (SearchResult, err
 	// TODO(需要ログ): ここで demand の Recorder（RecordSearch）を呼び、
 	// search_events に filtered_search（0 件なら zero_result）を 1 行記録する。
 	// 記録するのは「ログイン中・何か条件がある・1 ページ目（p.Cursor == nil）」のときだけ（api-design.md 3 章）。
+	// 選んだ素材（p.Materials）も記録する。ただし search_events.material_code は 1 つしか入らないので、
+	// 素材を複数選んだ検索は「素材ごとに 1 行ずつ記録する」か「列を配列にする」かを、そのときに決める（いまは表を変えない）。
+	// 1 行ずつにするなら、3 章の「1 回の検索で 1 行だけ」のきまりも直す必要がある。
 	// ログイン中かは auth.UID(ctx) でわかる（GET /api/items は OptionalAuth の後ろ）。uid → users.id への変換と、
 	// 「需要に含めない」（users.demand_opt_out）の人を記録しないことも忘れずに。
 
