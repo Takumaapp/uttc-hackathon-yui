@@ -17,6 +17,8 @@ services:
       PORT: "8080"
       DATABASE_URL: postgres://app:app@db:5432/fleamarket?sslmode=disable
       ALLOWED_ORIGINS: http://localhost:5173 # ブラウザからのアクセスを許す画面の URL（カンマ区切り）
+      # Firebase のプロジェクト ID。シェルの環境変数か、いちばん上のフォルダの .env（Git に載せない）に書く
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
     ports:
       - "8080:8080"
     depends_on:
