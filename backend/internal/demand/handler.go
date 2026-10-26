@@ -21,6 +21,9 @@ func NewHandler(uc *Usecase) *Handler {
 }
 
 // Rankings は GET /api/demand/rankings（近日ホットなジャンル）。
+//
+// TODO(matchesMe): ログイン中（auth.UID(r.Context()) が取れる）なら、各行に「自分の身長・性別に合うか」
+// （matchesMe）をつける（api-design.md 4.7）。いまは OptionalAuth で uid が取れるようにしただけ。
 func (h *Handler) Rankings(w http.ResponseWriter, r *http.Request) {
 	f, errs := parseRankingFilter(r.URL.Query())
 	if len(errs) > 0 {
