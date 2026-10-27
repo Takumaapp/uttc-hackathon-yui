@@ -99,6 +99,7 @@
 | source_ai_job_id | uuid | FK → ai_jobs, ON DELETE SET NULL | AI 下書きから作った場合、その記録 |
 | listed_at | timestamptz | | 出品した時刻（新着順に使う） |
 | sold_at | timestamptz | | 売れた時刻 |
+| hidden_at | timestamptz | | 非表示にした時刻（005 のマイグレーションで追加）。取引・DM の履歴がある商品を「削除」したときに入れる。入っている商品は検索・詳細・自分の出品一覧のどこにも出さない |
 | created_at / updated_at | timestamptz | NOT NULL | 作成・更新時刻 |
 
 テーブル全体の制約：
@@ -106,6 +107,7 @@
 - `UNIQUE (id, seller_id)`：取引と DM から「この商品の、この出品者」という組で参照するため（後述）。
 - 合う身長は「下限と上限の両方ある」か「両方ない」のどちらか。下限 ≤ 上限。
 - `standby` と `suspended` 以外では、価格と配送方法と `listed_at` が必須。`sold` なら `sold_at` が必須。
+- `hidden_at` が入っている商品は `listed` にできない（`items_hidden_not_listed`。非表示にした商品を買えないように。005 で追加）。
 
 ### 1.4 item_media（写真・動画）
 
@@ -178,6 +180,7 @@
 | like | 2 | いいねした |
 | filtered_search | 2 | 絞り込み検索をした |
 | view | 1 | 商品を見た |
+| item_save | 3 | 商品を保存した（ブックマーク。004 のマイグレーションで追加。保存の機能そのものは別の PR） |
 
 **重みを Go のコードではなくテーブルに置く理由**：`search_events.event_type` の外部キーとして「ありえない行動名」を防げる／デモ前に重みを調整したくなっても SQL 1 行で変えられる／集計 SQL が `JOIN` 1 つで書ける、の 3 つです。
 
@@ -613,7 +616,7 @@ PostgreSQL は**外部キーに自動でインデックスを作りません**�
 ### 4.1 ルール（要件定義 5 章のおさらい）
 
 1. 数えるのは**人数**。同じ人が何回検索しても 1 人。
-2. 行動に重みがある（保存・0 件 = 3、いいね・絞り込み = 2、閲覧 = 1）。
+2. 行動に重みがある（検索条件の保存・0 件・商品の保存 = 3、いいね・絞り込み = 2、閲覧 = 1）。
 3. 期間は過去 30 日。**古いほど弱く**（7 日たつと半分、14 日で 4 分の 1）。
 4. 需要の単位は「カテゴリ × 色 × 身長のまとまり × 対象」。状態と予算は、その単位の「性質」として一緒に出す。
 5. **3 人未満は「少数」**と表示（人数も予算も出さない）。
@@ -836,3 +839,10 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
   - ビュー `demand_material_breakdown_live`：ジャンル×素材ごとの人数（素材の指定なし＝NULL）。
   - `demand_snapshots.material_breakdown`（jsonb）：定期ジョブが内訳を書き写す。例 `{"leather": 3, "suede": 1, "none": 2}`。
 - 理由：素材まで行を分けると需要が細かく割れ、ほとんどの行が「少数」表示になるため。
+
+## 追記（2026-10-27）：出品の PR で足したもの
+
+- **004_item_save_weight**：`demand_event_weights` に `item_save`（重み 3、「商品の保存」）を追加（オーナー決定。requirements.md 5 章）。`search_events.event_type` は外部キーなので、行を足すだけで記録できる（CHECK 制約はない）。保存の機能そのものはまだ作っていない。
+- **005_item_hidden_at**：`items.hidden_at` と制約 `items_hidden_not_listed` を追加。`DELETE /api/items/{itemId}` は、取引・DM の履歴がなければ行ごと消し（写真の行・いいねは CASCADE で消える）、あれば消さずに `hidden_at` を入れる（requirements.md「出品の取り下げ」）。出品中なら同時にスタンバイに戻す。取引の画面からは引き続き参照できる。**購入の API を作るときは `hidden_at IS NULL` も確かめること。**
+- **item_media の使い方**：`storage_path` は `media/{ownerId}/{mediaId}.{jpg|png|webp|mp4|mov|webm}`。`POST /media/upload-urls` で `pending` の行を作り、`complete` でファイルを確かめて `uploaded` にし、`size_bytes` を実際の大きさに直す。商品に紐づけるのは `uploaded` の自分のものだけ。写真の並べ替え・入れかえは「いったん全部はずして付け直す」（`(item_id, position)` の UNIQUE とぶつからないように、同じトランザクションの中で）。
+- **手元の開発**：`STORAGE_BACKEND=local` のときファイルは `backend/.local-media/` に置く（Git に載せない）。表示用 URL は `{PUBLIC_BASE_URL}/api/dev-media/{storage_path}`。DB には場所（パス）だけを持つ方針どおり、置き場所を変えても DB は直さなくてよい。
