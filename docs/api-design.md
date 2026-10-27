@@ -135,7 +135,7 @@
 | ユーザー | `GET /users/{userId}` | △ | |
 | | `GET /users/{userId}/items` | △ | |
 | | `GET /users/{userId}/reviews` | △ | |
-| マスタ | `GET /categories`、`GET /colors` | × | |
+| マスタ | `GET /categories`、`GET /colors`、`GET /materials` | × | |
 | メディア | `POST /media/upload-urls` | ○ | |
 | | `POST /media/{mediaId}/complete` | ○ | |
 | 商品 | `POST /items` | ○ | |
@@ -298,6 +298,14 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 { "colors": [ { "code": "black", "nameJa": "ブラック", "hex": "#000000" } ] }
 ```
 
+#### `GET /materials` — 素材の選択肢（出品の PR で追加）
+
+```json
+{ "materials": [ { "code": "cotton", "nameJa": "コットン" } ] }
+```
+
+3 つとも DB のマスタの並び順（`sort_order`）で返す。Go はマスタを起動後に 1 回だけ読んで覚えておく（マスタを変えるマイグレーションのあとはサーバーを再起動する）。
+
 ### 4.3 メディア（写真・動画のアップロード）
 
 **ファイル本体は Go を通さず、ブラウザから Cloud Storage へ直接送ります**（署名付き URL）。Cloud Run は 1 リクエスト 32MB までという制限があり、動画を Go 経由で送ると重くて遅いためです。
@@ -325,7 +333,10 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
                  "headers": { "Content-Type": "image/jpeg" }, "expiresAt": "2026-10-26T03:15:00Z" } ] }
 ```
 
-エラー：400（写真は jpeg/png/webp で 10MB まで、動画は mp4/quicktime/webm で 100MB・180 秒まで）
+エラー：400（写真は jpeg/png/webp で 10MB まで・1 回 10 枚まで、動画は mp4/quicktime/webm で 100MB・180 秒まで・1 回 1 本。`fields` は `"files[0].contentType": "invalid"` のように何番目かをつける。数が多すぎるときは `"files": "too_many_photos"`）、403 `USER_NOT_REGISTERED`
+
+- 保存場所は `media/{ユーザーID}/{メディアID}.{jpg|png|webp|mp4|mov|webm}`。ブラウザは `headers` をそのまま付けて `uploadUrl` に PUT する（`Content-Type` は署名に入っているので、違う種類のファイルは送れない）。
+- **手元の開発（`STORAGE_BACKEND=local`）**：`uploadUrl` は Go のサーバー自身（`PUT /api/dev-media/{保存場所}?ct=…&max=…&exp=…&sig=…`）。`sig` は起動のたびにランダムに作る鍵で付けた署名（HMAC-SHA256）なので、発行した URL 以外では書き込めない。表示用の URL は `GET /api/dev-media/{保存場所}`。この 2 つは local のときだけ登録される。Cloud Run（環境変数 `K_SERVICE` がある）では local のままだと起動しない。
 
 #### `POST /media/{mediaId}/complete`
 
@@ -334,7 +345,9 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 { "media": { "id": "m-1", "type": "photo", "url": "https://...", "uploadStatus": "uploaded" } }
 ```
 
-エラー：404（他人のメディア）、409 `UPLOAD_NOT_FOUND`（GCS にまだファイルがない）
+エラー：404（他人のメディア・ない ID）、409 `UPLOAD_NOT_FOUND`（GCS にまだファイルがない）、400（届いたファイルが上限より大きい：`"file": "too_large"`。署名付き URL では大きさを制限できないので、ここで確かめる）
+
+何度呼んでも安全（すでに `uploaded` なら同じ中身を返す）。DB の `size_bytes` は、申告ではなく実際のファイルの大きさに直す。
 
 ### 4.4 商品
 
@@ -344,7 +357,8 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 // リクエスト
 { "status": "listed",                       // "listed" 出品 / "standby" スタンバイ登録
   "title": "黒のテーラードジャケット", "description": "2回着用しました。",
-  "categoryCode": "jacket", "colorCode": "black", "brand": "UNITED ARROWS", "sizeLabel": "M",
+  "categoryCode": "jacket", "colorCode": "black", "materialCode": "wool",
+  "brand": "UNITED ARROWS", "sizeLabel": "M",
   "condition": 3, "price": 4800, "shippingMethod": "anonymous_small",
   "genderTarget": "mens", "fitHeight": { "min": 165, "max": 175, "source": "ai" },
   "mediaIds": ["m-1", "m-2", "m-9"],        // この順番が表示順
@@ -353,7 +367,23 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 { "item": { "...": "ItemDetail" } }
 ```
 
-エラー：400（出品なのに価格・配送方法がない、写真 0 枚、動画 2 本以上、存在しないカテゴリ）、403（他人のメディア ID）、409 `MEDIA_ALREADY_ATTACHED`
+| 項目 | 必須 | きまり |
+| --- | --- | --- |
+| `status` | ○ | `listed`（出品）か `standby`（スタンバイ登録） |
+| `title` | ○ | 前後の空白を取って 1〜40 文字。改行などの制御文字は不可 |
+| `description` | | 1000 文字まで（改行は可） |
+| `categoryCode` | ○ | **子カテゴリだけ**（`jacket` など。需要は子カテゴリの粒度で集計するため。`outerwear` などの親は `invalid`） |
+| `colorCode`・`materialCode` | | マスタにあるコード（`materialCode` は出品の PR で追加） |
+| `brand`・`sizeLabel` | | 50 文字・20 文字まで |
+| `condition` | ○ | 1〜6 |
+| `price` | 出品なら ○ | 300〜9,999,999 |
+| `shippingMethod` | 出品なら ○ | `anonymous_small` / `anonymous_large` / `postal` / `courier` |
+| `genderTarget` | | `mens` / `womens` / `unisex`（省略すると `unisex`） |
+| `fitHeight` | | `min`・`max` は両方 100〜230 で `min <= max`。`source` は `ai` / `seller`（省略すると `seller`） |
+| `mediaIds` | 出品なら写真 1 枚以上 | 写真 10 枚・動画 1 本まで。自分の・`uploaded` の・まだどの商品にも使っていないものだけ |
+| `aiJobId` | | UUID の形だけ確かめる（AI 下書きの API ができたら、本人の成功したジョブかを確かめて `source_ai_job_id` に入れる） |
+
+エラー：400（上の表のとおり。写真の数は `"mediaIds": "photo_required"`・`"too_many_photos"`・`"too_many_videos"`）、403 `FORBIDDEN`（他人のメディア ID・存在しない ID）、409 `MEDIA_NOT_UPLOADED`（`complete` がまだ）、409 `MEDIA_ALREADY_ATTACHED`、403 `USER_NOT_REGISTERED`
 
 保存後、通知オンの保存条件と照合して `saved_search_match` 通知を出す（非同期でもよい）。
 
@@ -394,7 +424,9 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 
 #### `GET /items/{itemId}` — 商品詳細
 
-レスポンス：`{ "item": ItemDetail }`。スタンバイ品は出品者本人にしか見えない（他人には 404）。★ `view` を記録。
+レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ `view` を記録（いまは TODO）。
+
+ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`createdAt` も入る。スタンバイ品は `price`・`shippingMethod`・`listedAt` が null のことがある。`seller.reviewSummary` は reviews の数。
 
 #### `PATCH /items/{itemId}` — 編集・出品・出品取りやめ
 
@@ -407,15 +439,26 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 { "item": { "...": "ItemDetail" } }
 ```
 
-エラー：403（他人の商品）、409 `ITEM_NOT_EDITABLE`（売り切れ・停止中）、400
+エラー：403（他人の商品。ただし他人のスタンバイ品は存在を隠すため 404）、409 `ITEM_NOT_EDITABLE`（売り切れ・停止中）、400
+
+- 項目のきまりは `POST /items` と同じ。「いまの中身 ＋ 送った項目」の全体で確かめる（例：`standby → listed` で価格がまだなければ `"price": "required"`、写真がなければ `"mediaIds": "photo_required"`）。
+- **出品の取り下げ ＝ `{ "status": "standby" }`**（スタンバイ＝持ち物に戻す。あとで `listed` に戻せる）。
+- `brand`・`sizeLabel` は `""` を送ると消える。`null` は「送っていない」と同じ。
+- `mediaIds` を送ると、写真・動画をその並びに入れかえる（並べ替え・追加・削除）。はずした写真は商品から離れ、掃除のジョブが消す。`aiJobId` は送れない（`not_allowed`）。
 
 #### `DELETE /items/{itemId}` — 削除
 
-レスポンス：204。エラー：403、409 `ITEM_HAS_HISTORY`（取引や DM がある商品は消せない）
+レスポンス：204。エラー：403、404、409 `ITEM_IN_TRANSACTION`（取引が終わっていない）
+
+- 取引・DM の履歴がない商品は行ごと消す。
+- 履歴がある商品は**消さずに非表示**にする（`items.hidden_at`、005 のマイグレーション）。requirements.md「出品の取り下げ」の決定に合わせ、以前の案の 409 `ITEM_HAS_HISTORY` はやめた。非表示の商品は検索・詳細・自分の出品一覧に出ない。
+- 写真・動画のファイルはまだ消さない（掃除のジョブで消す。TODO）。
 
 #### `GET /users/me/items?status=listed|standby|sold` — 自分の出品
 
-レスポンス：`{ "items": [ItemSummary + "demandPeopleLabel"], "nextCursor": null }`
+`status` を省くと全部（非表示を除く）。作った順（新しい順）。`limit`（既定 20・最大 50）・`cursor` で続きを読む。
+
+レスポンス：`{ "items": [ItemSummary + "demandPeopleLabel" + "createdAt"], "nextCursor": null }`（スタンバイ品は `price`・`listedAt` が null のことがある。`demandPeopleLabel` はいまは null で、需要の PR で入れる）
 
 #### `GET /items/{itemId}/demand` — この商品を探している人（出品者だけ）
 

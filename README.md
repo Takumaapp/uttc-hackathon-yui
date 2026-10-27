@@ -27,6 +27,8 @@ docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/001_
 # あとから足した変更（番号順に、それぞれ 1 回だけ）
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/002_more_colors.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/003_user_demand_opt_out.up.sql
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/004_item_save_weight.up.sql
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/005_item_hidden_at.up.sql
 # サンプルデータ（ユーザー 6 人・商品 17 件・いいね・検索ログ）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
 ```
@@ -48,6 +50,13 @@ PowerShell の場合：`$env:DATABASE_URL="postgres://app:app@localhost:5432/fle
 | `FIREBASE_PROJECT_ID` | Firebase のプロジェクト ID（必須）。ログインのトークンが「このアプリ向けのものか」を確かめるのに使う。`frontend/.env.local` の `VITE_FIREBASE_PROJECT_ID` と同じ値 | なし |
 | `PORT` | サーバーのポート | `8080` |
 | `ALLOWED_ORIGINS` | ブラウザからのアクセスを許す画面の URL（カンマ区切り） | `http://localhost:5173` |
+| `STORAGE_BACKEND` | 写真・動画の置き場所。`local`（手元の開発用。このサーバーが受け取って `backend/.local-media/` に置く）か `gcs`（本番の Cloud Storage）。Cloud Run の上では `local` だと起動しない | `local` |
+| `GCS_BUCKET` | `STORAGE_BACKEND=gcs` のときのバケット名（そのときは必須） | なし |
+| `PUBLIC_BASE_URL` | このサーバーの URL。`local` のとき、アップロード先と写真の URL に使う | `http://localhost:<PORT>` |
+| `LOCAL_MEDIA_DIR` | `local` のときにファイルを置くフォルダ（`backend/` から見た場所） | `.local-media` |
+
+**写真について（手元）**：何も設定しなければ `local` で動き、出品した写真は `backend/.local-media/` に保存されます（Git には載りません。消せば写真も消えます）。アップロード用の URL は起動のたびに変わる鍵で署名しているので、サーバーを再起動すると、それまでに発行した「まだ使っていない URL」は使えなくなります（もう一度選び直せば大丈夫）。
+`gcs` はまだ本物の Cloud Storage で試していません（バケット・CORS・権限の準備が必要。`backend/internal/platform/storage/gcs.go` の注意を参照）。
 
 ログインの確認は Google が公開している鍵だけで行うので、`gcloud auth` やサービスアカウントの鍵ファイルは**いりません**。
 `docker compose up backend` で動かすときは、いちばん上のフォルダに `.env` を作って `FIREBASE_PROJECT_ID=...` と書いておくと読み込まれます（`.env` は Git に載りません）。
@@ -63,6 +72,10 @@ curl "localhost:8080/api/items?limit=3"
 
 # 絞り込み：アウター（子カテゴリも含む）・メンズ・身長 172cm に合う・安い順
 curl "localhost:8080/api/items?category=outerwear&gender=mens&height=172&sort=price_asc"
+
+# 商品詳細・出品の選択肢（カテゴリ・色・素材）
+curl localhost:8080/api/items/00000000-0000-0000-0001-000000000001
+curl localhost:8080/api/categories
 
 # 需要の集計を保存（本番では Cloud Scheduler が 15 分ごとに呼ぶ）→ ランキングを見る
 curl -X POST localhost:8080/api/internal/jobs/refresh-demand
@@ -121,5 +134,7 @@ npm run dev
 ```
 
 ブラウザで http://localhost:5173 を開くとログイン画面が出ます。「Google でログイン」か、メールアドレス＋パスワード（「新規登録」）で入り、初回だけ表示名・身長・性別を入れるとホームに進みます。
+
+ホームの下のタブの「＋出品」→「写真で出品」で、写真を選んで（スマホならカメラも使えます）商品の情報を入れると出品できます。写真は送る前に長い辺 1600px の JPEG に小さくしています。出品した商品は「マイページ」の「自分の出品」に並び、商品ページから編集・出品の取り下げができます（「さがす」「ホット」はまだ仮の画面です）。
 
 **確認**：`npm run build`（型のチェックとビルド）、`npm run lint`（書き方のチェック）

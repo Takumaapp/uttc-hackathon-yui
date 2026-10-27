@@ -9,21 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// fakeRepository は DB の代わりに、決めておいた商品を返す偽物。
-type fakeRepository struct {
-	items     []Summary
-	total     int
-	gotParams SearchParams // usecase から何を頼まれたかを記録する
-}
-
-func (f *fakeRepository) Search(_ context.Context, p SearchParams) ([]Summary, int, error) {
-	f.gotParams = p
-	if len(f.items) > p.Limit {
-		return f.items[:p.Limit], f.total, nil
-	}
-	return f.items, f.total, nil
-}
-
 func makeItems(n int) []Summary {
 	items := make([]Summary, n)
 	for i := range items {
@@ -68,7 +53,7 @@ func TestDecodeCursorRejectsBrokenInput(t *testing.T) {
 
 func TestSearchReturnsNextCursorWhenMoreItemsExist(t *testing.T) {
 	repo := &fakeRepository{items: makeItems(5), total: 5}
-	uc := NewUsecase(repo)
+	uc := newSearchUsecase(repo)
 
 	got, err := uc.Search(context.Background(), SearchParams{Sort: SortNew, Limit: 2})
 	if err != nil {
@@ -97,7 +82,7 @@ func TestSearchReturnsNextCursorWhenMoreItemsExist(t *testing.T) {
 }
 
 func TestSearchLastPageHasNoCursor(t *testing.T) {
-	uc := NewUsecase(&fakeRepository{items: makeItems(2), total: 2})
+	uc := newSearchUsecase(&fakeRepository{items: makeItems(2), total: 2})
 
 	got, err := uc.Search(context.Background(), SearchParams{Sort: SortNew, Limit: 2})
 	if err != nil {
@@ -109,7 +94,7 @@ func TestSearchLastPageHasNoCursor(t *testing.T) {
 }
 
 func TestSearchEmptyResultIsEmptyListNotNull(t *testing.T) {
-	uc := NewUsecase(&fakeRepository{})
+	uc := newSearchUsecase(&fakeRepository{})
 
 	got, err := uc.Search(context.Background(), SearchParams{Sort: SortNew, Limit: 20})
 	if err != nil {
@@ -122,7 +107,7 @@ func TestSearchEmptyResultIsEmptyListNotNull(t *testing.T) {
 
 func TestSearchPassesMaterialsToRepository(t *testing.T) {
 	repo := &fakeRepository{}
-	uc := NewUsecase(repo)
+	uc := newSearchUsecase(repo)
 
 	materials := []string{"leather", "suede"}
 	if _, err := uc.Search(context.Background(), SearchParams{Materials: materials, Sort: SortNew, Limit: 20}); err != nil {
@@ -130,5 +115,25 @@ func TestSearchPassesMaterialsToRepository(t *testing.T) {
 	}
 	if !slices.Equal(repo.gotParams.Materials, materials) {
 		t.Errorf("materials: got %v, want %v", repo.gotParams.Materials, materials)
+	}
+}
+
+// newSearchUsecase は検索だけを試すための usecase（ログイン・写真の置き場所は使わない）。
+func newSearchUsecase(repo *fakeRepository) *Usecase {
+	return NewUsecase(repo, fakeUsers{}, &fakeStorage{})
+}
+
+func TestSearchTurnsThumbnailPathIntoURL(t *testing.T) {
+	items := makeItems(2)
+	items[0].ThumbnailPath = "media/u/m.jpg"
+	got, err := newSearchUsecase(&fakeRepository{items: items}).Search(context.Background(), SearchParams{Sort: SortNew, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Items[0].ThumbnailURL == nil || *got.Items[0].ThumbnailURL != "https://cdn.example/media/u/m.jpg" {
+		t.Errorf("thumbnail with photo: %v", got.Items[0].ThumbnailURL)
+	}
+	if got.Items[1].ThumbnailURL != nil {
+		t.Errorf("thumbnail without photo should be null: %v", *got.Items[1].ThumbnailURL)
 	}
 }

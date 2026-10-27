@@ -3,3 +3,6 @@
 !.env.example
 node_modules/
 dist/
+
+# 手元の開発で STORAGE_BACKEND=local のときにアップロードした写真・動画
+backend/.local-media/

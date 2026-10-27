@@ -1,8 +1,18 @@
-// ログインの段階を見て、出す画面を決める（画面の切り替えはまだ少ないので、ルーターは使わない）。
+// ログインの段階を見て、出す画面を決める。ログインと初期設定が済んだら、下のタブのある画面（ルーター）に進む。
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
+import { AppLayout } from './components/AppLayout'
+import type { Me } from './lib/types'
 import { HomeScreen } from './screens/HomeScreen'
+import { ItemDetailScreen } from './screens/ItemDetailScreen'
+import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
+import { MyPageScreen } from './screens/MyPageScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
+import { PlaceholderScreen } from './screens/PlaceholderScreen'
+import { SellDoneScreen } from './screens/SellDoneScreen'
+import { SellMenuScreen } from './screens/SellMenuScreen'
+import { SellPhotoScreen } from './screens/SellPhotoScreen'
 
 export default function App() {
   const { state, reload, signOut } = useAuth()
@@ -20,7 +30,7 @@ export default function App() {
     case 'needsOnboarding':
       return <OnboardingScreen />
     case 'ready':
-      return <HomeScreen me={state.me} />
+      return <AppRoutes me={state.me} />
     case 'error':
       return (
         <main className="screen center">
@@ -38,4 +48,24 @@ export default function App() {
         </main>
       )
   }
+}
+
+// 画面の一覧（URL → 画面）。下のタブは AppLayout が出す。
+function AppRoutes({ me }: { me: Me }) {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route index element={<HomeScreen />} />
+        <Route path="search" element={<PlaceholderScreen title="さがす" note="キーワード検索と絞り込みは次の PR で作ります。" />} />
+        <Route path="sell" element={<SellMenuScreen />} />
+        <Route path="sell/photo" element={<SellPhotoScreen />} />
+        <Route path="sell/done/:itemId" element={<SellDoneScreen />} />
+        <Route path="hot" element={<PlaceholderScreen title="ホット" note="近日ホットなジャンルのランキングは次の PR で作ります。" />} />
+        <Route path="mypage" element={<MyPageScreen me={me} />} />
+        <Route path="items/:itemId" element={<ItemDetailScreen />} />
+        <Route path="items/:itemId/edit" element={<ItemEditScreen />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  )
 }

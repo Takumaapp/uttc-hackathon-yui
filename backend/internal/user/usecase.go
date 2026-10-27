@@ -2,11 +2,14 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 // Repository は usecase が DB に頼むこと。テストでは偽物（fake）に差し替える。
@@ -143,4 +146,18 @@ func checkDisplayName(s string, errs map[string]string) string {
 		errs["displayName"] = "invalid"
 	}
 	return name
+}
+
+// UserIDByFirebaseUID は Firebase の uid からアプリのユーザー ID（users.id）を探す。
+// ほかのモジュール（item など）が「ログイン中の人は誰か」を知るために使う（architecture.md「ログインの確認」）。
+// まだ登録していなければ found = false（エラーにはしない。どう扱うかは呼んだ側が決める）。
+func (u *Usecase) UserIDByFirebaseUID(ctx context.Context, uid string) (uuid.UUID, bool, error) {
+	found, err := u.repo.FindByFirebaseUID(ctx, uid)
+	if errors.Is(err, ErrNotRegistered) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return found.ID, true, nil
 }

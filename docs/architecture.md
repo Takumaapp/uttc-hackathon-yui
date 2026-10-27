@@ -50,11 +50,11 @@ backend/
     │   ├── config/          #   環境変数の読み込み
     │   ├── database/        #   pgx の接続プール、トランザクションの補助
     │   ├── auth/            #   Firebase ID トークン確認のミドルウェア、内部ジョブ用 OIDC 確認
-    │   ├── storage/         #   Cloud Storage（署名付き URL・存在確認・削除）
+    │   ├── storage/         #   写真・動画の置き場所（手元は Local、本番は Cloud Storage の署名付き URL）
     │   ├── gemini/          #   Vertex AI の呼び出し（タイムアウト・再試行）
     │   └── httpx/           #   JSON 応答、共通エラー形式、CORS、ログ
     ├── user/                # users、プロフィール、通知設定、公開プロフィール
-    ├── item/                # items、item_media、likes、検索（GET /items）
+    ├── item/                # items、item_media（写真・動画のアップロード）、likes、検索、出品・編集、マスタの API
     ├── demand/              # search_events、saved_searches、ランキング、持っていそうな物、集計ジョブ
     ├── transaction/         # transactions、reviews、購入〜取引完了
     ├── dm/                  # dm_threads、dm_messages
@@ -82,6 +82,7 @@ sqlc はパソコンに入れず、Docker で動かします（バージョン�
 
 ```sh
 docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
+# Windows の Git Bash では：MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src" -w /src sqlc/sqlc:1.30.0 generate
 ```
 
 - 生成先はモジュールごとに分けています（`internal/item/itemdb`、`internal/demand/demanddb`、`internal/user/userdb`）。item の SQL は item の部屋の中だけで使うためです。
@@ -117,3 +118,14 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 | マイグレーション | `golang-migrate` | `001_init.up.sql` の形式がそのまま使える |
 | 認証 | `firebase.google.com/go/v4` | ID トークンの確認が 1 関数 |
 | AI | Vertex AI の Go SDK（`google.golang.org/genai`） | 構造化出力（JSON スキーマ）・`gs://` の動画をそのまま渡せる |
+
+## 追記（2026-10-27）：出品の PR で決めたこと
+
+- **写真・動画の API は item モジュールの中**に置いた（`POST /media/upload-urls`・`/complete`）。`item_media` の持ち主は item なので、別の部屋にすると「他の部屋のテーブルを直接触らない」（きまり 1）を破ってしまうため。
+- **uid → users.id**：item は `UserDirectory`（`UserIDByFirebaseUID(ctx, uid) (id, found, err)`）という小さなインターフェースを定義し、user の usecase がそれを満たす（main.go で渡す）。まだ登録していない人は `found = false` で、item は 403 `USER_NOT_REGISTERED` にする（商品詳細だけは未ログインと同じ扱い）。
+- **商品詳細の出品者**：`users`（表示名・アイコン）と `reviews`（数）は、読み取り専用の JOIN の例外として item の SQL から読む（書き込みはしない）。
+- **写真の置き場所**：`platform/storage` の `Storage` インターフェース（`UploadURL`・`Stat`・`PublicURL`）。
+  - `STORAGE_BACKEND=local`（既定）：Go のサーバー自身が `PUT/GET /api/dev-media/{保存場所}` で受け取って配る。書き込みは usecase が発行した署名つき URL（HMAC、鍵は起動のたびにランダム）でしか通らない。ファイルは `backend/.local-media/`。Cloud Run（`K_SERVICE` がある）では起動を止める。
+  - `STORAGE_BACKEND=gcs`：Cloud Storage の V4 署名付き URL（PUT）と公開読み取りの URL。**まだ本物の Cloud Storage では動かしていない**（バケット・CORS・サービスアカウントの権限の準備が必要。`internal/platform/storage/gcs.go` の注意を参照）。
+  - DB には URL ではなく保存場所（`storage_path`）だけを持ち、URL にするのは usecase（repository は置き場所の種類を知らない）。
+- **画面（frontend）**：`react-router-dom` を入れ、ログインと初期設定が済んだら下のタブ（ホーム / さがす / ＋出品 / ホット / マイページ）のある画面に進む。Vercel で直接 URL を開いても動くように `frontend/vercel.json` で全部を `/` に向ける。
