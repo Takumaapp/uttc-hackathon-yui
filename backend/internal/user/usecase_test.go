@@ -272,3 +272,19 @@ func TestUpdateSettings(t *testing.T) {
 		t.Errorf("fields = %v", f)
 	}
 }
+
+func TestUserIDByFirebaseUID(t *testing.T) {
+	repo := newFakeRepository()
+	uc := NewUsecase(repo)
+	if _, found, err := uc.UserIDByFirebaseUID(context.Background(), "uid-x"); found || err != nil {
+		t.Errorf("before register: found=%v err=%v", found, err)
+	}
+	me, _, err := uc.Register(context.Background(), "uid-x", "たくま")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, found, err := uc.UserIDByFirebaseUID(context.Background(), "uid-x")
+	if !found || err != nil || id != me.ID {
+		t.Errorf("after register: id=%v found=%v err=%v", id, found, err)
+	}
+}
