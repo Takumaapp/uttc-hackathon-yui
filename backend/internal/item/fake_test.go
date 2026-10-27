@@ -219,6 +219,8 @@ func (s *fakeStorage) Stat(_ context.Context, key string) (storage.ObjectInfo, e
 
 func (s *fakeStorage) PublicURL(key string) string { return "https://cdn.example/" + key }
 
+func (s *fakeStorage) Read(context.Context, string, int64) ([]byte, error) { return nil, storage.ErrNotFound }
+
 // testEnv はテストでよく使う部品一式（出品者 alice・別の人 bob・未登録の nobody）。
 type testEnv struct {
 	repo  *fakeRepository

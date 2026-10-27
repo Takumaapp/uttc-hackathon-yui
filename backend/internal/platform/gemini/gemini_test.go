@@ -1,0 +1,103 @@
+package gemini
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"google.golang.org/genai"
+)
+
+// okResponse は JSON とトークン数の入った、ふつうの答え。
+func okResponse(text string) *genai.GenerateContentResponse {
+	return &genai.GenerateContentResponse{
+		Candidates:    []*genai.Candidate{{Content: genai.NewContentFromText(text, genai.RoleModel)}},
+		ModelVersion:  "test-model-001",
+		UsageMetadata: &genai.GenerateContentResponseUsageMetadata{PromptTokenCount: 1200, CandidatesTokenCount: 150, ThoughtsTokenCount: 50},
+	}
+}
+
+// fakeClient は generate を偽物にした Client。呼ばれた回数を数え、決めた順に答えを返す。
+func fakeClient(answers ...func() (*genai.GenerateContentResponse, error)) (*Client, *int) {
+	calls := 0
+	c := &Client{model: "test-model", timeout: time.Second, wait: time.Millisecond}
+	c.generate = func(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+		i := calls
+		calls++
+		if i >= len(answers) {
+			return nil, errors.New("too many calls")
+		}
+		return answers[i]()
+	}
+	return c, &calls
+}
+
+func TestGenerateJSONParsesUsage(t *testing.T) {
+	c, calls := fakeClient(func() (*genai.GenerateContentResponse, error) { return okResponse(` {"a":1} `), nil })
+	res, err := c.GenerateJSON(context.Background(), Request{Prompt: "p", Images: []Image{{MIMEType: "image/jpeg", Data: []byte{1}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.JSON != `{"a":1}` || res.InputTokens != 1200 || res.OutputTokens != 200 || res.ModelVersion != "test-model-001" || *calls != 1 {
+		t.Errorf("got %+v (calls=%d)", res, *calls)
+	}
+}
+
+func TestGenerateJSONRetriesOnceOnTransientError(t *testing.T) {
+	c, calls := fakeClient(
+		func() (*genai.GenerateContentResponse, error) { return nil, genai.APIError{Code: 503, Status: "UNAVAILABLE"} },
+		func() (*genai.GenerateContentResponse, error) { return okResponse(`{}`), nil },
+	)
+	if _, err := c.GenerateJSON(context.Background(), Request{Prompt: "p"}); err != nil {
+		t.Fatalf("want success after retry: %v", err)
+	}
+	if *calls != 2 {
+		t.Errorf("calls = %d, want 2", *calls)
+	}
+}
+
+func TestGenerateJSONGivesUpAfterSecondFailure(t *testing.T) {
+	fail := func() (*genai.GenerateContentResponse, error) { return nil, genai.APIError{Code: 429} }
+	c, calls := fakeClient(fail, fail)
+	if _, err := c.GenerateJSON(context.Background(), Request{Prompt: "p"}); err == nil {
+		t.Fatal("want error")
+	}
+	if *calls != 2 {
+		t.Errorf("calls = %d, want 2 (1 retry only)", *calls)
+	}
+}
+
+func TestGenerateJSONDoesNotRetryPermanentErrors(t *testing.T) {
+	for _, err := range []error{genai.APIError{Code: 400}, genai.APIError{Code: 404}, context.DeadlineExceeded} {
+		c, calls := fakeClient(func() (*genai.GenerateContentResponse, error) { return nil, err })
+		if _, got := c.GenerateJSON(context.Background(), Request{Prompt: "p"}); got == nil {
+			t.Errorf("%v: want error", err)
+		}
+		if *calls != 1 {
+			t.Errorf("%v: calls = %d, want 1", err, *calls)
+		}
+	}
+}
+
+func TestGenerateJSONEmptyResponse(t *testing.T) {
+	c, _ := fakeClient(func() (*genai.GenerateContentResponse, error) {
+		return &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: genai.FinishReasonSafety}}}, nil
+	})
+	_, err := c.GenerateJSON(context.Background(), Request{Prompt: "p"})
+	if !errors.Is(err, ErrEmptyResponse) {
+		t.Errorf("got %v, want ErrEmptyResponse", err)
+	}
+}
+
+func TestBuildCallPutsImagesBeforePrompt(t *testing.T) {
+	contents, config := buildCall(Request{System: "sys", Prompt: "p", Images: []Image{{MIMEType: "image/png", Data: []byte{1}}},
+		Schema: map[string]any{"type": "object"}})
+	parts := contents[0].Parts
+	if len(parts) != 2 || parts[0].InlineData == nil || parts[0].InlineData.MIMEType != "image/png" || parts[1].Text != "p" {
+		t.Errorf("parts: %+v", parts)
+	}
+	if config.ResponseMIMEType != "application/json" || config.ResponseJsonSchema == nil || config.SystemInstruction == nil {
+		t.Errorf("config: %+v", config)
+	}
+}

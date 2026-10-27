@@ -94,6 +94,20 @@ func (g *GCS) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	return ObjectInfo{Size: attrs.Size}, nil
 }
 
+// Read はバケットからファイルを読む（AI の下書きで写真を Gemini に渡すため）。
+// ※ 本物の Cloud Storage ではまだ試していない（実行用サービスアカウントにバケットの読み取り権限が必要）。
+func (g *GCS) Read(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
+	r, err := g.client.Bucket(g.bucket).Object(key).NewReader(ctx)
+	if errors.Is(err, gcs.ErrObjectNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open object: %w", err)
+	}
+	defer r.Close()
+	return readLimited(r, maxBytes)
+}
+
 // PublicURL は公開読み取りのバケットの普通の URL（署名なし。api-design.md 4.3）。
 func (g *GCS) PublicURL(key string) string {
 	return "https://storage.googleapis.com/" + g.bucket + "/" + (&url.URL{Path: key}).EscapedPath()
