@@ -1,0 +1,117 @@
+// マイページ（仮）：自分の名前・ログアウト・自分の出品（GET /api/users/me/items）。
+import { useEffect, useState } from 'react'
+import { useAuth } from '../auth/AuthContext'
+import { ItemCard } from '../components/ItemCard'
+import { PageHeader } from '../components/PageHeader'
+import { api } from '../lib/api'
+import type { Me, MyItemSummary, Page } from '../lib/types'
+
+type Tab = 'all' | 'listed' | 'standby' | 'sold'
+const tabs: { value: Tab; label: string }[] = [
+  { value: 'all', label: 'すべて' },
+  { value: 'listed', label: '出品中' },
+  { value: 'standby', label: 'スタンバイ' },
+  { value: 'sold', label: '売り切れ' },
+]
+
+function itemsPath(tab: Tab, cursor?: string): string {
+  const q = new URLSearchParams()
+  if (tab !== 'all') q.set('status', tab)
+  if (cursor) q.set('cursor', cursor)
+  const s = q.toString()
+  return `/users/me/items${s ? `?${s}` : ''}`
+}
+
+export function MyPageScreen({ me }: { me: Me }) {
+  const { signOut } = useAuth()
+  const [tab, setTab] = useState<Tab>('all')
+  const [items, setItems] = useState<MyItemSummary[] | null>(null)
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    api<Page<MyItemSummary>>('GET', itemsPath(tab)).then(
+      (page) => {
+        if (!alive) return
+        setItems(page.items)
+        setCursor(page.nextCursor)
+        setError(null)
+      },
+      (err: unknown) => {
+        if (alive) setError(err instanceof Error ? err.message : '読み込めませんでした。')
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [tab])
+
+  async function more() {
+    if (!cursor) return
+    try {
+      const page = await api<Page<MyItemSummary>>('GET', itemsPath(tab, cursor))
+      setItems((prev) => [...(prev ?? []), ...page.items])
+      setCursor(page.nextCursor)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '読み込めませんでした。')
+    }
+  }
+
+  return (
+    <main className="screen tabbed">
+      <PageHeader title="マイページ" />
+      <section className="card stack-s">
+        <p className="signed-in">
+          <strong>{me.displayName}</strong>
+        </p>
+        <p className="muted">{me.heightCm ? `${me.heightCm}cm` : '身長 未設定'}（ほかの人には見えません）</p>
+      </section>
+
+      <section className="stack">
+        <h2 className="sec-h">自分の出品</h2>
+        <div className="tabs" role="tablist" aria-label="自分の出品">
+          {tabs.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.value}
+              onClick={() => {
+                setItems(null)
+                setTab(t.value)
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {error && <p className="error">{error}</p>}
+        {items === null && !error && <p className="muted">読み込み中…</p>}
+        {items?.length === 0 && <p className="muted">まだありません。</p>}
+        <div className="grid">
+          {items?.map((it) => (
+            <ItemCard
+              key={it.id}
+              id={it.id}
+              title={it.title}
+              price={it.price}
+              thumbnailUrl={it.thumbnailUrl}
+              status={it.status}
+              showStatus
+            />
+          ))}
+        </div>
+        {cursor && (
+          <button type="button" className="btn secondary block" onClick={() => void more()}>
+            もっと見る
+          </button>
+        )}
+      </section>
+
+      <button type="button" className="btn secondary block" onClick={() => void signOut()}>
+        ログアウト
+      </button>
+    </main>
+  )
+}
