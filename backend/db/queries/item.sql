@@ -153,16 +153,17 @@ ORDER BY position;
 
 -- name: InsertItem :one
 -- 出品・スタンバイ登録。出品（listed）なら listed_at に今の時刻を入れる。
+-- AI の下書きを使ったときは source_ai_job_id にその ai_jobs の ID を入れる（本人の成功したジョブかは usecase で確認済み）。
 INSERT INTO items (
     seller_id, status, title, description, category_code, color_code, material_code,
     brand, size_label, condition, price, shipping_method, gender_target,
-    fit_height_min, fit_height_max, fit_height_source, listed_at)
+    fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at)
 VALUES (
     sqlc.arg(seller_id), sqlc.arg(status), sqlc.arg(title), sqlc.arg(description),
     sqlc.arg(category_code), sqlc.narg(color_code), sqlc.narg(material_code),
     sqlc.narg(brand), sqlc.narg(size_label), sqlc.arg(condition), sqlc.narg(price),
     sqlc.narg(shipping_method), sqlc.arg(gender_target),
-    sqlc.narg(fit_height_min), sqlc.narg(fit_height_max), sqlc.narg(fit_height_source),
+    sqlc.narg(fit_height_min), sqlc.narg(fit_height_max), sqlc.narg(fit_height_source), sqlc.narg(source_ai_job_id),
     CASE WHEN sqlc.arg(status)::text = 'listed' THEN now() END)
 RETURNING id;
 

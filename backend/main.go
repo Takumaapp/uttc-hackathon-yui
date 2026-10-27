@@ -12,11 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/uttc-hackathon/backend/internal/ai"
 	"github.com/uttc-hackathon/backend/internal/demand"
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/config"
 	"github.com/uttc-hackathon/backend/internal/platform/database"
+	"github.com/uttc-hackathon/backend/internal/platform/gemini"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
 	"github.com/uttc-hackathon/backend/internal/platform/storage"
 	"github.com/uttc-hackathon/backend/internal/user"
@@ -62,12 +64,22 @@ func run() error {
 		return err
 	}
 
+	// AI（Vertex AI の Gemini）。GOOGLE_CLOUD_PROJECT がなければ AI なしで起動する（AI の API は 502）
+	gen, err := openGemini(ctx, cfg)
+	if err != nil {
+		return err
+	}
+
 	// 部品の組み立て：repository（DB）→ usecase（ルール）→ handler（HTTP）
 	userUsecase := user.NewUsecase(user.NewRepository(pool))
 	userHandler := user.NewHandler(userUsecase)
-	// item は「uid → users.id」を user の usecase に頼む（architecture.md「モジュール同士のきまり」）
-	itemHandler := item.NewHandler(item.NewUsecase(item.NewRepository(pool), userUsecase, store))
+	aiRepo := ai.NewRepository(pool)
+	// item は「uid → users.id」を user の usecase に、「AI の下書きのジョブが使えるか」を ai に頼む
+	// （architecture.md「モジュール同士のきまり」）。ai は item を使うので、item には ai の小さな部品（JobChecker）だけを渡す
+	itemUsecase := item.NewUsecase(item.NewRepository(pool), userUsecase, store, ai.NewJobChecker(aiRepo))
+	itemHandler := item.NewHandler(itemUsecase)
 	demandHandler := demand.NewHandler(demand.NewUsecase(demand.NewRepository(pool)))
+	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -87,6 +99,7 @@ func run() error {
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
+	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	// TODO(認証): デプロイ前に Cloud Scheduler の OIDC トークン確認で守る（いまは誰でも呼べる）
 	mux.HandleFunc("POST /api/internal/jobs/refresh-demand", demandHandler.RefreshSnapshot)
@@ -115,6 +128,21 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// openGemini は Vertex AI の Gemini につなぐ。GOOGLE_CLOUD_PROJECT がなければ nil（AI を使わない）。
+// 認証は Application Default Credentials（手元なら `gcloud auth application-default login`）。
+func openGemini(ctx context.Context, cfg config.Config) (gemini.Generator, error) {
+	if cfg.GoogleCloudProject == "" {
+		slog.Warn("GOOGLE_CLOUD_PROJECT is not set; AI drafts are disabled (POST /api/ai/... returns 502)")
+		return nil, nil
+	}
+	g, err := gemini.New(ctx, cfg.GoogleCloudProject, cfg.GoogleCloudLocation, cfg.GeminiModel)
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("using gemini", "model", cfg.GeminiModel, "location", cfg.GoogleCloudLocation)
+	return g, nil
 }
 
 // openStorage は設定に合わせて写真・動画の置き場所を作る。local のときは、ルーティングに使うため *storage.Local も返す。

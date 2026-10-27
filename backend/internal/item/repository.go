@@ -187,6 +187,7 @@ func (r *PostgresRepository) CreateItem(ctx context.Context, sellerID uuid.UUID,
 			Price:          toInt32(f.Price),
 			ShippingMethod: f.ShippingMethod,
 			GenderTarget:   f.GenderTarget,
+			SourceAiJobID:  f.SourceAIJobID,
 		}
 		if fh := f.FitHeight; fh != nil {
 			arg.FitHeightMin, arg.FitHeightMax, arg.FitHeightSource = toInt16(&fh.Min), toInt16(&fh.Max), &fh.Source

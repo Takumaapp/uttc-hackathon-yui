@@ -120,7 +120,7 @@ func TestSearchPassesMaterialsToRepository(t *testing.T) {
 
 // newSearchUsecase は検索だけを試すための usecase（ログイン・写真の置き場所は使わない）。
 func newSearchUsecase(repo *fakeRepository) *Usecase {
-	return NewUsecase(repo, fakeUsers{}, &fakeStorage{})
+	return NewUsecase(repo, fakeUsers{}, &fakeStorage{}, &fakeAIJobs{})
 }
 
 func TestSearchTurnsThumbnailPathIntoURL(t *testing.T) {

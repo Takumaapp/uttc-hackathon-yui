@@ -46,7 +46,9 @@ func TestGenerateJSONParsesUsage(t *testing.T) {
 
 func TestGenerateJSONRetriesOnceOnTransientError(t *testing.T) {
 	c, calls := fakeClient(
-		func() (*genai.GenerateContentResponse, error) { return nil, genai.APIError{Code: 503, Status: "UNAVAILABLE"} },
+		func() (*genai.GenerateContentResponse, error) {
+			return nil, genai.APIError{Code: 503, Status: "UNAVAILABLE"}
+		},
 		func() (*genai.GenerateContentResponse, error) { return okResponse(`{}`), nil },
 	)
 	if _, err := c.GenerateJSON(context.Background(), Request{Prompt: "p"}); err != nil {
