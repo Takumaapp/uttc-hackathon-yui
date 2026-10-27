@@ -1,4 +1,4 @@
-// 写真で出品：写真を選んでアップロードし、商品の情報を入れて POST /api/items。
+// 写真で出品：写真を選んでアップロードし、AI の下書き（任意）を確かめて POST /api/items。
 import { useNavigate } from 'react-router-dom'
 import { ItemForm } from '../components/ItemForm'
 import { PageHeader } from '../components/PageHeader'
@@ -12,6 +12,7 @@ export function SellPhotoScreen() {
       <PageHeader title="写真で出品" back />
       <ItemForm
         submitLabel="出品する"
+        enableAIDraft
         allowStandby
         onSubmit={async (input) => {
           const { item } = await api<ItemResponse>('POST', '/items', input)

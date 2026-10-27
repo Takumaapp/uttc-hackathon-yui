@@ -953,3 +953,166 @@ textarea[aria-invalid='true'] {
   color: var(--ink);
   box-shadow: var(--shadow);
 }
+
+/* ---------- AI の下書き（docs/wireframe/index.html の「AIが解析中」「AIの下書き」） ---------- */
+:root {
+  --warn-soft: #fff6d6;
+  --warn-line: #e8c24a;
+  --warn-ink: #7a5a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --warn-soft: #33290a;
+    --warn-line: #a88a2a;
+    --warn-ink: #f2d579;
+  }
+}
+.ai-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  padding: 1px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+}
+.ai-banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+}
+.ai-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-banner span:not(.ai-tag) {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ai-banner .ai-tag {
+  background: var(--surface);
+  margin-top: 2px;
+}
+.ai-banner.warn {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+/* 項目を囲む fieldset は、まとめて無効にする（解析中）ためだけに使う。見た目は付けない */
+.ai-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+/* 解析中は項目を薄くし、光が流れるスケルトンにする */
+.ai-loading input,
+.ai-loading textarea,
+.ai-loading select {
+  color: transparent;
+  background: linear-gradient(90deg, var(--ph) 25%, var(--surface) 50%, var(--ph) 75%);
+  background-size: 200% 100%;
+  animation: ai-shimmer 1.4s linear infinite;
+}
+.ai-loading {
+  opacity: 0.75;
+}
+@keyframes ai-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+/* AI の自信が低い項目 */
+.ai-check {
+  background: var(--warn-soft);
+  box-shadow: 0 0 0 6px var(--warn-soft);
+  border-radius: 6px;
+}
+.ai-check input,
+.ai-check textarea,
+.ai-check select {
+  border-color: var(--warn-line);
+}
+.ai-check-note {
+  color: var(--warn-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+/* 「AIが解析中」 */
+.ai-analyzing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 16px;
+  border-radius: var(--r-l);
+  background: var(--accent-soft);
+  text-align: center;
+}
+.ai-orb {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  color: var(--on-accent);
+  background: var(--accent);
+  animation: ai-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ai-pulse {
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+}
+.ai-analyzing-t {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.ai-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.ai-steps li::before {
+  content: '○ ';
+}
+.ai-steps li.doing {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.ai-steps li.doing::before {
+  content: '● ';
+}
+.ai-steps li.done {
+  color: var(--ink-2);
+}
+.ai-steps li.done::before {
+  content: '✓ ';
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-orb,
+  .ai-loading input,
+  .ai-loading textarea,
+  .ai-loading select {
+    animation: none;
+  }
+}

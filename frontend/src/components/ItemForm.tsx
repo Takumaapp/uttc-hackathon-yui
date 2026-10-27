@@ -1,11 +1,12 @@
 // 出品フォーム（写真 ＋ 商品の情報）。「写真で出品」と「編集」で同じものを使う。
 // 写真は選んだらすぐにアップロードを始め、1 枚ずつ進み具合を出す。
-// TODO(Gemini): 写真がそろったら POST /ai/listing-drafts/photos で下書きを作り、各項目に入れる（AI 下書きの PR で）。
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+// 「写真で出品」では、写真がそろったら AI（POST /ai/listing-drafts/photos）に下書きを作ってもらい、各項目に入れる。
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError } from '../lib/api'
+import { requestPhotoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels } from '../lib/labels'
 import { useMasters } from '../lib/masters'
-import type { GenderTarget, ItemDetail, ItemInput, ShippingMethod } from '../lib/types'
+import type { AIDraft, GenderTarget, ItemDetail, ItemInput, ShippingMethod } from '../lib/types'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
 
 const MAX_PHOTOS = 10
@@ -21,19 +22,40 @@ type Photo = {
 
 type Errors = Record<string, string>
 
+/** AI が埋められる項目（API の下書きの項目名と同じ。価格だけは suggestedPrice → price） */
+type AIField =
+  | 'title'
+  | 'description'
+  | 'categoryCode'
+  | 'colorCode'
+  | 'materialCode'
+  | 'brand'
+  | 'sizeLabel'
+  | 'condition'
+  | 'genderTarget'
+  | 'fitHeight'
+  | 'price'
+
+type AIState = { status: 'idle' } | { status: 'running' } | { status: 'error'; message: string } | { status: 'done' }
+
+// 「AIが解析中」の画面で順に見せる手順（docs/wireframe/index.html の試作と同じ）
+const AI_STEPS = ['写真から色・形・カテゴリを読み取り', 'タグの文字（サイズ・素材）を読み取り', '状態・合う身長の目安を推定']
+
 type Props = {
   /** 編集のときの今の中身。新しく出品するときは undefined */
   initial?: ItemDetail
   submitLabel: string
   /** 「スタンバイに登録」のボタンも出すか（新しく出品するときだけ） */
   allowStandby?: boolean
+  /** AI の下書きを使うか（「写真で出品」だけ。編集では使わない） */
+  enableAIDraft?: boolean
   onSubmit: (input: ItemInput) => Promise<void>
 }
 
 let keySeq = 0
 const newKey = () => `p${++keySeq}`
 
-export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props) {
+export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, onSubmit }: Props) {
   const { masters, error: mastersError } = useMasters()
 
   const [photos, setPhotos] = useState<Photo[]>(
@@ -59,6 +81,16 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
   const [gender, setGender] = useState<GenderTarget>(initial?.genderTarget ?? 'unisex')
   const [fitMin, setFitMin] = useState(initial?.fitHeight ? String(initial.fitHeight.min) : '')
   const [fitMax, setFitMax] = useState(initial?.fitHeight ? String(initial.fitHeight.max) : '')
+  // 身長の幅を決めたのが AI か出品者か（AI の値をそのまま使ったときだけ ai を送る）
+  const [fitSource, setFitSource] = useState<'ai' | 'seller'>(initial?.fitHeight?.source ?? 'seller')
+
+  // AI の下書き
+  const [ai, setAI] = useState<AIState>({ status: 'idle' })
+  const [aiJobId, setAIJobId] = useState<string | null>(null)
+  const [aiFilled, setAIFilled] = useState<Set<AIField>>(new Set()) // 「AI」の印を付ける項目（出品者が直したら外す）
+  const [aiCheck, setAICheck] = useState<Set<AIField>>(new Set()) // 自信が低い・確かめてほしい項目
+  const [aiDraft, setAIDraft] = useState<AIDraft | null>(null)
+  const autoRan = useRef(false)
 
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -76,6 +108,99 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
     },
     [],
   )
+
+  const uploading = photos.some((p) => p.state === 'processing' || p.state === 'uploading')
+  const donePhotoIds = photos.filter((p) => p.state === 'done' && p.mediaId).map((p) => p.mediaId!)
+
+  // 何も入力していない（AI が上書きしても困らない）か
+  const formEmpty =
+    title === '' &&
+    description === '' &&
+    categoryCode === '' &&
+    colorCode === '' &&
+    materialCode === '' &&
+    brand === '' &&
+    sizeLabel === '' &&
+    condition == null &&
+    price === '' &&
+    fitMin === '' &&
+    fitMax === ''
+
+  // 写真が 1 枚以上上がり、フォームがまだ空なら、1 回だけ自動で AI に下書きを頼む。
+  // ボタンを押す手間を省くため。入力を始めたあと・2 回目以降は、ボタンを押したときだけ動く（勝手に書きかえない）。
+  useEffect(() => {
+    if (!enableAIDraft || autoRan.current || uploading || donePhotoIds.length === 0 || !formEmpty) return
+    autoRan.current = true
+    void runAIDraft()
+  })
+
+  async function runAIDraft() {
+    if (donePhotoIds.length === 0 || ai.status === 'running') return
+    autoRan.current = true
+    setAI({ status: 'running' })
+    try {
+      const res = await requestPhotoDraft(donePhotoIds)
+      applyDraft(res.draft)
+      setAIJobId(res.jobId)
+      setAIDraft(res.draft)
+      setAI({ status: 'done' })
+    } catch (err) {
+      const message =
+        err instanceof ApiError && err.status === 429
+          ? err.message
+          : err instanceof ApiError && err.status === 502
+            ? 'AIの下書きを作れませんでした。もう一度試すか、そのまま入力してください。'
+            : err instanceof Error
+              ? err.message
+              : 'AIの下書きを作れませんでした。'
+      setAI({ status: 'error', message })
+    }
+  }
+
+  /**
+   * 下書きを各項目に入れる。出品者が自分で入れた値は上書きしない
+   * （空の項目と、前回 AI が入れたまま直していない項目だけを書きかえる）。
+   */
+  function applyDraft(d: AIDraft) {
+    const filled = new Set<AIField>()
+    const canWrite = (field: AIField, empty: boolean) => empty || aiFilled.has(field)
+    const put = <T,>(field: AIField, empty: boolean, value: T | null | undefined, set: (v: T) => void) => {
+      if (value == null || value === '' || !canWrite(field, empty)) return
+      set(value)
+      filled.add(field)
+    }
+
+    put('title', title === '', d.title, setTitle)
+    put('description', description === '', d.description, setDescription)
+    put('categoryCode', categoryCode === '', d.categoryCode, setCategoryCode)
+    put('colorCode', colorCode === '', d.colorCode, setColorCode)
+    put('materialCode', materialCode === '', d.materialCode, setMaterialCode)
+    put('brand', brand === '', d.brand, setBrand)
+    put('sizeLabel', sizeLabel === '', d.sizeLabel, setSizeLabel)
+    put('condition', condition == null, d.condition, setCondition)
+    // 対象は「ユニセックス」が初めの値なので、まだ AI 以外が触っていなければ書きかえる
+    put('genderTarget', gender === 'unisex', d.genderTarget, setGender)
+    if (d.fitHeight && canWrite('fitHeight', fitMin === '' && fitMax === '')) {
+      setFitMin(String(d.fitHeight.min))
+      setFitMax(String(d.fitHeight.max))
+      setFitSource('ai')
+      filled.add('fitHeight')
+    }
+    put('price', price === '', d.suggestedPrice != null ? String(d.suggestedPrice) : null, setPrice)
+
+    setAIFilled(filled)
+    // 目立たせるのは、AI が入れた項目と、AI が埋められなかった必須の項目（タイトル・カテゴリ・状態）だけ
+    const required: AIField[] = ['title', 'categoryCode', 'condition']
+    const check = d.checkFields as AIField[]
+    setAICheck(new Set(check.filter((f) => filled.has(f) || required.includes(f))))
+  }
+
+  /** 出品者が項目を直したら「AI」の印と「確かめてください」を外す */
+  function touched(field: AIField) {
+    if (aiFilled.has(field)) setAIFilled((s) => without(s, field))
+    if (aiCheck.has(field)) setAICheck((s) => without(s, field))
+    if (field === 'fitHeight') setFitSource('seller')
+  }
 
   function patchPhoto(key: string, patch: Partial<Photo>) {
     setPhotos((ps) => ps.map((p) => (p.key === key ? { ...p, ...patch } : p)))
@@ -153,10 +278,8 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
     if (priceNum !== undefined && (!Number.isInteger(priceNum) || priceNum < 300 || priceNum > 9_999_999))
       errs.price = '価格は300〜9,999,999円の整数で入れてください。'
     if (status === 'listed' && priceNum === undefined) errs.price = '出品するには価格を入れてください。'
-    const done = photos.filter((p) => p.state === 'done' && p.mediaId)
-    if (photos.some((p) => p.state === 'processing' || p.state === 'uploading'))
-      errs.photos = '写真のアップロードが終わるまでお待ちください。'
-    else if (status === 'listed' && done.length === 0) errs.photos = '写真を1枚以上入れてください。'
+    if (uploading) errs.photos = '写真のアップロードが終わるまでお待ちください。'
+    else if (status === 'listed' && donePhotoIds.length === 0) errs.photos = '写真を1枚以上入れてください。'
 
     let fitHeight: ItemInput['fitHeight']
     if (fitMin !== '' || fitMax !== '') {
@@ -166,8 +289,7 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
       else if (!Number.isInteger(a) || !Number.isInteger(b) || a < 100 || b > 230)
         errs.fitHeight = '身長は100〜230cmの整数で入れてください。'
       else if (a > b) errs.fitHeight = '下限は上限以下にしてください。'
-      // 出品者が入れた値なので source は seller（AI の推定を使う画面ができたら ai を送る）
-      else fitHeight = { min: a, max: b, source: 'seller' }
+      else fitHeight = { min: a, max: b, source: fitSource }
     }
 
     const input: ItemInput = {
@@ -182,10 +304,11 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
       shippingMethod: shipping,
       genderTarget: gender,
       fitHeight,
-      mediaIds: [...done.map((p) => p.mediaId!), ...keptVideoIds],
+      mediaIds: [...donePhotoIds, ...keptVideoIds],
     }
     if (colorCode) input.colorCode = colorCode
     if (materialCode) input.materialCode = materialCode
+    if (aiJobId) input.aiJobId = aiJobId // AI の下書きから作ったことを記録する（新しく出品するときだけ）
     return { input, errs }
   }
 
@@ -229,6 +352,20 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
         {errors[name]}
       </p>
     ) : null
+
+  // AI が入れた項目の「AI」の印と、自信が低い項目の注意書き
+  const badge = (field: AIField) =>
+    aiFilled.has(field) ? (
+      <span className="ai-tag" title="AIが入力しました">
+        AI
+      </span>
+    ) : null
+  const checkNote = (field: AIField) =>
+    aiCheck.has(field) ? <p className="ai-check-note">AIの自信が低い項目です。写真と見比べて確認してください。</p> : null
+  const fieldClass = (field: AIField, base = 'field') => (aiCheck.has(field) ? `${base} ai-check` : base)
+
+  const aiRunning = ai.status === 'running'
+  const colorName = (code: string) => masters.colors.find((c) => c.code === code)?.nameJa ?? code
 
   return (
     <form className="stack" onSubmit={handleSubmit} noValidate>
@@ -281,145 +418,182 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
         {err('photos')}
       </section>
 
-      <div className="field">
-        <label htmlFor="title">タイトル</label>
-        <input id="title" type="text" maxLength={50} value={title} onChange={(e) => setTitle(e.target.value)}
-          aria-invalid={!!errors.title} aria-describedby={errors.title ? 'title-error' : undefined} />
-        {err('title')}
-      </div>
+      {enableAIDraft && (
+        <AIPanel
+          state={ai}
+          canRun={donePhotoIds.length > 0 && !uploading}
+          hasDraft={aiDraft != null}
+          onRun={() => void runAIDraft()}
+        />
+      )}
 
-      <div className="field">
-        <label htmlFor="description">
-          商品の説明<span className="hint">1000文字まで</span>
-        </label>
-        <textarea id="description" rows={5} value={description} onChange={(e) => setDescription(e.target.value)}
-          aria-invalid={!!errors.description} />
-        {err('description')}
-      </div>
-
-      <div className="field">
-        <label htmlFor="category">カテゴリ</label>
-        <select id="category" value={categoryCode} onChange={(e) => setCategoryCode(e.target.value)}
-          aria-invalid={!!errors.categoryCode}>
-          <option value="">選んでください</option>
-          {masters.categories.map((parent) => (
-            <optgroup key={parent.code} label={parent.nameJa}>
-              {parent.children?.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.nameJa}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        {err('categoryCode')}
-      </div>
-
-      <fieldset className="field">
-        <legend>色</legend>
-        <div className="cpick">
-          {masters.colors.map((c) => (
-            <button key={c.code} type="button" className="cchip" aria-pressed={colorCode === c.code}
-              onClick={() => setColorCode(colorCode === c.code ? '' : c.code)}>
-              <span className={`cdot${c.code === 'multi' ? ' multi' : ''}`} style={{ background: swatch(c.code, c.hex) }} />
-              {c.nameJa}
-            </button>
-          ))}
+      <fieldset className={`stack ai-fields${aiRunning ? ' ai-loading' : ''}`} disabled={aiRunning} aria-busy={aiRunning}>
+        <div className={fieldClass('title')}>
+          <label htmlFor="title">タイトル{badge('title')}</label>
+          <input id="title" type="text" maxLength={50} value={title}
+            onChange={(e) => { setTitle(e.target.value); touched('title') }}
+            aria-invalid={!!errors.title} aria-describedby={errors.title ? 'title-error' : undefined} />
+          {checkNote('title')}
+          {err('title')}
         </div>
-        {err('colorCode')}
-      </fieldset>
 
-      <div className="field">
-        <label htmlFor="material">素材</label>
-        <select id="material" value={materialCode} onChange={(e) => setMaterialCode(e.target.value)}>
-          <option value="">指定しない</option>
-          {masters.materials.map((m) => (
-            <option key={m.code} value={m.code}>
-              {m.nameJa}
-            </option>
-          ))}
-        </select>
-        {err('materialCode')}
-      </div>
+        <div className={fieldClass('description')}>
+          <label htmlFor="description">
+            商品の説明{badge('description')}<span className="hint">1000文字まで</span>
+          </label>
+          <textarea id="description" rows={6} value={description}
+            onChange={(e) => { setDescription(e.target.value); touched('description') }}
+            aria-invalid={!!errors.description} />
+          {err('description')}
+        </div>
 
-      <div className="row2">
+        <div className={fieldClass('categoryCode')}>
+          <label htmlFor="category">カテゴリ{badge('categoryCode')}</label>
+          <select id="category" value={categoryCode}
+            onChange={(e) => { setCategoryCode(e.target.value); touched('categoryCode') }}
+            aria-invalid={!!errors.categoryCode}>
+            <option value="">選んでください</option>
+            {masters.categories.map((parent) => (
+              <optgroup key={parent.code} label={parent.nameJa}>
+                {parent.children?.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.nameJa}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          {checkNote('categoryCode')}
+          {err('categoryCode')}
+        </div>
+
+        <fieldset className={fieldClass('colorCode')}>
+          <legend>色{badge('colorCode')}</legend>
+          <div className="cpick">
+            {masters.colors.map((c) => (
+              <button key={c.code} type="button" className="cchip" aria-pressed={colorCode === c.code}
+                onClick={() => { setColorCode(colorCode === c.code ? '' : c.code); touched('colorCode') }}>
+                <span className={`cdot${c.code === 'multi' ? ' multi' : ''}`} style={{ background: swatch(c.code, c.hex) }} />
+                {c.nameJa}
+              </button>
+            ))}
+          </div>
+          {colorCode === 'multi' && aiFilled.has('colorCode') && aiDraft && aiDraft.containedColorCodes.length > 0 && (
+            // TODO(マルチカラー): 「含まれている色」はまだ商品に保存する場所がない（DB に列を足すときに入力欄にする）
+            <p className="hint">AIが読み取った含まれている色：{aiDraft.containedColorCodes.map(colorName).join('・')}</p>
+          )}
+          {checkNote('colorCode')}
+          {err('colorCode')}
+        </fieldset>
+
+        <div className={fieldClass('materialCode')}>
+          <label htmlFor="material">素材{badge('materialCode')}</label>
+          <select id="material" value={materialCode}
+            onChange={(e) => { setMaterialCode(e.target.value); touched('materialCode') }}>
+            <option value="">指定しない</option>
+            {masters.materials.map((m) => (
+              <option key={m.code} value={m.code}>
+                {m.nameJa}
+              </option>
+            ))}
+          </select>
+          {checkNote('materialCode')}
+          {err('materialCode')}
+        </div>
+
+        <div className="row2">
+          <div className={fieldClass('brand')}>
+            <label htmlFor="brand">ブランド{badge('brand')}</label>
+            <input id="brand" type="text" maxLength={60} value={brand}
+              onChange={(e) => { setBrand(e.target.value); touched('brand') }} />
+            {checkNote('brand')}
+            {err('brand')}
+          </div>
+          <div className={fieldClass('sizeLabel')}>
+            <label htmlFor="size">サイズ表記{badge('sizeLabel')}</label>
+            <input id="size" type="text" maxLength={30} placeholder="M、26.5cm など" value={sizeLabel}
+              onChange={(e) => { setSizeLabel(e.target.value); touched('sizeLabel') }} />
+            {checkNote('sizeLabel')}
+            {err('sizeLabel')}
+          </div>
+        </div>
+
+        <fieldset className={fieldClass('condition')}>
+          <legend>商品の状態{badge('condition')}</legend>
+          <div className="rlist">
+            {Object.entries(conditionLabels).map(([v, label]) => (
+              <label key={v} className="ropt">
+                <input type="radio" name="condition" checked={condition === Number(v)}
+                  onChange={() => { setCondition(Number(v)); touched('condition') }} />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+          {aiFilled.has('condition') && aiDraft?.conditionReason && (
+            <p className="hint">AIの判断：{aiDraft.conditionReason}</p>
+          )}
+          {checkNote('condition')}
+          {err('condition')}
+        </fieldset>
+
+        <fieldset className={fieldClass('genderTarget')}>
+          <legend>どちら向けの服？{badge('genderTarget')}</legend>
+          <div className="seg">
+            {(Object.keys(genderTargetLabels) as GenderTarget[]).map((g) => (
+              <label key={g} className="seg-opt">
+                <input type="radio" name="gender" checked={gender === g}
+                  onChange={() => { setGender(g); touched('genderTarget') }} />
+                <span>{genderTargetLabels[g]}</span>
+              </label>
+            ))}
+          </div>
+          {checkNote('genderTarget')}
+          {err('genderTarget')}
+        </fieldset>
+
+        <fieldset className={fieldClass('fitHeight')}>
+          <legend>
+            合う身長の目安{badge('fitHeight')}
+            <span className="hint">任意。身長で探す人に届きやすくなります</span>
+          </legend>
+          <div className="with-unit">
+            <input type="number" inputMode="numeric" placeholder="165" aria-label="下限（cm）" value={fitMin}
+              onChange={(e) => { setFitMin(e.target.value); touched('fitHeight') }} aria-invalid={!!errors.fitHeight} />
+            <span className="unit">〜</span>
+            <input type="number" inputMode="numeric" placeholder="175" aria-label="上限（cm）" value={fitMax}
+              onChange={(e) => { setFitMax(e.target.value); touched('fitHeight') }} aria-invalid={!!errors.fitHeight} />
+            <span className="unit">cm</span>
+          </div>
+          {aiFilled.has('fitHeight') && <p className="hint">服の種類・サイズ・丈からAIが大まかに推定しました。</p>}
+          {checkNote('fitHeight')}
+          {err('fitHeight')}
+        </fieldset>
+
         <div className="field">
-          <label htmlFor="brand">ブランド</label>
-          <input id="brand" type="text" maxLength={60} value={brand} onChange={(e) => setBrand(e.target.value)} />
-          {err('brand')}
+          <label htmlFor="shipping">配送方法</label>
+          <select id="shipping" value={shipping} onChange={(e) => setShipping(e.target.value as ShippingMethod)}>
+            {(Object.keys(shippingLabels) as ShippingMethod[]).map((s) => (
+              <option key={s} value={s}>
+                {shippingLabels[s]}
+              </option>
+            ))}
+          </select>
+          {err('shippingMethod')}
         </div>
-        <div className="field">
-          <label htmlFor="size">サイズ表記</label>
-          <input id="size" type="text" maxLength={30} placeholder="M、26.5cm など" value={sizeLabel}
-            onChange={(e) => setSizeLabel(e.target.value)} />
-          {err('sizeLabel')}
-        </div>
-      </div>
 
-      <fieldset className="field">
-        <legend>商品の状態</legend>
-        <div className="rlist">
-          {Object.entries(conditionLabels).map(([v, label]) => (
-            <label key={v} className="ropt">
-              <input type="radio" name="condition" checked={condition === Number(v)} onChange={() => setCondition(Number(v))} />
-              <span>{label}</span>
-            </label>
-          ))}
+        <div className={fieldClass('price')}>
+          <label htmlFor="price">
+            価格{badge('price')}<span className="hint">300〜9,999,999円・送料込み</span>
+          </label>
+          <div className="with-unit">
+            <span className="unit">¥</span>
+            <input id="price" type="number" inputMode="numeric" min={300} placeholder="4800" value={price}
+              onChange={(e) => { setPrice(e.target.value); touched('price') }} aria-invalid={!!errors.price} />
+          </div>
+          {aiFilled.has('price') && <p className="hint">AIによる中古相場の大まかな目安です。</p>}
+          {err('price')}
         </div>
-        {err('condition')}
       </fieldset>
-
-      <fieldset className="field">
-        <legend>どちら向けの服？</legend>
-        <div className="seg">
-          {(Object.keys(genderTargetLabels) as GenderTarget[]).map((g) => (
-            <label key={g} className="seg-opt">
-              <input type="radio" name="gender" checked={gender === g} onChange={() => setGender(g)} />
-              <span>{genderTargetLabels[g]}</span>
-            </label>
-          ))}
-        </div>
-        {err('genderTarget')}
-      </fieldset>
-
-      <fieldset className="field">
-        <legend>
-          合う身長の目安<span className="hint">任意。身長で探す人に届きやすくなります</span>
-        </legend>
-        <div className="with-unit">
-          <input type="number" inputMode="numeric" placeholder="165" aria-label="下限（cm）" value={fitMin}
-            onChange={(e) => setFitMin(e.target.value)} aria-invalid={!!errors.fitHeight} />
-          <span className="unit">〜</span>
-          <input type="number" inputMode="numeric" placeholder="175" aria-label="上限（cm）" value={fitMax}
-            onChange={(e) => setFitMax(e.target.value)} aria-invalid={!!errors.fitHeight} />
-          <span className="unit">cm</span>
-        </div>
-        {err('fitHeight')}
-      </fieldset>
-
-      <div className="field">
-        <label htmlFor="shipping">配送方法</label>
-        <select id="shipping" value={shipping} onChange={(e) => setShipping(e.target.value as ShippingMethod)}>
-          {(Object.keys(shippingLabels) as ShippingMethod[]).map((s) => (
-            <option key={s} value={s}>
-              {shippingLabels[s]}
-            </option>
-          ))}
-        </select>
-        {err('shippingMethod')}
-      </div>
-
-      <div className="field">
-        <label htmlFor="price">
-          価格<span className="hint">300〜9,999,999円・送料込み</span>
-        </label>
-        <div className="with-unit">
-          <span className="unit">¥</span>
-          <input id="price" type="number" inputMode="numeric" min={300} placeholder="4800" value={price}
-            onChange={(e) => setPrice(e.target.value)} aria-invalid={!!errors.price} />
-        </div>
-        {err('price')}
-      </div>
 
       {formError && (
         <p className="error" role="alert">
@@ -428,17 +602,95 @@ export function ItemForm({ initial, submitLabel, allowStandby, onSubmit }: Props
       )}
 
       <div className="cta-bar col">
-        <button type="submit" className="btn primary block" disabled={busy}>
+        <button type="submit" className="btn primary block" disabled={busy || aiRunning}>
           {busy ? '保存中…' : submitLabel}
         </button>
         {allowStandby && (
-          <button type="button" className="btn ghost block" disabled={busy} onClick={() => void submit('standby')}>
+          <button type="button" className="btn ghost block" disabled={busy || aiRunning} onClick={() => void submit('standby')}>
             出品せずスタンバイに登録
           </button>
         )}
       </div>
     </form>
   )
+}
+
+/** AI の下書きのボタン・「AIが解析中」・結果の注意書き・失敗とやり直し */
+function AIPanel({ state, canRun, hasDraft, onRun }: { state: AIState; canRun: boolean; hasDraft: boolean; onRun: () => void }) {
+  if (state.status === 'running') return <AIAnalyzing />
+
+  let body: ReactNode
+  if (state.status === 'error') {
+    body = (
+      <div className="ai-banner warn" role="alert">
+        <div>
+          <b>{state.message}</b>
+          <span>下の項目は手で入力して出品することもできます。</span>
+        </div>
+      </div>
+    )
+  } else if (state.status === 'done') {
+    body = (
+      <div className="ai-banner" role="status">
+        <span className="ai-tag">AI</span>
+        <div>
+          <b>AIの下書きです。内容を確認してから出品してください</b>
+          <span>「AI」の印がある項目をAIが入力しました。黄色の項目はAIの自信が低いので、特に確認してください。</span>
+        </div>
+      </div>
+    )
+  } else {
+    body = (
+      <div className="ai-banner">
+        <span className="ai-tag">AI</span>
+        <div>
+          <b>写真からAIが下書きします</b>
+          <span>タイトル・説明・カテゴリ・色・素材・状態・サイズ・合う身長の目安・価格の目安</span>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <section className="stack-s">
+      {body}
+      <button type="button" className="btn secondary block" onClick={onRun} disabled={!canRun}>
+        {state.status === 'error' ? 'もう一度AIに頼む' : hasDraft ? 'AIにもう一度下書きしてもらう' : 'AIに下書きしてもらう'}
+      </button>
+      {!canRun && <p className="hint center-text">写真のアップロードが終わると押せます</p>}
+    </section>
+  )
+}
+
+/** 「AIが解析中」：手順を順に進めて見せる（実際の進み具合ではなく目安。ふつう数秒〜十数秒） */
+function AIAnalyzing() {
+  const [step, setStep] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, AI_STEPS.length - 1)), 1800)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <section className="ai-analyzing" role="status" aria-live="polite">
+      <div className="ai-orb" aria-hidden="true">
+        AI
+      </div>
+      <p className="ai-analyzing-t">AIが解析中…</p>
+      <p className="hint">写真から出品情報を下書きしています</p>
+      <ol className="ai-steps">
+        {AI_STEPS.map((s, i) => (
+          <li key={s} className={i < step ? 'done' : i === step ? 'doing' : ''}>
+            {s}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function without<T>(s: Set<T>, v: T): Set<T> {
+  const next = new Set(s)
+  next.delete(v)
+  return next
 }
 
 // マルチカラーは 1 色で塗れないので、虹色の円にする
