@@ -2,18 +2,31 @@ package item
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/uttc-hackathon/backend/internal/item/itemdb"
 )
 
-// PostgresRepository は sqlc が作ったコード（itemdb）を包んで、Repository を満たす。
-type PostgresRepository struct {
-	q *itemdb.Queries
+// DB は repository が使う DB（*pgxpool.Pool がこれを満たす）。
+// 出品では「商品を作る」と「写真を紐づける」を 1 つのトランザクションで行うので、Begin も使う。
+type DB interface {
+	itemdb.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-func NewRepository(db itemdb.DBTX) *PostgresRepository {
-	return &PostgresRepository{q: itemdb.New(db)}
+// PostgresRepository は sqlc が作ったコード（itemdb）を包んで、Repository を満たす。
+type PostgresRepository struct {
+	db DB
+	q  *itemdb.Queries
+}
+
+func NewRepository(db DB) *PostgresRepository {
+	return &PostgresRepository{db: db, q: itemdb.New(db)}
 }
 
 func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summary, int, error) {
@@ -59,14 +72,314 @@ func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summ
 			// 出品中・売り切れの商品は価格と出品時刻が必ずある（DB の CHECK 制約で保証）
 			Price: int(*row.Price),
 			// pgx はパソコンの時間帯で時刻を返すので、API の決まり（UTC）にそろえる
-			ListedAt:  row.ListedAt.UTC(),
-			HasVideo:  row.HasVideo,
-			LikeCount: int(row.LikeCount),
-			// TODO(画像): Cloud Storage の準備ができたら、1 枚目の写真の URL を入れる
-			ThumbnailURL: nil,
+			ListedAt:      row.ListedAt.UTC(),
+			HasVideo:      row.HasVideo,
+			LikeCount:     int(row.LikeCount),
+			ThumbnailPath: row.ThumbnailPath, // URL にするのは usecase（保存場所の種類を repository は知らない）
 		})
 	}
 	return items, total, nil
+}
+
+func (r *PostgresRepository) Masters(ctx context.Context) (Masters, error) {
+	cats, err := r.q.ListCategories(ctx)
+	if err != nil {
+		return Masters{}, err
+	}
+	colors, err := r.q.ListColors(ctx)
+	if err != nil {
+		return Masters{}, err
+	}
+	mats, err := r.q.ListMaterials(ctx)
+	if err != nil {
+		return Masters{}, err
+	}
+	var m Masters
+	for _, c := range cats {
+		m.Categories = append(m.Categories, Category{Code: c.Code, NameJa: c.NameJa, ParentCode: c.ParentCode})
+	}
+	for _, c := range colors {
+		m.Colors = append(m.Colors, ColorRef{Code: c.Code, NameJa: c.NameJa, Hex: c.Hex})
+	}
+	for _, c := range mats {
+		m.Materials = append(m.Materials, CodeName{Code: c.Code, NameJa: c.NameJa})
+	}
+	return m, nil
+}
+
+func (r *PostgresRepository) CreateMedia(ctx context.Context, media []Media) error {
+	return r.inTx(ctx, func(q *itemdb.Queries) error {
+		for _, m := range media {
+			err := q.CreateMedia(ctx, itemdb.CreateMediaParams{
+				ID:          m.ID,
+				OwnerID:     m.OwnerID,
+				MediaType:   m.Type,
+				StoragePath: m.StoragePath,
+				ContentType: m.ContentType,
+				SizeBytes:   m.SizeBytes,
+				DurationSec: toInt16(m.DurationSec),
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *PostgresRepository) MediaByIDs(ctx context.Context, ids []uuid.UUID) ([]Media, error) {
+	rows, err := r.q.GetMediaByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	media := make([]Media, 0, len(rows))
+	for _, row := range rows {
+		media = append(media, Media{
+			ID:           row.ID,
+			OwnerID:      row.OwnerID,
+			ItemID:       row.ItemID,
+			Type:         row.MediaType,
+			StoragePath:  row.StoragePath,
+			ContentType:  row.ContentType,
+			SizeBytes:    row.SizeBytes,
+			UploadStatus: row.UploadStatus,
+			DurationSec:  fromInt16(row.DurationSec),
+		})
+	}
+	return media, nil
+}
+
+func (r *PostgresRepository) MarkMediaUploaded(ctx context.Context, id uuid.UUID, sizeBytes int64) (Media, error) {
+	row, err := r.q.MarkMediaUploaded(ctx, itemdb.MarkMediaUploadedParams{ID: id, SizeBytes: sizeBytes})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Media{}, ErrNotFound
+	}
+	if err != nil {
+		return Media{}, err
+	}
+	return Media{
+		ID:           row.ID,
+		OwnerID:      row.OwnerID,
+		ItemID:       row.ItemID,
+		Type:         row.MediaType,
+		StoragePath:  row.StoragePath,
+		ContentType:  row.ContentType,
+		SizeBytes:    row.SizeBytes,
+		UploadStatus: row.UploadStatus,
+		DurationSec:  fromInt16(row.DurationSec),
+	}, nil
+}
+
+func (r *PostgresRepository) CreateItem(ctx context.Context, sellerID uuid.UUID, f ItemFields, mediaIDs []uuid.UUID) (uuid.UUID, error) {
+	var itemID uuid.UUID
+	err := r.inTx(ctx, func(q *itemdb.Queries) error {
+		arg := itemdb.InsertItemParams{
+			SellerID:       sellerID,
+			Status:         f.Status,
+			Title:          f.Title,
+			Description:    f.Description,
+			CategoryCode:   f.CategoryCode,
+			ColorCode:      f.ColorCode,
+			MaterialCode:   f.MaterialCode,
+			Brand:          f.Brand,
+			SizeLabel:      f.SizeLabel,
+			Condition:      int16(f.Condition),
+			Price:          toInt32(f.Price),
+			ShippingMethod: f.ShippingMethod,
+			GenderTarget:   f.GenderTarget,
+		}
+		if fh := f.FitHeight; fh != nil {
+			arg.FitHeightMin, arg.FitHeightMax, arg.FitHeightSource = toInt16(&fh.Min), toInt16(&fh.Max), &fh.Source
+		}
+		id, err := q.InsertItem(ctx, arg)
+		if err != nil {
+			return err
+		}
+		itemID = id
+		return attachAll(ctx, q, id, sellerID, mediaIDs)
+	})
+	return itemID, err
+}
+
+func (r *PostgresRepository) UpdateItem(ctx context.Context, id, sellerID uuid.UUID, f ItemFields, mediaIDs []uuid.UUID) error {
+	return r.inTx(ctx, func(q *itemdb.Queries) error {
+		// usecase が「いまの値 ＋ 送られた値」を全部そろえて渡すので、すべての列を書く（set_* も true）
+		arg := itemdb.UpdateItemParams{
+			ID:             id,
+			Title:          &f.Title,
+			Description:    &f.Description,
+			CategoryCode:   &f.CategoryCode,
+			ColorCode:      f.ColorCode,
+			MaterialCode:   f.MaterialCode,
+			SetBrand:       true,
+			Brand:          f.Brand,
+			SetSizeLabel:   true,
+			SizeLabel:      f.SizeLabel,
+			Condition:      toInt16(&f.Condition),
+			Price:          toInt32(f.Price),
+			ShippingMethod: f.ShippingMethod,
+			GenderTarget:   &f.GenderTarget,
+			SetFitHeight:   true,
+			Status:         &f.Status,
+		}
+		if fh := f.FitHeight; fh != nil {
+			arg.FitHeightMin, arg.FitHeightMax, arg.FitHeightSource = toInt16(&fh.Min), toInt16(&fh.Max), &fh.Source
+		}
+		if err := q.UpdateItem(ctx, arg); err != nil {
+			return err
+		}
+		if mediaIDs == nil {
+			return nil // 写真・動画は変えない
+		}
+		// 並び順の重なり（UNIQUE (item_id, position)）を避けるため、いったん全部はずしてから付け直す
+		if err := q.DetachAllMedia(ctx, &id); err != nil {
+			return err
+		}
+		return attachAll(ctx, q, id, sellerID, mediaIDs)
+	})
+}
+
+// attachAll は mediaIDs をこの順番（position 0, 1, …）で商品に紐づける。
+// 1 つでも紐づけられなければ ErrMediaChanged（呼んだ側のトランザクションごと取り消される）。
+func attachAll(ctx context.Context, q *itemdb.Queries, itemID, ownerID uuid.UUID, mediaIDs []uuid.UUID) error {
+	for i, mid := range mediaIDs {
+		pos := int16(i)
+		n, err := q.AttachMedia(ctx, itemdb.AttachMediaParams{ItemID: &itemID, Position: &pos, ID: mid, OwnerID: ownerID})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrMediaChanged
+		}
+	}
+	return nil
+}
+
+func (r *PostgresRepository) GetItem(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID) (ItemRecord, error) {
+	row, err := r.q.GetItemDetail(ctx, itemdb.GetItemDetailParams{ID: id, ViewerID: viewerID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ItemRecord{}, ErrNotFound
+	}
+	if err != nil {
+		return ItemRecord{}, err
+	}
+	media, err := r.q.ListItemMedia(ctx, &id)
+	if err != nil {
+		return ItemRecord{}, err
+	}
+
+	d := Detail{
+		ID:             row.ID,
+		Title:          row.Title,
+		Description:    row.Description,
+		Status:         row.Status,
+		Price:          fromInt32(row.Price),
+		Category:       CodeName{Code: row.CategoryCode, NameJa: row.CategoryName},
+		Brand:          row.Brand,
+		SizeLabel:      row.SizeLabel,
+		Condition:      int(row.Condition),
+		GenderTarget:   row.GenderTarget,
+		ShippingMethod: row.ShippingMethod,
+		Seller: Seller{
+			ID:            row.SellerID,
+			DisplayName:   row.SellerDisplayName,
+			AvatarURL:     row.SellerAvatarUrl,
+			ReviewSummary: ReviewSummary{Good: int(row.SellerGood), Bad: int(row.SellerBad)},
+		},
+		LikeCount: int(row.LikeCount),
+		LikedByMe: row.LikedByMe,
+		CreatedAt: row.CreatedAt.UTC(),
+	}
+	if row.ColorCode != nil && row.ColorName != nil && row.ColorHex != nil {
+		d.Color = &ColorRef{Code: *row.ColorCode, NameJa: *row.ColorName, Hex: *row.ColorHex}
+	}
+	if row.MaterialCode != nil && row.MaterialName != nil {
+		d.Material = &CodeName{Code: *row.MaterialCode, NameJa: *row.MaterialName}
+	}
+	// 合う身長の幅は「3 つともある」か「3 つともない」（DB の CHECK 制約で保証）
+	if row.FitHeightMin != nil && row.FitHeightMax != nil && row.FitHeightSource != nil {
+		d.FitHeight = &FitHeight{Min: int(*row.FitHeightMin), Max: int(*row.FitHeightMax), Source: *row.FitHeightSource}
+	}
+	if row.ListedAt != nil {
+		t := row.ListedAt.UTC()
+		d.ListedAt = &t
+	}
+
+	rec := ItemRecord{Detail: d, SellerID: row.SellerID, Hidden: row.HiddenAt != nil}
+	for _, m := range media {
+		sm := StoredMedia{
+			ID:            m.ID,
+			Type:          m.MediaType,
+			StoragePath:   m.StoragePath,
+			ThumbnailPath: m.ThumbnailPath,
+			DurationSec:   fromInt16(m.DurationSec),
+		}
+		if m.Position != nil { // 紐づいたメディアは position が必ずある（DB の CHECK 制約）
+			sm.Position = int(*m.Position)
+		}
+		rec.Media = append(rec.Media, sm)
+	}
+	return rec, nil
+}
+
+func (r *PostgresRepository) ItemHistory(ctx context.Context, id uuid.UUID) (ItemHistory, error) {
+	row, err := r.q.GetItemHistory(ctx, id)
+	if err != nil {
+		return ItemHistory{}, err
+	}
+	return ItemHistory{HasTransaction: row.HasTransaction, HasActiveTransaction: row.HasActiveTransaction, HasDM: row.HasDm}, nil
+}
+
+func (r *PostgresRepository) DeleteItem(ctx context.Context, id uuid.UUID) error {
+	return r.q.DeleteItem(ctx, id)
+}
+
+func (r *PostgresRepository) HideItem(ctx context.Context, id uuid.UUID) error {
+	return r.q.HideItem(ctx, id)
+}
+
+func (r *PostgresRepository) ListSellerItems(ctx context.Context, sellerID uuid.UUID, status *string, cursor *Cursor, limit int) ([]MySummary, error) {
+	arg := itemdb.ListSellerItemsParams{SellerID: sellerID, Status: status, RowLimit: int32(limit)}
+	if cursor != nil {
+		arg.CursorID = &cursor.ID
+		arg.CursorCreatedAt = &cursor.ListedAt // 「自分の出品」のカーソルには作った時刻が入っている
+	}
+	rows, err := r.q.ListSellerItems(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]MySummary, 0, len(rows))
+	for _, row := range rows {
+		s := MySummary{
+			ID:            row.ID,
+			Title:         row.Title,
+			Price:         fromInt32(row.Price),
+			Status:        row.Status,
+			HasVideo:      row.HasVideo,
+			LikeCount:     int(row.LikeCount),
+			CreatedAt:     row.CreatedAt.UTC(),
+			ThumbnailPath: row.ThumbnailPath,
+		}
+		if row.ListedAt != nil {
+			t := row.ListedAt.UTC()
+			s.ListedAt = &t
+		}
+		items = append(items, s)
+	}
+	return items, nil
+}
+
+// inTx は fn を 1 つのトランザクションの中で動かす。fn がエラーを返したら全部取り消す。
+func (r *PostgresRepository) inTx(ctx context.Context, fn func(q *itemdb.Queries) error) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // Commit のあとの Rollback は何もしない
+	if err := fn(r.q.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // escapeLike は、利用者が入力した % と _ を「ただの文字」として扱うようにする。
@@ -88,5 +401,21 @@ func toInt32(p *int) *int32 {
 		return nil
 	}
 	v := int32(*p)
+	return &v
+}
+
+func fromInt16(p *int16) *int {
+	if p == nil {
+		return nil
+	}
+	v := int(*p)
+	return &v
+}
+
+func fromInt32(p *int32) *int {
+	if p == nil {
+		return nil
+	}
+	v := int(*p)
 	return &v
 }

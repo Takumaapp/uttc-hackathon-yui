@@ -18,6 +18,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/platform/config"
 	"github.com/uttc-hackathon/backend/internal/platform/database"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
+	"github.com/uttc-hackathon/backend/internal/platform/storage"
 	"github.com/uttc-hackathon/backend/internal/user"
 )
 
@@ -55,9 +56,17 @@ func run() error {
 	requireAuth := auth.RequireAuth(verifier)   // 認証「○」：ログイン必須
 	optionalAuth := auth.OptionalAuth(verifier) // 認証「△」：なくても使えるが、あると中身が変わる
 
+	// 写真・動画の置き場所（手元は backend/.local-media、本番は Cloud Storage）
+	store, localStore, err := openStorage(ctx, cfg)
+	if err != nil {
+		return err
+	}
+
 	// 部品の組み立て：repository（DB）→ usecase（ルール）→ handler（HTTP）
-	userHandler := user.NewHandler(user.NewUsecase(user.NewRepository(pool)))
-	itemHandler := item.NewHandler(item.NewUsecase(item.NewRepository(pool)))
+	userUsecase := user.NewUsecase(user.NewRepository(pool))
+	userHandler := user.NewHandler(userUsecase)
+	// item は「uid → users.id」を user の usecase に頼む（architecture.md「モジュール同士のきまり」）
+	itemHandler := item.NewHandler(item.NewUsecase(item.NewRepository(pool), userUsecase, store))
 	demandHandler := demand.NewHandler(demand.NewUsecase(demand.NewRepository(pool)))
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
@@ -67,10 +76,26 @@ func run() error {
 	mux.Handle("GET /api/users/me", requireAuth(http.HandlerFunc(userHandler.GetMe)))
 	mux.Handle("PATCH /api/users/me", requireAuth(http.HandlerFunc(userHandler.UpdateMe)))
 	mux.Handle("PATCH /api/users/me/settings", requireAuth(http.HandlerFunc(userHandler.UpdateSettings)))
+	mux.HandleFunc("GET /api/categories", itemHandler.Categories)
+	mux.HandleFunc("GET /api/colors", itemHandler.Colors)
+	mux.HandleFunc("GET /api/materials", itemHandler.Materials)
+	mux.Handle("POST /api/media/upload-urls", requireAuth(http.HandlerFunc(itemHandler.RequestUploads)))
+	mux.Handle("POST /api/media/{mediaId}/complete", requireAuth(http.HandlerFunc(itemHandler.CompleteUpload)))
 	mux.Handle("GET /api/items", optionalAuth(http.HandlerFunc(itemHandler.List)))
+	mux.Handle("POST /api/items", requireAuth(http.HandlerFunc(itemHandler.Create)))
+	mux.Handle("GET /api/items/{itemId}", optionalAuth(http.HandlerFunc(itemHandler.Get)))
+	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
+	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
+	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	// TODO(認証): デプロイ前に Cloud Scheduler の OIDC トークン確認で守る（いまは誰でも呼べる）
 	mux.HandleFunc("POST /api/internal/jobs/refresh-demand", demandHandler.RefreshSnapshot)
+	if localStore != nil {
+		// 手元の開発用（STORAGE_BACKEND=local）だけ：Cloud Storage の代わりに、このサーバーがファイルを受け取って配る。
+		// 書き込みは署名つき URL（usecase が発行したもの）でしか通らない
+		mux.HandleFunc("PUT /api/dev-media/{key...}", localStore.HandlePut)
+		mux.HandleFunc("GET /api/dev-media/{key...}", localStore.HandleGet)
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -90,4 +115,22 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// openStorage は設定に合わせて写真・動画の置き場所を作る。local のときは、ルーティングに使うため *storage.Local も返す。
+func openStorage(ctx context.Context, cfg config.Config) (storage.Storage, *storage.Local, error) {
+	if cfg.StorageBackend == config.StorageGCS {
+		// ※ 本物の Cloud Storage ではまだ動かしていない（platform/storage/gcs.go の注意を参照）
+		g, err := storage.NewGCS(ctx, cfg.GCSBucket)
+		if err != nil {
+			return nil, nil, err
+		}
+		return g, nil, nil
+	}
+	l, err := storage.NewLocal(cfg.LocalMediaDir, cfg.PublicBaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	slog.Info("using local media storage", "dir", cfg.LocalMediaDir)
+	return l, l, nil
 }

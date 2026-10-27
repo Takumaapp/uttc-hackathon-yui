@@ -12,6 +12,606 @@ import (
 	"github.com/google/uuid"
 )
 
+const attachMedia = `-- name: AttachMedia :execrows
+UPDATE item_media
+SET item_id  = $1,
+    position = $2
+WHERE id = $3
+  AND owner_id = $4
+  AND upload_status = 'uploaded'
+  AND item_id IS NULL
+`
+
+type AttachMediaParams struct {
+	ItemID   *uuid.UUID
+	Position *int16
+	ID       uuid.UUID
+	OwnerID  uuid.UUID
+}
+
+// メディアを商品に紐づける。「自分の・アップロード済みの・まだどこにも紐づいていない」ものだけが変わる。
+// 変わった行が 0 なら、同時に別の商品に紐づけられたなど（usecase が 409 にする）。
+func (q *Queries) AttachMedia(ctx context.Context, arg AttachMediaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, attachMedia,
+		arg.ItemID,
+		arg.Position,
+		arg.ID,
+		arg.OwnerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const createMedia = `-- name: CreateMedia :exec
+
+INSERT INTO item_media (id, owner_id, media_type, storage_path, content_type, size_bytes, duration_sec)
+VALUES ($1, $2, $3, $4,
+        $5, $6, $7)
+`
+
+type CreateMediaParams struct {
+	ID          uuid.UUID
+	OwnerID     uuid.UUID
+	MediaType   string
+	StoragePath string
+	ContentType string
+	SizeBytes   int64
+	DurationSec *int16
+}
+
+// =========================================================
+// item_media（写真・動画。api-design.md 4.3）
+// =========================================================
+// アップロード用の URL を出すときに pending で 1 行作る（まだ商品には紐づかない）。
+func (q *Queries) CreateMedia(ctx context.Context, arg CreateMediaParams) error {
+	_, err := q.db.Exec(ctx, createMedia,
+		arg.ID,
+		arg.OwnerID,
+		arg.MediaType,
+		arg.StoragePath,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.DurationSec,
+	)
+	return err
+}
+
+const deleteItem = `-- name: DeleteItem :exec
+DELETE FROM items WHERE id = $1
+`
+
+// 履歴のない商品は行ごと消す（写真の行・いいねは ON DELETE CASCADE で一緒に消える）。
+func (q *Queries) DeleteItem(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteItem, id)
+	return err
+}
+
+const detachAllMedia = `-- name: DetachAllMedia :exec
+UPDATE item_media
+SET item_id  = NULL,
+    position = NULL
+WHERE item_id = $1
+`
+
+// 商品の写真を並べ直す・入れ替えるときに、いったん全部はずす（同じトランザクションで AttachMedia し直す）。
+// はずれたまま残ったものは、24 時間後に掃除のジョブが消す（api-design.md 4.12）。
+func (q *Queries) DetachAllMedia(ctx context.Context, itemID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, detachAllMedia, itemID)
+	return err
+}
+
+const getItemDetail = `-- name: GetItemDetail :one
+SELECT
+    i.id, i.seller_id, i.status, i.title, i.description,
+    i.category_code, c.name_ja AS category_name,
+    i.color_code, col.name_ja AS color_name, col.hex AS color_hex,
+    i.material_code, mat.name_ja AS material_name,
+    i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
+    i.fit_height_min, i.fit_height_max, i.fit_height_source,
+    i.listed_at, i.created_at, i.hidden_at,
+    u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
+    (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
+    (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'bad')::integer  AS seller_bad,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $1::uuid) AS liked_by_me
+FROM items i
+JOIN categories c       ON c.code = i.category_code
+LEFT JOIN colors col    ON col.code = i.color_code
+LEFT JOIN materials mat ON mat.code = i.material_code
+JOIN users u            ON u.id = i.seller_id
+WHERE i.id = $2
+`
+
+type GetItemDetailParams struct {
+	ViewerID *uuid.UUID
+	ID       uuid.UUID
+}
+
+type GetItemDetailRow struct {
+	ID                uuid.UUID
+	SellerID          uuid.UUID
+	Status            string
+	Title             string
+	Description       string
+	CategoryCode      string
+	CategoryName      string
+	ColorCode         *string
+	ColorName         *string
+	ColorHex          *string
+	MaterialCode      *string
+	MaterialName      *string
+	Brand             *string
+	SizeLabel         *string
+	Condition         int16
+	Price             *int32
+	ShippingMethod    *string
+	GenderTarget      string
+	FitHeightMin      *int16
+	FitHeightMax      *int16
+	FitHeightSource   *string
+	ListedAt          *time.Time
+	CreatedAt         time.Time
+	HiddenAt          *time.Time
+	SellerDisplayName string
+	SellerAvatarUrl   *string
+	SellerGood        int32
+	SellerBad         int32
+	LikeCount         int32
+	LikedByMe         bool
+}
+
+// 商品詳細。名前のついたマスタ・出品者の公開プロフィール・いいねの数を 1 本で取る。
+// users と reviews を読むのは「読み取り専用の JOIN」の例外（architecture.md）。書き込みはしない。
+func (q *Queries) GetItemDetail(ctx context.Context, arg GetItemDetailParams) (GetItemDetailRow, error) {
+	row := q.db.QueryRow(ctx, getItemDetail, arg.ViewerID, arg.ID)
+	var i GetItemDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Status,
+		&i.Title,
+		&i.Description,
+		&i.CategoryCode,
+		&i.CategoryName,
+		&i.ColorCode,
+		&i.ColorName,
+		&i.ColorHex,
+		&i.MaterialCode,
+		&i.MaterialName,
+		&i.Brand,
+		&i.SizeLabel,
+		&i.Condition,
+		&i.Price,
+		&i.ShippingMethod,
+		&i.GenderTarget,
+		&i.FitHeightMin,
+		&i.FitHeightMax,
+		&i.FitHeightSource,
+		&i.ListedAt,
+		&i.CreatedAt,
+		&i.HiddenAt,
+		&i.SellerDisplayName,
+		&i.SellerAvatarUrl,
+		&i.SellerGood,
+		&i.SellerBad,
+		&i.LikeCount,
+		&i.LikedByMe,
+	)
+	return i, err
+}
+
+const getItemHistory = `-- name: GetItemHistory :one
+SELECT
+    EXISTS (SELECT 1 FROM transactions t WHERE t.item_id = $1::uuid) AS has_transaction,
+    EXISTS (SELECT 1 FROM transactions t
+            WHERE t.item_id = $1::uuid AND t.status <> 'completed') AS has_active_transaction,
+    EXISTS (SELECT 1 FROM dm_threads d WHERE d.item_id = $1::uuid) AS has_dm
+`
+
+type GetItemHistoryRow struct {
+	HasTransaction       bool
+	HasActiveTransaction bool
+	HasDm                bool
+}
+
+// 削除の前に、取引・DM が残っていないかを見る（読み取り専用の EXISTS の例外。architecture.md）。
+func (q *Queries) GetItemHistory(ctx context.Context, id uuid.UUID) (GetItemHistoryRow, error) {
+	row := q.db.QueryRow(ctx, getItemHistory, id)
+	var i GetItemHistoryRow
+	err := row.Scan(&i.HasTransaction, &i.HasActiveTransaction, &i.HasDm)
+	return i, err
+}
+
+const getMediaByIDs = `-- name: GetMediaByIDs :many
+SELECT id, owner_id, item_id, media_type, storage_path, content_type, size_bytes, upload_status, duration_sec
+FROM item_media
+WHERE id = ANY ($1::uuid[])
+`
+
+type GetMediaByIDsRow struct {
+	ID           uuid.UUID
+	OwnerID      uuid.UUID
+	ItemID       *uuid.UUID
+	MediaType    string
+	StoragePath  string
+	ContentType  string
+	SizeBytes    int64
+	UploadStatus string
+	DurationSec  *int16
+}
+
+// 指定した ID のメディアをまとめて取る（complete と、出品のときの持ち主・状態の確認）。
+func (q *Queries) GetMediaByIDs(ctx context.Context, ids []uuid.UUID) ([]GetMediaByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getMediaByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMediaByIDsRow
+	for rows.Next() {
+		var i GetMediaByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.ItemID,
+			&i.MediaType,
+			&i.StoragePath,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.UploadStatus,
+			&i.DurationSec,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hideItem = `-- name: HideItem :exec
+UPDATE items
+SET hidden_at = now(),
+    status    = CASE WHEN status = 'listed' THEN 'standby' ELSE status END
+WHERE id = $1
+`
+
+// 履歴のある商品は消さずに非表示にする（requirements.md「出品の取り下げ」）。出品中なら買えないようにスタンバイに戻す。
+func (q *Queries) HideItem(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, hideItem, id)
+	return err
+}
+
+const insertItem = `-- name: InsertItem :one
+
+INSERT INTO items (
+    seller_id, status, title, description, category_code, color_code, material_code,
+    brand, size_label, condition, price, shipping_method, gender_target,
+    fit_height_min, fit_height_max, fit_height_source, listed_at)
+VALUES (
+    $1, $2, $3, $4,
+    $5, $6, $7,
+    $8, $9, $10, $11,
+    $12, $13,
+    $14, $15, $16,
+    CASE WHEN $2::text = 'listed' THEN now() END)
+RETURNING id
+`
+
+type InsertItemParams struct {
+	SellerID        uuid.UUID
+	Status          string
+	Title           string
+	Description     string
+	CategoryCode    string
+	ColorCode       *string
+	MaterialCode    *string
+	Brand           *string
+	SizeLabel       *string
+	Condition       int16
+	Price           *int32
+	ShippingMethod  *string
+	GenderTarget    string
+	FitHeightMin    *int16
+	FitHeightMax    *int16
+	FitHeightSource *string
+}
+
+// =========================================================
+// items の書き込み・読み出し（api-design.md 4.4）
+// =========================================================
+// 出品・スタンバイ登録。出品（listed）なら listed_at に今の時刻を入れる。
+func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertItem,
+		arg.SellerID,
+		arg.Status,
+		arg.Title,
+		arg.Description,
+		arg.CategoryCode,
+		arg.ColorCode,
+		arg.MaterialCode,
+		arg.Brand,
+		arg.SizeLabel,
+		arg.Condition,
+		arg.Price,
+		arg.ShippingMethod,
+		arg.GenderTarget,
+		arg.FitHeightMin,
+		arg.FitHeightMax,
+		arg.FitHeightSource,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listCategories = `-- name: ListCategories :many
+
+SELECT code, parent_code, name_ja
+FROM categories
+ORDER BY sort_order, code
+`
+
+type ListCategoriesRow struct {
+	Code       string
+	ParentCode *string
+	NameJa     string
+}
+
+// =========================================================
+// マスタ（GET /api/categories・/colors・/materials と、出品の入力チェック）
+// マスタは読み取り専用の共通の表なので、どのモジュールから読んでもよい（architecture.md）。
+// =========================================================
+func (q *Queries) ListCategories(ctx context.Context) ([]ListCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, listCategories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCategoriesRow
+	for rows.Next() {
+		var i ListCategoriesRow
+		if err := rows.Scan(&i.Code, &i.ParentCode, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listColors = `-- name: ListColors :many
+SELECT code, name_ja, hex
+FROM colors
+ORDER BY sort_order, code
+`
+
+type ListColorsRow struct {
+	Code   string
+	NameJa string
+	Hex    string
+}
+
+func (q *Queries) ListColors(ctx context.Context) ([]ListColorsRow, error) {
+	rows, err := q.db.Query(ctx, listColors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListColorsRow
+	for rows.Next() {
+		var i ListColorsRow
+		if err := rows.Scan(&i.Code, &i.NameJa, &i.Hex); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemMedia = `-- name: ListItemMedia :many
+SELECT id, media_type, storage_path, thumbnail_path, duration_sec, position
+FROM item_media
+WHERE item_id = $1
+ORDER BY position
+`
+
+type ListItemMediaRow struct {
+	ID            uuid.UUID
+	MediaType     string
+	StoragePath   string
+	ThumbnailPath *string
+	DurationSec   *int16
+	Position      *int16
+}
+
+// 商品の写真・動画を表示順に。
+func (q *Queries) ListItemMedia(ctx context.Context, itemID *uuid.UUID) ([]ListItemMediaRow, error) {
+	rows, err := q.db.Query(ctx, listItemMedia, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemMediaRow
+	for rows.Next() {
+		var i ListItemMediaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MediaType,
+			&i.StoragePath,
+			&i.ThumbnailPath,
+			&i.DurationSec,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMaterials = `-- name: ListMaterials :many
+SELECT code, name_ja
+FROM materials
+ORDER BY sort_order, code
+`
+
+type ListMaterialsRow struct {
+	Code   string
+	NameJa string
+}
+
+func (q *Queries) ListMaterials(ctx context.Context) ([]ListMaterialsRow, error) {
+	rows, err := q.db.Query(ctx, listMaterials)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMaterialsRow
+	for rows.Next() {
+		var i ListMaterialsRow
+		if err := rows.Scan(&i.Code, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSellerItems = `-- name: ListSellerItems :many
+SELECT
+    i.id, i.title, i.price, i.status, i.listed_at, i.created_at,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video') AS has_video,
+    -- 1 枚目の写真（なければ ''。SearchItems と同じ理由）
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = i.id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
+FROM items i
+WHERE i.seller_id = $1
+  AND i.hidden_at IS NULL
+  AND ($2::text IS NULL OR i.status = $2::text)
+  AND ($3::uuid IS NULL
+       OR (i.created_at, i.id) < ($4::timestamptz, $3::uuid))
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT $5::integer
+`
+
+type ListSellerItemsParams struct {
+	SellerID        uuid.UUID
+	Status          *string
+	CursorID        *uuid.UUID
+	CursorCreatedAt *time.Time
+	RowLimit        int32
+}
+
+type ListSellerItemsRow struct {
+	ID            uuid.UUID
+	Title         string
+	Price         *int32
+	Status        string
+	ListedAt      *time.Time
+	CreatedAt     time.Time
+	LikeCount     int32
+	HasVideo      bool
+	ThumbnailPath string
+}
+
+// 自分の出品（GET /api/users/me/items）。スタンバイ・売り切れも含む。新しく作った順。
+func (q *Queries) ListSellerItems(ctx context.Context, arg ListSellerItemsParams) ([]ListSellerItemsRow, error) {
+	rows, err := q.db.Query(ctx, listSellerItems,
+		arg.SellerID,
+		arg.Status,
+		arg.CursorID,
+		arg.CursorCreatedAt,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSellerItemsRow
+	for rows.Next() {
+		var i ListSellerItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.Status,
+			&i.ListedAt,
+			&i.CreatedAt,
+			&i.LikeCount,
+			&i.HasVideo,
+			&i.ThumbnailPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markMediaUploaded = `-- name: MarkMediaUploaded :one
+UPDATE item_media
+SET upload_status = 'uploaded',
+    size_bytes    = $1
+WHERE id = $2
+RETURNING id, owner_id, item_id, media_type, storage_path, content_type, size_bytes, upload_status, duration_sec
+`
+
+type MarkMediaUploadedParams struct {
+	SizeBytes int64
+	ID        uuid.UUID
+}
+
+type MarkMediaUploadedRow struct {
+	ID           uuid.UUID
+	OwnerID      uuid.UUID
+	ItemID       *uuid.UUID
+	MediaType    string
+	StoragePath  string
+	ContentType  string
+	SizeBytes    int64
+	UploadStatus string
+	DurationSec  *int16
+}
+
+// アップロードを確かめたら uploaded にする。大きさは実際のファイルの大きさに直す。
+func (q *Queries) MarkMediaUploaded(ctx context.Context, arg MarkMediaUploadedParams) (MarkMediaUploadedRow, error) {
+	row := q.db.QueryRow(ctx, markMediaUploaded, arg.SizeBytes, arg.ID)
+	var i MarkMediaUploadedRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ItemID,
+		&i.MediaType,
+		&i.StoragePath,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.UploadStatus,
+		&i.DurationSec,
+	)
+	return i, err
+}
+
 const searchItems = `-- name: SearchItems :many
 WITH matched AS (
     SELECT
@@ -23,9 +623,16 @@ WITH matched AS (
         (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
         EXISTS (
             SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video'
-        ) AS has_video
+        ) AS has_video,
+        -- 一覧のサムネイル：1 枚目（position がいちばん小さい）の写真。写真がなければ空文字（''）。
+        -- sqlc は「サブクエリが NULL になりうる」を見分けられず string にしてしまうので、NULL ではなく '' を返す
+        -- TODO(動画): 写真のない動画だけの商品は、動画のサムネイル（thumbnail_path）を作る処理ができたらそれを使う
+        COALESCE((SELECT m.storage_path FROM item_media m
+                  WHERE m.item_id = i.id AND m.media_type = 'photo'
+                  ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
     FROM items i
-    WHERE (i.status = 'listed' OR ($7::boolean AND i.status = 'sold'))
+    WHERE i.hidden_at IS NULL -- 非表示にした商品（005）は出さない
+      AND (i.status = 'listed' OR ($7::boolean AND i.status = 'sold'))
       -- 親カテゴリ（例: outerwear）を選んだら、その子カテゴリ（jacket, coat …）も含める
       AND ($8::text IS NULL
            OR i.category_code = $8::text
@@ -56,6 +663,7 @@ SELECT
     m.listed_at,
     m.like_count,
     m.has_video,
+    m.thumbnail_path,
     (SELECT count(*) FROM matched)::integer AS total_count
 FROM matched m
 WHERE $1::uuid IS NULL
@@ -98,14 +706,15 @@ type SearchItemsParams struct {
 }
 
 type SearchItemsRow struct {
-	ID         uuid.UUID
-	Title      string
-	Price      *int32
-	Status     string
-	ListedAt   *time.Time
-	LikeCount  int32
-	HasVideo   bool
-	TotalCount int32
+	ID            uuid.UUID
+	Title         string
+	Price         *int32
+	Status        string
+	ListedAt      *time.Time
+	LikeCount     int32
+	HasVideo      bool
+	ThumbnailPath string
+	TotalCount    int32
 }
 
 // 商品の検索・一覧（GET /api/items）。
@@ -150,6 +759,7 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 			&i.ListedAt,
 			&i.LikeCount,
 			&i.HasVideo,
+			&i.ThumbnailPath,
 			&i.TotalCount,
 		); err != nil {
 			return nil, err
@@ -160,4 +770,78 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateItem = `-- name: UpdateItem :exec
+UPDATE items
+SET title             = COALESCE($1, title),
+    description       = COALESCE($2, description),
+    category_code     = COALESCE($3, category_code),
+    color_code        = COALESCE($4, color_code),
+    material_code     = COALESCE($5, material_code),
+    brand             = CASE WHEN $6::boolean THEN $7 ELSE brand END,
+    size_label        = CASE WHEN $8::boolean THEN $9 ELSE size_label END,
+    condition         = COALESCE($10, condition),
+    price             = COALESCE($11, price),
+    shipping_method   = COALESCE($12, shipping_method),
+    gender_target     = COALESCE($13, gender_target),
+    fit_height_min    = CASE WHEN $14::boolean THEN $15 ELSE fit_height_min END,
+    fit_height_max    = CASE WHEN $14::boolean THEN $16 ELSE fit_height_max END,
+    fit_height_source = CASE WHEN $14::boolean THEN $17 ELSE fit_height_source END,
+    listed_at         = CASE
+                            WHEN $18::text = 'listed' AND status <> 'listed' THEN now()
+                            ELSE listed_at
+                        END,
+    status            = COALESCE($18, status)
+WHERE id = $19
+`
+
+type UpdateItemParams struct {
+	Title           *string
+	Description     *string
+	CategoryCode    *string
+	ColorCode       *string
+	MaterialCode    *string
+	SetBrand        bool
+	Brand           *string
+	SetSizeLabel    bool
+	SizeLabel       *string
+	Condition       *int16
+	Price           *int32
+	ShippingMethod  *string
+	GenderTarget    *string
+	SetFitHeight    bool
+	FitHeightMin    *int16
+	FitHeightMax    *int16
+	FitHeightSource *string
+	Status          *string
+	ID              uuid.UUID
+}
+
+// 編集・出品・出品の取りやめ（PATCH /api/items/{itemId}）。NULL の項目は「変えない」。
+// brand・size_label・合う身長は「消す」こともできるように、set_* が true のときだけ値（NULL も）を入れる。
+// standby → listed にしたときだけ listed_at を今の時刻にする（SET の右側の status は更新前の値）。
+func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) error {
+	_, err := q.db.Exec(ctx, updateItem,
+		arg.Title,
+		arg.Description,
+		arg.CategoryCode,
+		arg.ColorCode,
+		arg.MaterialCode,
+		arg.SetBrand,
+		arg.Brand,
+		arg.SetSizeLabel,
+		arg.SizeLabel,
+		arg.Condition,
+		arg.Price,
+		arg.ShippingMethod,
+		arg.GenderTarget,
+		arg.SetFitHeight,
+		arg.FitHeightMin,
+		arg.FitHeightMax,
+		arg.FitHeightSource,
+		arg.Status,
+		arg.ID,
+	)
+	return err
 }
