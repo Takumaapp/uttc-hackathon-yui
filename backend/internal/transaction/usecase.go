@@ -125,6 +125,9 @@ func (u *Usecase) Get(ctx context.Context, uid, txID string) (Transaction, []Rev
 	if err != nil {
 		return Transaction{}, nil, err
 	}
+	if reviews == nil {
+		reviews = []Review{} // JSON では null ではなく [] にする
+	}
 	return u.view(rec, me), reviews, nil
 }
 

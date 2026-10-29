@@ -1,0 +1,138 @@
+package transaction
+
+// 本物の PostgreSQL を使うテスト。環境変数 TEST_DATABASE_URL があるときだけ動く（なければ飛ばす）。
+// 例：TEST_DATABASE_URL=postgres://app:app@localhost:5432/fleamarket?sslmode=disable go test ./internal/transaction/
+// 自分で作った行は最後に消す。
+
+import (
+	"context"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/uttc-hackathon/backend/internal/item"
+	"github.com/uttc-hackathon/backend/internal/notification"
+)
+
+func openTestDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// seed はユーザー n 人と、最初の人が出品した商品 1 つを作る。
+func seed(t *testing.T, pool *pgxpool.Pool, n int) (users []uuid.UUID, uids []string, itemID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	for i := 0; i < n; i++ {
+		uid := "dbtest-" + uuid.NewString()
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO users (firebase_uid, display_name) VALUES ($1, 'テスト') RETURNING id`, uid).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		users, uids = append(users, id), append(uids, uid)
+	}
+	err := pool.QueryRow(ctx, `
+		INSERT INTO items (seller_id, status, title, category_code, condition, price, shipping_method, listed_at)
+		VALUES ($1, 'listed', 'テストの商品', (SELECT code FROM categories LIMIT 1), 3, 1000, 'postal', now())
+		RETURNING id`, users[0]).Scan(&itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		for _, q := range []string{
+			`DELETE FROM notifications WHERE user_id = ANY($1)`,
+			`DELETE FROM reviews WHERE reviewer_id = ANY($1)`,
+			`DELETE FROM transactions WHERE seller_id = ANY($1)`,
+			`DELETE FROM items WHERE seller_id = ANY($1)`,
+			`DELETE FROM users WHERE id = ANY($1)`,
+		} {
+			if _, err := pool.Exec(ctx, q, users); err != nil {
+				t.Errorf("cleanup %q: %v", q, err)
+			}
+		}
+	})
+	return users, uids, itemID
+}
+
+type dbUsers map[string]uuid.UUID
+
+func (d dbUsers) UserIDByFirebaseUID(_ context.Context, uid string) (uuid.UUID, bool, error) {
+	id, ok := d[uid]
+	return id, ok, nil
+}
+
+// 10 人が同時に同じ商品を買っても、成功するのは 1 人だけ。
+func TestConcurrentPurchaseDB(t *testing.T) {
+	pool := openTestDB(t)
+	const buyers = 10
+	users, uids, itemID := seed(t, pool, buyers+1)
+	dir := dbUsers{}
+	for i, uid := range uids {
+		dir[uid] = users[i]
+	}
+	uc := NewUsecase(NewRepository(pool), item.NewRepository(pool), dir, notification.NewWriter(pool), fakeURLs{})
+
+	var wg sync.WaitGroup
+	results := make([]error, buyers)
+	for i := 0; i < buyers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, results[i] = uc.Purchase(context.Background(), uids[i+1], itemID.String(), PurchaseInput{})
+		}(i)
+	}
+	wg.Wait()
+
+	ok, soldOut := 0, 0
+	for _, err := range results {
+		switch {
+		case err == nil:
+			ok++
+		case conflictCode(err) == "ITEM_NOT_AVAILABLE":
+			soldOut++
+		default:
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+	if ok != 1 || soldOut != buyers-1 {
+		t.Errorf("success %d, sold out %d", ok, soldOut)
+	}
+	var txCount, notes int
+	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM transactions WHERE item_id = $1`, itemID).Scan(&txCount)
+	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE user_id = $1`, users[0]).Scan(&notes)
+	if txCount != 1 || notes != 1 {
+		t.Errorf("transactions %d, seller notifications %d", txCount, notes)
+	}
+}
+
+// 評価は取引の当事者しか付けられない（006 の外部キー）。
+func TestReviewOnlyByPartiesDB(t *testing.T) {
+	pool := openTestDB(t)
+	users, uids, itemID := seed(t, pool, 3)
+	dir := dbUsers{uids[0]: users[0], uids[1]: users[1]}
+	uc := NewUsecase(NewRepository(pool), item.NewRepository(pool), dir, notification.NewWriter(pool), fakeURLs{})
+	tx, err := uc.Purchase(context.Background(), uids[1], itemID.String(), PurchaseInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 第三者（users[2]）が「買い手として」出品者を評価しようとする
+	_, err = pool.Exec(context.Background(), `
+		INSERT INTO reviews (transaction_id, reviewer_id, reviewee_id, reviewer_role, rating)
+		VALUES ($1, $2, $3, 'buyer', 'good')`, tx.ID, users[2], users[0])
+	if err == nil {
+		t.Fatal("a non-party review should be rejected by the database")
+	}
+}
