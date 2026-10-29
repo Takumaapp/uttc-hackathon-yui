@@ -861,3 +861,15 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - **状態を進める**（発送・受取評価・出品者評価）も `UPDATE ... WHERE status = '前の状態'` で行い、0 行なら 409。評価の行と通知も同じトランザクションの中。
 - **notifications**：取引の各段階で 1 行ずつ入れる（type は `transaction` / `review`、`dedupe_key` は `tx:{取引ID}:{purchased|shipped|received|completed}`）。一覧・既読の API と画面はまだ。
 - **住所・支払い方法の列は作っていない**：疑似決済だけで、配送先は画面にデモ用の固定の住所を出すだけ（本物の住所を持つときに列かテーブルを足す）。
+
+## 追記（2026-10-29）：DM の PR で足したもの
+
+- **マイグレーションはなし**：`dm_threads` / `dm_messages` は 001 のまま使う（「買い手からのみ開始」は 1.14 の 4 つのしくみで DB が守る）。
+- **書き込み**（dm モジュールの `db/queries/dm.sql`）：
+  - スレッドは**最初のメッセージと一緒に**作る（空のスレッドは作らない）。`INSERT ... ON CONFLICT (item_id, buyer_id) DO NOTHING` で、同時に押されても 1 つ（8 人同時のテストで確認）。
+  - メッセージを入れるときは同じ DB トランザクションで `last_message_at` を進め、送った人の `*_last_read_at` も同じ時刻にする（自分のメッセージは未読にならない）。`created_at` は `clock_timestamp()`（入れた瞬間の時刻。画面の「この ID より新しいもの」の読み込みで取りこぼしにくくするため）。
+  - 既読は `*_last_read_at` を今にするだけ（戻さない）。
+- **未読数**は保存せず、読むたびに「相手のメッセージで、自分の `*_last_read_at` より新しいもの」を数える（`dm_messages_thread_created_idx` を使う）。
+- **読み取りの例外**：DM を始める前に `items`（出品者・状態・`hidden_at`）と `transactions`（自分が買い手か）を、一覧で `items` / `item_media` / `users` を読む（読み取り専用の JOIN。architecture.md）。
+- **notifications**：新しいメッセージで相手に `dm_message` を 1 行。`dedupe_key` は `dm:{スレッドID}:{相手の *_last_read_at（なければ never）}` なので、相手が読むまでは何通送っても 1 件だけ。スレッドを既読にすると、そのスレッドの `dm_message` 通知（`link_path = /dm/{スレッドID}`）も既読にする（notification モジュールの `MarkReadByLink`）。
+- **商品の削除との関係**：DM のスレッドがある商品は、これまでどおり行ごとは消さず非表示にする（005。`has_dm`）。

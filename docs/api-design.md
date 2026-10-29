@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-29（購入・取引の PR） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-29（DM の PR） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -167,6 +167,7 @@
 | | `POST /transactions/{txId}/seller-review` | ○ | |
 | DM | `POST /items/{itemId}/dm-threads` | ○ | |
 | | `GET /users/me/dm-threads` | ○ | |
+| | `GET /dm-threads/{threadId}`（追加） | ○ | |
 | | `GET /dm-threads/{threadId}/messages` | ○ | |
 | | `POST /dm-threads/{threadId}/messages` | ○ | |
 | | `POST /dm-threads/{threadId}/read` | ○ | |
@@ -649,32 +650,52 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 ### 4.10 DM（買い手からのみ開始）
 
+DM は「購入前の非公開の相談」と「購入後のやりとり」に使う（requirements.md。公開の「質問・コメント」は別に作る）。**始められるのは買い手だけ**で、出品者から先に連絡する方法はない。どの API も、ログインして登録済みの人だけ（`RequireAuth`。未登録は 403 `USER_NOT_REGISTERED`）。
+
 #### `POST /items/{itemId}/dm-threads` — 商品について質問を始める
 
-呼んだ人が必ず買い手になる。すでに同じ商品のスレッドがあればそれを返す。
+呼んだ人が必ず買い手になる。1 つの商品・1 人の買い手につきスレッドは 1 つ。**すでにあれば新しく作らず、そのスレッドに `firstMessage` を足して 200 で返す**（同時に 2 回押されても 1 つ。DB の `UNIQUE (item_id, buyer_id)`）。空のスレッドは作らない（最初のメッセージと一緒に作る）。
 
 ```json
 // リクエスト
 { "firstMessage": "肩幅を教えてください" }
 // レスポンス 201（作った）／ 200（すでにあった）
-{ "thread": { "id": "d-1", "item": { "...": "ItemSummary" }, "partner": { "id": "u-1", "displayName": "たくま" },
-              "myRole": "buyer", "lastMessageAt": "...", "unreadCount": 0 } }
+{ "thread": { "id": "d-1", "item": { "id": "i-1", "title": "…", "price": 4800, "status": "listed", "thumbnailUrl": "…", "listedAt": "…" },
+              "partner": { "id": "u-1", "displayName": "たくま" },
+              "myRole": "buyer", "lastMessageAt": "...", "lastMessage": { "body": "肩幅を教えてください", "mine": true }, "unreadCount": 0 },
+  "message": { "id": "dm-1", "senderId": "u-2", "body": "肩幅を教えてください", "createdAt": "..." } }
 ```
 
-エラー：**403 `SELLER_CANNOT_START_DM`（出品者が自分の商品で呼んだ）**、404（商品がない・スタンバイ品）、400（本文が空・1000 文字超）
+チェックの順番：商品があるか（404）→ 出品者本人か（**403 `SELLER_CANNOT_START_DM`**）→ 見てよい商品か（404）→ 本文（400：空・空白だけ → `"firstMessage": "required"`、1000 文字超 → `"too_long"`。前後の空白は取る）
 
-#### `GET /users/me/dm-threads` — DM 一覧
+- **見てよい商品**：出品中（非表示でない）か、売り切れで自分がその取引の買い手。スタンバイ・停止中・非表示・他人に売れた商品は 404（存在を見せない）。
+- **すでにスレッドがある人は**、商品が売れた・スタンバイに戻った・非表示になったあとも続けられる。
 
-レスポンス：`{ "items": [Thread], "nextCursor": null }`（`last_message_at` の新しい順）
+**Thread の形**：`partner` は相手（自分が買い手なら出品者、出品者なら買い手）。`lastMessage`（追加）は一覧に出す最後のメッセージの先頭 60 文字と、自分が送ったものか。`unreadCount` は相手のメッセージのうち、自分が最後に読んだ時刻より新しいものの数。`item.price` はスタンバイに戻った商品では null。
 
-#### `GET /dm-threads/{threadId}/messages?before=<messageId>&limit=30`
+#### `GET /users/me/dm-threads?itemId=&limit=20&cursor=` — DM 一覧
+
+レスポンス：`{ "items": [Thread], "nextCursor": null }`（`last_message_at` の新しい順）。買い手・出品者の**両方の立場**のスレッドが入る。
+
+- `itemId`（追加）：その商品のスレッドだけにする。商品詳細の「メッセージ（N）」（出品者）や「出品者とのメッセージ」（買い手）に使う。
+- `limit` は既定 20・最大 50。
+
+#### `GET /dm-threads/{threadId}` — スレッド 1 件（追加）
+
+レスポンス：`{ "thread": Thread }`。チャット画面の上の商品カードと相手の名前に使う。エラー：404（当事者以外）
+
+#### `GET /dm-threads/{threadId}/messages?before=<messageId>|after=<messageId>&limit=30`
 
 ```json
 { "items": [ { "id": "dm-1", "senderId": "u-2", "body": "肩幅を教えてください", "createdAt": "..." } ],
   "nextCursor": null }
 ```
 
-エラー：404（当事者以外）
+`items` は**いつも古い順**（チャットの上から下）。`limit` は既定 30・最大 100。
+
+- 何もつけない：最新の `limit` 件。`before=<id>`：その ID より古いもの（さかのぼって読む）。このときの `nextCursor` は「次に `before` に渡す ID」（返した中でいちばん古いもの）。
+- `after=<id>`（追加）：その ID より新しいものだけ（**画面が 5 秒ごとに新着を読みに行くのに使う**）。このときの `nextCursor` は「次に `after` に渡す ID」（返した中でいちばん新しいもの。まだ続きがあるときだけ）。
+- エラー：404（当事者以外）、400（`before` と `after` を両方つけた → `"after": "conflicts_with_before"`、そのスレッドにない ID → `"before"/"after": "invalid"`、`limit` が範囲外）
 
 #### `POST /dm-threads/{threadId}/messages`
 
@@ -685,9 +706,22 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 { "message": { "id": "dm-2", "senderId": "u-1", "body": "肩幅は46cmです", "createdAt": "..." } }
 ```
 
-相手に `dm_message` 通知。エラー：404、400
+エラー：404（当事者以外）、400（空・1000 文字超。前後の空白は取る）
 
-#### `POST /dm-threads/{threadId}/read` → 204（自分側の `*_last_read_at` を今にする）
+- 送った人は「ここまで読んだ」ことになる（自分側の `*_last_read_at` も進める）。
+- 相手に `dm_message` 通知（下の「通知」）。
+
+#### `POST /dm-threads/{threadId}/read` → 204
+
+自分側の `*_last_read_at` を今にする。**このスレッドの未読の `dm_message` 通知もまとめて既読にする**。エラー：404（当事者以外）
+
+**通知**（4.8。いまは行を入れるだけで、一覧の API と画面はまだ）：新しいメッセージ → 相手に `dm_message`（見出し「メッセージが届きました」、本文「「商品名」について：メッセージの先頭」、`linkPath` は `/dm/{threadId}`、`payload` は `{ threadId, itemId }`）。
+
+- **連投しても通知は 1 件**：`dedupe_key` は `dm:{threadId}:{相手が最後に読んだ時刻（まだなら never）}`。相手が読む（`/read` を呼ぶか、返信する）までは同じキーなので、2 件目以降は入らない。相手が読んだあとの次のメッセージで、また 1 件入る。
+
+**画面**：`/dm/{threadId}` がチャット画面（自分は右・相手は左の吹き出し、上に商品カード、開いたら既読、5 秒ごとに `after` で新着を読む。パソコンは Enter で送信・Shift+Enter で改行）。`/items/{itemId}/dm` はまだスレッドがないときの入口（最初のメッセージで作る）。`/messages` が一覧。リアルタイムは段階2 で WebSocket（5 章）に置きかえる。
+
+**今回はまだ作っていないもの**：AI の自動回答と「出品者本人にも聞く」、詐欺的なメッセージの警告（requirements.md 段階2）、メッセージの削除・通報。
 
 ### 4.11 AI（Gemini / Vertex AI）
 
