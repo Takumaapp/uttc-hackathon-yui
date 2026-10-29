@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-26 ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-29 ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -381,7 +381,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 | `genderTarget` | | `mens` / `womens` / `unisex`（省略すると `unisex`） |
 | `fitHeight` | | `min`・`max` は両方 100〜230 で `min <= max`。`source` は `ai` / `seller`（省略すると `seller`） |
 | `mediaIds` | 出品なら写真 1 枚以上 | 写真 10 枚・動画 1 本まで。自分の・`uploaded` の・まだどの商品にも使っていないものだけ |
-| `aiJobId` | | UUID の形だけ確かめる（AI 下書きの API ができたら、本人の成功したジョブかを確かめて `source_ai_job_id` に入れる） |
+| `aiJobId` | | AI の下書き（`POST /ai/listing-drafts/photos`）の `jobId`。**本人の・成功した下書きのジョブ**だけ受け付け、`items.source_ai_job_id` に入れる。形が違う・他人の・ない・失敗したジョブはどれも `"aiJobId": "invalid"`（400。他人のジョブがあるかを教えないため同じにする）。編集（PATCH）では送れない（`not_allowed`） |
 
 エラー：400（上の表のとおり。写真の数は `"mediaIds": "photo_required"`・`"too_many_photos"`・`"too_many_videos"`）、403 `FORBIDDEN`（他人のメディア ID・存在しない ID）、409 `MEDIA_NOT_UPLOADED`（`complete` がまだ）、409 `MEDIA_ALREADY_ATTACHED`、403 `USER_NOT_REGISTERED`
 
@@ -678,25 +678,48 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 - すべて `ai_jobs` に記録（モデル名・プロンプトの版・入出力・トークン数・かかった時間）。
 - Gemini には**構造化出力（JSON スキーマ指定）**を使い、カテゴリ・色はマスタのコードの中からしか選べないようにする（`enum` 指定）。
-- 写真・動画は Cloud Storage の `gs://` の場所をそのまま Gemini に渡す（Go がダウンロードしない）。
-- 使いすぎ防止：1 人 1 時間あたり下書き 30 回まで（超えたら 429）。
+- **写真**は Go が置き場所（`platform/storage` の `Read`）から読んで、画像のバイトとして Gemini に渡す（画面で長い辺 1600px に縮めてあり小さいため。手元の `local` でも同じ形で動く）。**動画**は大きいので、作るときは Cloud Storage の `gs://` の場所をそのまま渡す予定（Go がダウンロードしない）。
+- 使いすぎ防止：1 人 1 時間あたり下書き 30 回まで（超えたら 429。`ai_jobs` の行数で数える。失敗した回も数える）。
+- モデルは環境変数 `GEMINI_MODEL`（既定 `gemini-3.5-flash`）、リージョンは `GOOGLE_CLOUD_LOCATION`（既定 `asia-northeast1`）。1 回 30 秒で打ち切り、一時的な失敗（429・5xx・通信切れ）なら 1 回だけやり直す。
+- `GOOGLE_CLOUD_PROJECT` がない設定で起動したときは、AI の API は 502 `AI_UNAVAILABLE` を返す。
 
 #### `POST /ai/listing-drafts/photos` — 写真から出品の下書き（同期）
 
-数秒で終わるので、その場で結果を返す。
+数秒で終わるので、その場で結果を返す（手元の実測：写真 2 枚で約 3 秒）。
 
 ```json
-// リクエスト
+// リクエスト（写真の ID を 1〜10 個。Gemini に見せるのは先頭の 4 枚まで＝料金と待ち時間をおさえるため）
 { "mediaIds": ["m-1", "m-2"] }
 // レスポンス 200
 { "jobId": "j-1",
-  "draft": { "title": "UNITED ARROWS テーラードジャケット 黒 M", "description": "…",
-             "categoryCode": "jacket", "colorCode": "black", "brand": "UNITED ARROWS", "sizeLabel": "M",
+  "draft": { "title": "UNITED ARROWS テーラードジャケット 黒 M", "description": "・黒のテーラードジャケットです\n…",
+             "categoryCode": "jacket", "colorCode": "black", "containedColorCodes": [],
+             "materialCode": "wool", "brand": "UNITED ARROWS", "sizeLabel": "M",
              "condition": 3, "conditionReason": "目立つ傷や汚れは見当たりません",
-             "genderTarget": "mens", "fitHeight": { "min": 165, "max": 175 } } }
+             "genderTarget": "mens", "fitHeight": { "min": 165, "max": 175, "source": "ai" },
+             "suggestedPrice": 4800,
+             "confidence": { "categoryCode": "high", "colorCode": "high", "materialCode": "low", "brand": "high",
+                             "sizeLabel": "high", "condition": "medium", "genderTarget": "medium", "fitHeight": "medium" },
+             "checkFields": ["materialCode"] },
+  "usedMediaIds": ["m-1", "m-2"] }
 ```
 
-エラー：400（写真がない・アップロード未完了）、403（他人のメディア）、429、502 `AI_UNAVAILABLE`
+| 項目 | 中身 |
+| --- | --- |
+| `categoryCode`・`colorCode`・`materialCode` | マスタのコードだけ（カテゴリは子カテゴリだけ）。Gemini にはスキーマの `enum` で選ばせ、さらにサーバーでマスタと照らす。わからない・マスタにないときは失敗にせず `null` |
+| `containedColorCodes` | `colorCode` が `multi` のときだけ、含まれている色（`multi` 以外のコード）。それ以外は `[]`。**まだ商品には保存しない**（items に入れる場所がないため。画面で参考として見せるだけ） |
+| `brand`・`sizeLabel` | タグ・ロゴで読めたときだけ。読めなければ `null`（作り話をさせない） |
+| `condition` | 1〜6（範囲の外なら `null`）。`conditionReason` はその理由（1 文） |
+| `fitHeight` | 服の種類・サイズ・丈からの大まかな推定。推定できない（靴など）なら `null`。`source` は必ず `ai` |
+| `suggestedPrice` | 中古相場の大まかな目安（100 円単位・300〜9,999,999 円）。わからなければ `null` |
+| `confidence` | 項目ごとの自信（`high` / `medium` / `low`） |
+| `checkFields` | 出品者に確かめてほしい項目（自信が `low`・空になった・マスタにないコードを捨てた）。画面で黄色く目立たせる |
+| `usedMediaIds` | 実際に Gemini に見せた写真 |
+
+エラー：400（`mediaIds` が空 `photo_required`・11 個以上 `too_many_photos`・形が違う `invalid`・重複 `duplicate`・動画 `photo_only`・アップロード未完了 `not_uploaded`）、403 `FORBIDDEN`（他人の・ない写真）、403 `USER_NOT_REGISTERED`、429 `RATE_LIMITED`、502 `AI_UNAVAILABLE`（Gemini の失敗・時間切れ・読めない答え。画面は「もう一度」ボタンと手入力を出す）
+
+- 呼ぶたびに `ai_jobs` に 1 行（`listing_draft_photo`）。Gemini を呼ぶ直前に `running` で作り、終わったら `succeeded` / `failed`、トークン数、かかった時間を書く（入力のチェックで断ったときは記録しない）。
+- 下書きを使って出品するときは、画面が `jobId` を `POST /items` の `aiJobId` に入れる。
 
 #### `POST /ai/listing-drafts/video` — しゃべるだけ出品（非同期）
 

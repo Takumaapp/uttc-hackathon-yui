@@ -1,6 +1,6 @@
 # DB 設計書：需要が見えるフリマ
 
-最終更新：2026-10-26 ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`
+最終更新：2026-10-29 ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`
 
 この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
 
@@ -95,7 +95,7 @@
 | gender_target | text | NOT NULL, 既定 'unisex' | `mens` / `womens` / `unisex` |
 | fit_height_min | smallint | 100〜230 | 合う身長の下限（AI が推定） |
 | fit_height_max | smallint | 100〜230 | 合う身長の上限（AI が推定） |
-| fit_height_source | text | `ai` / `seller` | 身長の幅を決めたのが AI か出品者か |
+| fit_height_source | text | `ai` / `seller` | 身長の幅を決めたのが AI か出品者か（AI の下書きの値をそのまま使えば `ai`、出品者が直したら `seller`。画面が送る） |
 | source_ai_job_id | uuid | FK → ai_jobs, ON DELETE SET NULL | AI 下書きから作った場合、その記録 |
 | listed_at | timestamptz | | 出品した時刻（新着順に使う） |
 | sold_at | timestamptz | | 売れた時刻 |
@@ -375,12 +375,12 @@ Gemini に「何を渡して」「何が返ってきて」「何秒かかって�
 | user_id | uuid | FK → users (SET NULL) | 依頼した人（システムの処理なら null） |
 | job_type | text | NOT NULL, CHECK | `listing_draft_photo` 写真から下書き / `listing_draft_video` 動画から下書き / `search_normalize` キーワード正規化 |
 | status | text | NOT NULL, 既定 'pending' | `pending` 待ち / `running` 実行中 / `succeeded` 成功 / `failed` 失敗 |
-| model | text | NOT NULL | 使ったモデル名（例：`gemini-2.5-flash`） |
-| prompt_version | text | NOT NULL | プロンプトの版（例：`listing_draft_v3`） |
-| input | jsonb | NOT NULL | 渡したもの（メディア ID・キーワードなど。画像そのものは入れない） |
-| output | jsonb | | 返ってきた JSON |
+| model | text | NOT NULL | 使ったモデル名（例：`gemini-3.5-flash`） |
+| prompt_version | text | NOT NULL | プロンプトの版（例：`listing_draft_photo_v1`） |
+| input | jsonb | NOT NULL | 渡したもの（メディア ID・キーワードなど。画像そのものは入れない）。写真の下書きは `{ "mediaIds": [...], "usedMediaIds": [...], "storagePaths": [...] }` |
+| output | jsonb | | 返ってきた JSON。写真の下書きは `{ "raw": <Gemini の生の答え>, "draft": <マスタと照らしたあと＝画面に返したもの>, "modelVersion": "..." }`。失敗で答えが読めなかったときは `{ "raw": "<文字列>" }` |
 | error_message | text | | 失敗したときの理由 |
-| input_tokens / output_tokens | integer | ≥ 0 | 使ったトークン数 |
+| input_tokens / output_tokens | integer | ≥ 0 | 使ったトークン数（output には Gemini が「考えた」分も含める。料金が出力として数えられるため） |
 | latency_ms | integer | ≥ 0 | かかった時間（ミリ秒） |
 | created_at / started_at / finished_at | timestamptz | | 依頼・開始・終了の時刻 |
 

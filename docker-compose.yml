@@ -19,6 +19,10 @@ services:
       ALLOWED_ORIGINS: http://localhost:5173 # ブラウザからのアクセスを許す画面の URL（カンマ区切り）
       # Firebase のプロジェクト ID。シェルの環境変数か、いちばん上のフォルダの .env（Git に載せない）に書く
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      # AI（Vertex AI の Gemini）。空なら AI なしで起動する。コンテナの中から使うには Google の認証情報を渡す準備が別に必要
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-asia-northeast1}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
     ports:
       - "8080:8080"
     depends_on:

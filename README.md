@@ -54,6 +54,22 @@ PowerShell の場合：`$env:DATABASE_URL="postgres://app:app@localhost:5432/fle
 | `GCS_BUCKET` | `STORAGE_BACKEND=gcs` のときのバケット名（そのときは必須） | なし |
 | `PUBLIC_BASE_URL` | このサーバーの URL。`local` のとき、アップロード先と写真の URL に使う | `http://localhost:<PORT>` |
 | `LOCAL_MEDIA_DIR` | `local` のときにファイルを置くフォルダ（`backend/` から見た場所） | `.local-media` |
+| `GOOGLE_CLOUD_PROJECT` | AI（Vertex AI の Gemini）を使う GCP のプロジェクト ID。**空なら AI なしで起動**し、AI の下書きは「作れませんでした」（502）になる | なし |
+| `GOOGLE_CLOUD_LOCATION` | Vertex AI のリージョン | `asia-northeast1`（東京） |
+| `GEMINI_MODEL` | 使う Gemini のモデル | `gemini-3.5-flash` |
+
+**AI の下書きについて（手元）**：AI を使うときは、最初に 1 回だけ次を実行して、自分の Google アカウントで Vertex AI を呼べるようにします（鍵ファイルは作りません）。そのうえで `GOOGLE_CLOUD_PROJECT` を付けてサーバーを起動します。
+
+```sh
+gcloud auth application-default login
+# 起動の例（Git Bash）
+DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" \
+FIREBASE_PROJECT_ID="<Firebase のプロジェクト ID>" \
+GOOGLE_CLOUD_PROJECT="<GCP のプロジェクト ID>" \
+go run .
+```
+
+Cloud Run では鍵ファイルはいらず、実行用サービスアカウントに「Vertex AI ユーザー」の権限を付けるだけです。AI を呼んだ記録（モデル・トークン数・かかった時間・結果）はすべて `ai_jobs` テーブルに残ります。
 
 **写真について（手元）**：何も設定しなければ `local` で動き、出品した写真は `backend/.local-media/` に保存されます（Git には載りません。消せば写真も消えます）。アップロード用の URL は起動のたびに変わる鍵で署名しているので、サーバーを再起動すると、それまでに発行した「まだ使っていない URL」は使えなくなります（もう一度選び直せば大丈夫）。
 `gcs` はまだ本物の Cloud Storage で試していません（バケット・CORS・権限の準備が必要。`backend/internal/platform/storage/gcs.go` の注意を参照）。
@@ -135,6 +151,6 @@ npm run dev
 
 ブラウザで http://localhost:5173 を開くとログイン画面が出ます。「Google でログイン」か、メールアドレス＋パスワード（「新規登録」）で入り、初回だけ表示名・身長・性別を入れるとホームに進みます。
 
-ホームの下のタブの「＋出品」→「写真で出品」で、写真を選んで（スマホならカメラも使えます）商品の情報を入れると出品できます。写真は送る前に長い辺 1600px の JPEG に小さくしています。出品した商品は「マイページ」の「自分の出品」に並び、商品ページから編集・出品の取り下げができます（「さがす」「ホット」はまだ仮の画面です）。
+ホームの下のタブの「＋出品」→「写真で出品」で、写真を選んで（スマホならカメラも使えます）商品の情報を入れると出品できます。写真は送る前に長い辺 1600px の JPEG に小さくしています。写真が上がると AI が自動で 1 回だけ下書きし（フォームが空のときだけ。あとは「AIに下書きしてもらう」ボタン）、AI が入れた項目に「AI」の印が付きます（直すと消えます）。出品した商品は「マイページ」の「自分の出品」に並び、商品ページから編集・出品の取り下げができます（「さがす」「ホット」はまだ仮の画面です）。
 
 **確認**：`npm run build`（型のチェックとビルド）、`npm run lint`（書き方のチェック）
