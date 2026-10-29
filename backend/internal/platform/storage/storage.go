@@ -1,5 +1,6 @@
 // Package storage は写真・動画のファイルを置く場所（docs/api-design.md 4.3）。
-// 業務のことは知らない。「書き込み用の URL を出す」「ファイルがあるか確かめる」「表示用の URL を作る」の 3 つだけ。
+// 業務のことは知らない。「書き込み用の URL を出す」「ファイルがあるか確かめる」「表示用の URL を作る」
+// 「中身を読む」（AI の下書きで写真を Gemini に渡すため）の 4 つだけ。
 //
 // 実装は 2 つ：
 //   - Local：手元の開発用。ファイルは backend/.local-media/ に置き、Go のサーバー自身が受け取り・配る
@@ -17,6 +18,9 @@ import (
 
 // ErrNotFound は「その場所にファイルがない」こと（まだアップロードされていない）。
 var ErrNotFound = errors.New("object not found")
+
+// ErrTooLarge は Read で読もうとしたファイルが上限より大きいこと。
+var ErrTooLarge = errors.New("object too large")
 
 // UploadTarget はブラウザがファイルを送る先。
 type UploadTarget struct {
@@ -40,6 +44,9 @@ type Storage interface {
 	Stat(ctx context.Context, key string) (ObjectInfo, error)
 	// PublicURL は画面に表示するための URL（誰でも読める）。
 	PublicURL(key string) string
+	// Read はファイルの中身を読む。なければ ErrNotFound、maxBytes より大きければ ErrTooLarge。
+	// 中身をまるごとメモリに読むので、写真（10MB まで）にだけ使う。
+	Read(ctx context.Context, key string, maxBytes int64) ([]byte, error)
 }
 
 // keyPattern は、このアプリが作る保存場所の形（media/{ownerId}/{mediaId}.{拡張子}）。

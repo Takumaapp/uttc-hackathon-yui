@@ -82,6 +82,33 @@ func (l *Local) Stat(_ context.Context, key string) (ObjectInfo, error) {
 	return ObjectInfo{Size: fi.Size()}, nil
 }
 
+func (l *Local) Read(_ context.Context, key string, maxBytes int64) ([]byte, error) {
+	if !ValidKey(key) {
+		return nil, ErrNotFound
+	}
+	f, err := os.Open(l.path(key))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readLimited(f, maxBytes)
+}
+
+// readLimited は r を最大 maxBytes まで読む。それより長ければ ErrTooLarge。
+func readLimited(r io.Reader, maxBytes int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxBytes+1)) // 1 バイト多く読めたら「大きすぎる」とわかる
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, ErrTooLarge
+	}
+	return b, nil
+}
+
 func (l *Local) PublicURL(key string) string {
 	return l.baseURL + localPathPrefix + key
 }

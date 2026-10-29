@@ -106,4 +106,34 @@ export type ItemInput = {
   genderTarget?: GenderTarget
   fitHeight?: { min: number; max: number; source?: 'ai' | 'seller' }
   mediaIds?: string[]
+  /** AI の下書きを使ったときのジョブ ID（POST のときだけ） */
+  aiJobId?: string
 }
+
+// ---- AI の下書き（docs/api-design.md 4.11） ----
+
+export type Confidence = 'high' | 'medium' | 'low'
+
+/** 写真から作った出品の下書き。わからなかった項目は null */
+export type AIDraft = {
+  title: string
+  description: string
+  categoryCode: string | null
+  colorCode: string | null
+  /** colorCode が multi のときだけ、含まれている色 */
+  containedColorCodes: string[]
+  materialCode: string | null
+  brand: string | null
+  sizeLabel: string | null
+  condition: number | null
+  conditionReason: string
+  genderTarget: GenderTarget
+  fitHeight: { min: number; max: number; source: 'ai' } | null
+  suggestedPrice: number | null
+  confidence: Record<string, Confidence>
+  /** 出品者に確かめてほしい項目（自信が低い・空になった項目） */
+  checkFields: string[]
+}
+
+/** POST /api/ai/listing-drafts/photos のレスポンス */
+export type AIDraftResponse = { jobId: string; draft: AIDraft; usedMediaIds: string[] }

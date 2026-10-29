@@ -291,13 +291,13 @@ const insertItem = `-- name: InsertItem :one
 INSERT INTO items (
     seller_id, status, title, description, category_code, color_code, material_code,
     brand, size_label, condition, price, shipping_method, gender_target,
-    fit_height_min, fit_height_max, fit_height_source, listed_at)
+    fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at)
 VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
     $8, $9, $10, $11,
     $12, $13,
-    $14, $15, $16,
+    $14, $15, $16, $17,
     CASE WHEN $2::text = 'listed' THEN now() END)
 RETURNING id
 `
@@ -319,12 +319,14 @@ type InsertItemParams struct {
 	FitHeightMin    *int16
 	FitHeightMax    *int16
 	FitHeightSource *string
+	SourceAiJobID   *uuid.UUID
 }
 
 // =========================================================
 // items の書き込み・読み出し（api-design.md 4.4）
 // =========================================================
 // 出品・スタンバイ登録。出品（listed）なら listed_at に今の時刻を入れる。
+// AI の下書きを使ったときは source_ai_job_id にその ai_jobs の ID を入れる（本人の成功したジョブかは usecase で確認済み）。
 func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertItem,
 		arg.SellerID,
@@ -343,6 +345,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (uuid.UU
 		arg.FitHeightMin,
 		arg.FitHeightMax,
 		arg.FitHeightSource,
+		arg.SourceAiJobID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

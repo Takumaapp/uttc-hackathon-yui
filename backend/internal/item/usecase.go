@@ -56,18 +56,33 @@ type UserDirectory interface {
 	UserIDByFirebaseUID(ctx context.Context, uid string) (id uuid.UUID, found bool, err error)
 }
 
+// AIJobs は「この AI ジョブは、この人が出品に使ってよい下書きか」を確かめるもの。
+// ai_jobs の持ち主は ai モジュールなので、item はこの小さなインターフェースで頼む（main.go で ai のものを渡す）。
+type AIJobs interface {
+	// ListingDraftUsable は jobID が「userID 本人の・成功した・出品の下書き」のジョブなら true。ない ID も false。
+	ListingDraftUsable(ctx context.Context, userID, jobID uuid.UUID) (bool, error)
+}
+
 type Usecase struct {
-	repo  Repository
-	users UserDirectory
-	store storage.Storage
+	repo   Repository
+	users  UserDirectory
+	store  storage.Storage
+	aiJobs AIJobs
 
 	// マスタはマイグレーションでしか変わらないので、最初に 1 回読んだら覚えておく（変えたらサーバーを再起動する）
 	mastersMu sync.Mutex
 	masters   *Masters
 }
 
-func NewUsecase(repo Repository, users UserDirectory, store storage.Storage) *Usecase {
-	return &Usecase{repo: repo, users: users, store: store}
+func NewUsecase(repo Repository, users UserDirectory, store storage.Storage, aiJobs AIJobs) *Usecase {
+	return &Usecase{repo: repo, users: users, store: store, aiJobs: aiJobs}
+}
+
+// MediaByIDs は写真・動画の行をそのまま返す（ない ID は結果に入らない）。
+// ai モジュールが「下書きに使う写真が本人の・アップロード済みの写真か」を確かめるために使う
+// （item_media の持ち主は item なので、ai は直接 SQL で読まない）。
+func (u *Usecase) MediaByIDs(ctx context.Context, ids []uuid.UUID) ([]Media, error) {
+	return u.repo.MediaByIDs(ctx, ids)
 }
 
 // Search は商品を検索する（GET /api/items）。
@@ -329,9 +344,12 @@ func (u *Usecase) CreateItem(ctx context.Context, uid string, in ItemInput) (Det
 	errs := map[string]string{}
 	f := fieldsFromInput(in, errs)
 	mediaIDs := parseMediaIDs(in.MediaIDs, errs)
+	var aiJobID *uuid.UUID
 	if in.AIJobID != nil {
-		if _, err := uuid.Parse(*in.AIJobID); err != nil {
+		if id, err := uuid.Parse(*in.AIJobID); err != nil {
 			errs["aiJobId"] = "invalid"
+		} else {
+			aiJobID = &id
 		}
 	}
 	validateFields(&f, masters, errs)
@@ -347,8 +365,18 @@ func (u *Usecase) CreateItem(ctx context.Context, uid string, in ItemInput) (Det
 		return Detail{}, err
 	}
 
-	// TODO(Gemini): aiJobId を受け取ったら、その AI ジョブが本人のもので成功しているかを確かめ、
-	// items.source_ai_job_id に入れる（AI の下書きを作る API はまだないので、いまは形だけ確かめて使わない）。
+	// AI の下書きを使ったなら、そのジョブが本人の・成功した下書きかを確かめて items.source_ai_job_id に入れる。
+	// 他人のジョブ・ない ID・失敗したジョブは、存在を教えないように同じ 400（aiJobId: invalid）にする。
+	if aiJobID != nil {
+		ok, err := u.aiJobs.ListingDraftUsable(ctx, sellerID, *aiJobID)
+		if err != nil {
+			return Detail{}, fmt.Errorf("check ai job: %w", err)
+		}
+		if !ok {
+			return Detail{}, &ValidationError{Fields: map[string]string{"aiJobId": "invalid"}}
+		}
+		f.SourceAIJobID = aiJobID
+	}
 
 	itemID, err := u.repo.CreateItem(ctx, sellerID, f, mediaIDs)
 	if errors.Is(err, ErrMediaChanged) {

@@ -207,3 +207,25 @@ func TestGCSUploadURLAndPublicURL(t *testing.T) {
 		t.Errorf("PublicURL: %s", got)
 	}
 }
+
+func TestLocalRead(t *testing.T) {
+	l := newTestLocal(t)
+	ctx := context.Background()
+	if _, err := l.Read(ctx, testKey, 100); err != ErrNotFound {
+		t.Fatalf("Read before upload: got %v, want ErrNotFound", err)
+	}
+	target, _ := l.UploadURL(ctx, testKey, "image/jpeg", 100, time.Minute)
+	if code := put(l, target.URL, "image/jpeg", "jpeg-bytes"); code != http.StatusOK {
+		t.Fatalf("PUT: got %d", code)
+	}
+	b, err := l.Read(ctx, testKey, 100)
+	if err != nil || string(b) != "jpeg-bytes" {
+		t.Fatalf("Read: %q %v", b, err)
+	}
+	if _, err := l.Read(ctx, testKey, 3); err != ErrTooLarge {
+		t.Errorf("Read over limit: got %v, want ErrTooLarge", err)
+	}
+	if _, err := l.Read(ctx, "../secret.txt", 100); err != ErrNotFound {
+		t.Errorf("Read odd key: got %v, want ErrNotFound", err)
+	}
+}

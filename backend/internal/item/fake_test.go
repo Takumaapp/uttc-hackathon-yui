@@ -23,6 +23,7 @@ type fakeRepository struct {
 	history map[uuid.UUID]ItemHistory
 	deleted []uuid.UUID
 	hidden  []uuid.UUID
+	created []ItemFields         // CreateItem に渡された中身（AI ジョブの紐づけを確かめるため）
 	sellers map[uuid.UUID]string // ユーザー ID → 表示名
 }
 
@@ -107,6 +108,7 @@ func (f *fakeRepository) attach(itemID, owner uuid.UUID, ids []uuid.UUID) error 
 
 func (f *fakeRepository) CreateItem(_ context.Context, sellerID uuid.UUID, fl ItemFields, mediaIDs []uuid.UUID) (uuid.UUID, error) {
 	id := uuid.New()
+	f.created = append(f.created, fl)
 	f.records[id] = &ItemRecord{SellerID: sellerID, Detail: f.detailFrom(id, sellerID, fl)}
 	if err := f.attach(id, sellerID, mediaIDs); err != nil {
 		delete(f.records, id)
@@ -219,19 +221,35 @@ func (s *fakeStorage) Stat(_ context.Context, key string) (storage.ObjectInfo, e
 
 func (s *fakeStorage) PublicURL(key string) string { return "https://cdn.example/" + key }
 
+func (s *fakeStorage) Read(context.Context, string, int64) ([]byte, error) {
+	return nil, storage.ErrNotFound
+}
+
+// fakeAIJobs は AI ジョブの偽物。usable に入れた「ユーザー ID → 使ってよいジョブ ID」だけが通る。
+type fakeAIJobs struct {
+	usable map[uuid.UUID]uuid.UUID // ジョブ ID → 持ち主
+}
+
+func (f *fakeAIJobs) ListingDraftUsable(_ context.Context, userID, jobID uuid.UUID) (bool, error) {
+	owner, ok := f.usable[jobID]
+	return ok && owner == userID, nil
+}
+
 // testEnv はテストでよく使う部品一式（出品者 alice・別の人 bob・未登録の nobody）。
 type testEnv struct {
-	repo  *fakeRepository
-	store *fakeStorage
-	uc    *Usecase
-	alice uuid.UUID
-	bob   uuid.UUID
+	repo   *fakeRepository
+	store  *fakeStorage
+	aiJobs *fakeAIJobs
+	uc     *Usecase
+	alice  uuid.UUID
+	bob    uuid.UUID
 }
 
 func newTestEnv() *testEnv {
-	e := &testEnv{repo: newFakeRepository(), store: &fakeStorage{uploaded: map[string]int64{}}, alice: uuid.New(), bob: uuid.New()}
+	e := &testEnv{repo: newFakeRepository(), store: &fakeStorage{uploaded: map[string]int64{}},
+		aiJobs: &fakeAIJobs{usable: map[uuid.UUID]uuid.UUID{}}, alice: uuid.New(), bob: uuid.New()}
 	e.repo.sellers[e.alice] = "alice"
 	e.repo.sellers[e.bob] = "bob"
-	e.uc = NewUsecase(e.repo, fakeUsers{"uid-alice": e.alice, "uid-bob": e.bob}, e.store)
+	e.uc = NewUsecase(e.repo, fakeUsers{"uid-alice": e.alice, "uid-bob": e.bob}, e.store, e.aiJobs)
 	return e
 }

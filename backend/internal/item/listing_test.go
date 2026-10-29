@@ -431,3 +431,44 @@ func TestCategoryTree(t *testing.T) {
 		t.Errorf("tree: %+v", tree)
 	}
 }
+
+func TestCreateItemWithAIJob(t *testing.T) {
+	e := newTestEnv()
+	h := NewHandler(e.uc)
+	mine, others := uuid.New(), uuid.New()
+	e.aiJobs.usable[mine] = e.alice
+	e.aiJobs.usable[others] = e.bob
+
+	withJob := func(jobID string) string {
+		body := listedBody(e.repo.addUploadedMedia(e.alice, MediaPhoto))
+		return strings.TrimSuffix(body, "}") + `,"aiJobId":"` + jobID + `"}`
+	}
+
+	// 他人のジョブ・ない ID は、存在を教えないよう同じ 400
+	for name, id := range map[string]uuid.UUID{"other's job": others, "unknown job": uuid.New()} {
+		status, body := call(t, h.Create, "POST", "uid-alice", withJob(id.String()), nil)
+		if code, fields := errorOf(t, body); status != http.StatusBadRequest || code != "VALIDATION_ERROR" || fields["aiJobId"] != "invalid" {
+			t.Errorf("%s: %d %v", name, status, body)
+		}
+	}
+	if len(e.repo.created) != 0 {
+		t.Fatalf("nothing should be created: %d", len(e.repo.created))
+	}
+
+	// 本人の成功したジョブ → 作られ、source_ai_job_id に入る
+	status, body := call(t, h.Create, "POST", "uid-alice", withJob(mine.String()), nil)
+	if status != http.StatusCreated {
+		t.Fatalf("create with own job: %d %v", status, body)
+	}
+	if got := e.repo.created[0].SourceAIJobID; got == nil || *got != mine {
+		t.Errorf("SourceAIJobID = %v, want %v", got, mine)
+	}
+
+	// aiJobId なし → 紐づけなし
+	if status, body := call(t, h.Create, "POST", "uid-alice", listedBody(e.repo.addUploadedMedia(e.alice, MediaPhoto)), nil); status != http.StatusCreated {
+		t.Fatalf("create without job: %d %v", status, body)
+	}
+	if e.repo.created[1].SourceAIJobID != nil {
+		t.Errorf("SourceAIJobID should be nil without aiJobId")
+	}
+}

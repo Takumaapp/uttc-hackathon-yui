@@ -24,7 +24,17 @@ type Config struct {
 	GCSBucket      string // STORAGE_BACKEND=gcs のときのバケット名
 	LocalMediaDir  string // STORAGE_BACKEND=local のときにファイルを置くフォルダ
 	PublicBaseURL  string // このサーバーの URL。local のときのアップロード先・表示用 URL に使う
+
+	// AI（Vertex AI の Gemini）。GoogleCloudProject が空なら AI を使わずに起動し、AI の API は 502 を返す
+	// （AI を使わない作業なら、gcloud の準備なしで手元で動かせるように）。
+	GoogleCloudProject  string // GCP のプロジェクト ID
+	GoogleCloudLocation string // Vertex AI のリージョン（既定 asia-northeast1）
+	GeminiModel         string // 使うモデル（既定 DefaultGeminiModel）
 }
+
+// DefaultGeminiModel は既定の Gemini のモデル。2026-10 にこのプロジェクトの asia-northeast1（東京）で
+// 実際に呼べることを確かめた Flash の安定版（-preview の付かないもの）。
+const DefaultGeminiModel = "gemini-3.5-flash"
 
 // Load は環境変数を読む。DB とログインの確認がないと何もできないので、足りなければ起動時にエラーで止める。
 func Load() (Config, error) {
@@ -40,6 +50,10 @@ func Load() (Config, error) {
 		GCSBucket:      os.Getenv("GCS_BUCKET"),
 		LocalMediaDir:  getEnv("LOCAL_MEDIA_DIR", ".local-media"),
 		PublicBaseURL:  strings.TrimRight(getEnv("PUBLIC_BASE_URL", "http://localhost:"+port), "/"),
+
+		GoogleCloudProject:  os.Getenv("GOOGLE_CLOUD_PROJECT"),
+		GoogleCloudLocation: getEnv("GOOGLE_CLOUD_LOCATION", "asia-northeast1"),
+		GeminiModel:         getEnv("GEMINI_MODEL", DefaultGeminiModel),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")

@@ -265,6 +265,8 @@ type ItemFields struct {
 	ShippingMethod *string
 	GenderTarget   string
 	FitHeight      *FitHeight
+	// SourceAIJobID は AI の下書きから作ったときの ai_jobs の ID（作るときだけ使う。編集では変えない）
+	SourceAIJobID *uuid.UUID
 }
 
 // ItemHistory は削除の前に見る「取引・DM があるか」。
@@ -375,6 +377,9 @@ type Media struct {
 	UploadStatus string
 	DurationSec  *int
 }
+
+// IsUploaded は「送り終わった」（complete 済み）かどうか。
+func (m Media) IsUploaded() bool { return m.UploadStatus == uploadStatusUploaded }
 
 // MediaView は POST /api/media/{mediaId}/complete のレスポンスの "media"。
 type MediaView struct {
