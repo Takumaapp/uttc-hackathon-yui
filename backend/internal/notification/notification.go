@@ -1,0 +1,74 @@
+// Package notification は通知（notifications テーブル）の持ち主。
+// いまは他のモジュールから「通知を 1 件入れる」ことだけができる（一覧・既読の API と画面はまだ。api-design.md 4.8）。
+package notification
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/uttc-hackathon/backend/internal/notification/notificationdb"
+	"github.com/uttc-hackathon/backend/internal/platform/database"
+)
+
+// 通知の種類（db-design.md 1.11。DB の CHECK 制約と同じ）。
+const (
+	TypeTransaction = "transaction" // 取引の進み
+	TypeReview      = "review"      // 評価が届いた
+)
+
+// New は入れる通知 1 件。
+type New struct {
+	UserID   uuid.UUID      // 受け取る人
+	Type     string         // TypeTransaction など
+	Title    string         // 見出し（100 文字まで）
+	Body     string         // 本文（500 文字まで）
+	LinkPath string         // 押したときに開く画面（例：/transactions/{id}）。空なら null
+	Payload  map[string]any // 画面で使う追加データ。nil なら {}
+	// DedupeKey が同じ通知は 2 回入らない（同じ人・同じ種類の中で）。空なら重複を気にしない
+	DedupeKey string
+}
+
+// Writer は通知を DB に入れる。
+type Writer struct {
+	q *notificationdb.Queries
+}
+
+func NewWriter(db notificationdb.DBTX) *Writer {
+	return &Writer{q: notificationdb.New(db)}
+}
+
+// Notify は通知を 1 件入れる。context に DB トランザクションが入っていれば（database.InTx の中なら）その中で入れる。
+// こうすると、取引の更新が取り消されたときに通知も一緒に取り消される。
+func (w *Writer) Notify(ctx context.Context, n New) error {
+	payload := n.Payload
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+	q := w.q
+	if tx, ok := database.TxFromContext(ctx); ok {
+		q = q.WithTx(tx)
+	}
+	return q.CreateNotification(ctx, notificationdb.CreateNotificationParams{
+		UserID:    n.UserID,
+		Type:      n.Type,
+		Title:     n.Title,
+		Body:      n.Body,
+		LinkPath:  emptyToNil(n.LinkPath),
+		Payload:   b,
+		DedupeKey: emptyToNil(n.DedupeKey),
+	})
+}
+
+func emptyToNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}

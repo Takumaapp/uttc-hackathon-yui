@@ -154,8 +154,9 @@ type FitHeight struct {
 
 // ReviewSummary は受けた評価の数。
 type ReviewSummary struct {
-	Good int `json:"good"`
-	Bad  int `json:"bad"`
+	Good   int `json:"good"`
+	Normal int `json:"normal"`
+	Bad    int `json:"bad"`
 }
 
 // Seller は出品者の公開プロフィール（api-design.md の UserPublic。身長・性別は出さない）。
@@ -197,8 +198,10 @@ type Detail struct {
 	LikeCount      int           `json:"likeCount"`
 	LikedByMe      bool          `json:"likedByMe"`
 	IsMine         bool          `json:"isMine"`
-	ListedAt       *time.Time    `json:"listedAt"`
-	CreatedAt      time.Time     `json:"createdAt"`
+	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
+	TransactionID *uuid.UUID `json:"transactionId"`
+	ListedAt      *time.Time `json:"listedAt"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 // StoredMedia は DB に入っている、商品に紐づいた写真・動画（URL にする前）。

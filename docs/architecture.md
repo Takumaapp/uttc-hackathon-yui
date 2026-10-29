@@ -137,3 +137,11 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - **ai と item の向き**：ai は item を使う（マスタと `item_media` の行を item の usecase から読む＝`Catalog` インターフェース）。item は「aiJobId が使えるか」だけを ai に頼むが、item の usecase を作る時点では ai の usecase はまだないので、ai の小さな部品 `ai.JobChecker`（ai_jobs を読むだけ）を `item.AIJobs` インターフェースとして渡す。こうして依存の向きは **ai → item の一方通行**のまま。
 - **写真の読み出し**：`platform/storage` に `Read(key, maxBytes)` を足した（local はディスクから、gcs はバケットから。gcs はまだ本物で試していない）。写真は小さいので Go が読んでバイトで Gemini に渡す。
 - **AI なしでも起動できる**：`GOOGLE_CLOUD_PROJECT` が空なら Gemini を作らず、AI の API は 502 を返す（AI を使わない作業なら gcloud の準備がいらない）。
+
+## 追記（2026-10-29）：購入・取引の PR で決めたこと
+
+- **transaction モジュール**（`internal/transaction`）：`transactions`・`reviews` の持ち主。購入・発送・受取評価・出品者評価・取引の一覧と詳細の API。
+- **notification モジュール**（`internal/notification`）：`notifications` の持ち主。いまは `Writer.Notify`（1 行入れる）だけ。依存の向きは **transaction → item, notification**。
+- **1 つの DB トランザクションを部屋をまたいで使う**（「書き込みの例外」の実装）：`platform/database` の `InTx(ctx, db, fn)` がトランザクションを始めて context に入れ、`TxFromContext(ctx)` で取り出す。item の repository（`SellTo`）と notification の `Writer` は、context にトランザクションがあればそれを使う。テーブルの持ち主は変わらない。
+- **item → transaction は直接呼ばない**：商品詳細の `transactionId` は item の SQL が `transactions` を読み取り専用で見る（読み取りの例外）。
+- **uid → users.id**：transaction も item と同じく `UserDirectory` インターフェースを定義し、user の usecase を渡す。

@@ -10,9 +10,12 @@ import { LoginScreen } from './screens/LoginScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
+import { PurchaseDoneScreen } from './screens/PurchaseDoneScreen'
+import { PurchaseScreen } from './screens/PurchaseScreen'
 import { SellDoneScreen } from './screens/SellDoneScreen'
 import { SellMenuScreen } from './screens/SellMenuScreen'
 import { SellPhotoScreen } from './screens/SellPhotoScreen'
+import { TransactionScreen } from './screens/TransactionScreen'
 
 export default function App() {
   const { state, reload, signOut } = useAuth()
@@ -64,6 +67,9 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="mypage" element={<MyPageScreen me={me} />} />
         <Route path="items/:itemId" element={<ItemDetailScreen />} />
         <Route path="items/:itemId/edit" element={<ItemEditScreen />} />
+        <Route path="items/:itemId/purchase" element={<PurchaseScreen me={me} />} />
+        <Route path="transactions/:txId" element={<TransactionScreen />} />
+        <Route path="transactions/:txId/done" element={<PurchaseDoneScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

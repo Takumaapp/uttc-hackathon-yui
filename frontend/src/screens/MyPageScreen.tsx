@@ -1,7 +1,8 @@
-// マイページ（仮）：自分の名前・ログアウト・自分の出品（GET /api/users/me/items）。
+// マイページ（仮）：自分の名前・ログアウト・取引（購入した商品・売れた商品）・自分の出品（GET /api/users/me/items）。
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { ItemCard } from '../components/ItemCard'
+import { MyTransactions } from '../components/MyTransactions'
 import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
 import type { Me, MyItemSummary, Page } from '../lib/types'
@@ -67,6 +68,8 @@ export function MyPageScreen({ me }: { me: Me }) {
         </p>
         <p className="muted">{me.heightCm ? `${me.heightCm}cm` : '身長 未設定'}（ほかの人には見えません）</p>
       </section>
+
+      <MyTransactions />
 
       <section className="stack">
         <h2 className="sec-h">自分の出品</h2>

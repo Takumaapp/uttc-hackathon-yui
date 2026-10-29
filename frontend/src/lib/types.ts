@@ -80,10 +80,12 @@ export type ItemDetail = {
   fitHeight: FitHeight | null
   shippingMethod: ShippingMethod | null
   media: ItemMedia[]
-  seller: { id: string; displayName: string; avatarUrl: string | null; reviewSummary: { good: number; bad: number } }
+  seller: { id: string; displayName: string; avatarUrl: string | null; reviewSummary: { good: number; normal: number; bad: number } }
   likeCount: number
   likedByMe: boolean
   isMine: boolean
+  // 見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る
+  transactionId: string | null
   listedAt: string | null
   createdAt: string
 }
@@ -137,3 +139,49 @@ export type AIDraft = {
 
 /** POST /api/ai/listing-drafts/photos のレスポンス */
 export type AIDraftResponse = { jobId: string; draft: AIDraft; usedMediaIds: string[] }
+
+// ---- 取引（api-design.md 4.9） ----
+
+export type TransactionStatus = 'purchased' | 'shipped' | 'received' | 'completed'
+export type TransactionRole = 'buyer' | 'seller'
+export type NextAction =
+  | 'ship'
+  | 'wait_for_shipping'
+  | 'receive_and_review'
+  | 'wait_for_receive'
+  | 'seller_review'
+  | 'wait_for_seller_review'
+  | 'none'
+export type Rating = 'good' | 'normal' | 'bad'
+
+export type Party = { id: string; displayName: string }
+
+export type Transaction = {
+  id: string
+  status: TransactionStatus
+  price: number
+  shippingMethod: ShippingMethod
+  paymentMethod: 'mock'
+  item: { id: string; title: string; price: number; status: ItemStatus; thumbnailUrl: string | null; listedAt: string | null }
+  buyer: Party
+  seller: Party
+  purchasedAt: string
+  shippedAt: string | null
+  receivedAt: string | null
+  sellerReviewedAt: string | null
+  completedAt: string | null
+  myRole: TransactionRole
+  nextAction: NextAction
+}
+
+export type Review = {
+  id: string
+  rating: Rating
+  comment: string
+  reviewerRole: TransactionRole
+  reviewer: Party
+  createdAt: string
+}
+
+export type TransactionResponse = { transaction: Transaction }
+export type TransactionDetailResponse = { transaction: Transaction; reviews: Review[] }

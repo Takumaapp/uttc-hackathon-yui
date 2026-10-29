@@ -1,4 +1,5 @@
-// 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の商品なら購入ボタン（まだ押せない）。
+// 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。
+// 取引の当事者（買い手・出品者）には「取引画面へ」も出す。
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
@@ -62,7 +63,10 @@ export function ItemDetailScreen() {
   return (
     <main className="screen tabbed detail">
       <PageHeader title="商品詳細" back />
-      <Carousel urls={photos.map((p) => p.url)} />
+      <div className="detail-media">
+        <Carousel urls={photos.map((p) => p.url)} />
+        {item.status === 'sold' && <span className="ph-sold big">SOLD</span>}
+      </div>
 
       <section className="stack-s">
         <div className="price-row">
@@ -113,7 +117,7 @@ export function ItemDetailScreen() {
           </span>
           <span>
             <span className="li-t">{item.seller.displayName}</span>
-            <span className="muted"> 良い評価 {item.seller.reviewSummary.good}件</span>
+            <span className="muted"> 良い {item.seller.reviewSummary.good} ・ 普通 {item.seller.reviewSummary.normal} ・ 悪い {item.seller.reviewSummary.bad}</span>
           </span>
         </div>
       </section>
@@ -141,10 +145,19 @@ export function ItemDetailScreen() {
               </button>
             )}
           </>
+        ) : item.status === 'listed' ? (
+          <Link to={`/items/${item.id}/purchase`} className="btn primary block">
+            購入手続きへ
+          </Link>
         ) : (
           <button type="button" className="btn primary block" disabled>
-            {item.status === 'sold' ? '売り切れました' : '購入へ（次のPRで作ります）'}
+            売り切れました
           </button>
+        )}
+        {item.transactionId && (
+          <Link to={`/transactions/${item.transactionId}`} className="btn secondary block">
+            取引画面へ
+          </Link>
         )}
       </div>
     </main>

@@ -285,11 +285,16 @@ func (r *PostgresRepository) GetItem(ctx context.Context, id uuid.UUID, viewerID
 			ID:            row.SellerID,
 			DisplayName:   row.SellerDisplayName,
 			AvatarURL:     row.SellerAvatarUrl,
-			ReviewSummary: ReviewSummary{Good: int(row.SellerGood), Bad: int(row.SellerBad)},
+			ReviewSummary: ReviewSummary{Good: int(row.SellerGood), Normal: int(row.SellerNormal), Bad: int(row.SellerBad)},
 		},
 		LikeCount: int(row.LikeCount),
 		LikedByMe: row.LikedByMe,
 		CreatedAt: row.CreatedAt.UTC(),
+	}
+	// 取引の当事者でなければ、SQL が「全部 0 の UUID」を返す（item.sql の GetItemDetail）
+	if row.MyTransactionID != uuid.Nil {
+		txID := row.MyTransactionID
+		d.TransactionID = &txID
 	}
 	if row.ColorCode != nil && row.ColorName != nil && row.ColorHex != nil {
 		d.Color = &ColorRef{Code: *row.ColorCode, NameJa: *row.ColorName, Hex: *row.ColorHex}

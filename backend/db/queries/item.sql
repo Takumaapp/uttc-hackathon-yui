@@ -180,7 +180,13 @@ SELECT
     i.listed_at, i.created_at, i.hidden_at,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
+    (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'normal')::integer AS seller_normal,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'bad')::integer  AS seller_bad,
+    -- 見ている人がこの商品の取引の当事者（買い手か出品者）なら、その取引 ID（取引画面へのリンク用）。読み取り専用の例外。
+    -- sqlc はサブクエリが NULL になりうるのを見分けられないので、取引がなければ「全部 0 の UUID」を返す
+    COALESCE((SELECT t.id FROM transactions t
+              WHERE t.item_id = i.id AND sqlc.narg(viewer_id)::uuid IN (t.buyer_id, t.seller_id)),
+             '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS my_transaction_id,
     (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
     EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me
 FROM items i
@@ -253,3 +259,22 @@ WHERE i.seller_id = sqlc.arg(seller_id)
        OR (i.created_at, i.id) < (sqlc.narg(cursor_created_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
 ORDER BY i.created_at DESC, i.id DESC
 LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: MarkItemSold :one
+-- 購入（POST /api/items/{itemId}/purchase）。transaction の usecase が始めた DB トランザクションの中で呼ばれる
+-- （architecture.md「書き込みの例外」）。「出品中・非表示でない・買う人の商品でない」ときだけ sold にする。
+-- 同時に 2 人が買っても、WHERE status = 'listed' のおかげで 2 人目は 0 行（行なし）になる。
+UPDATE items
+SET status  = 'sold',
+    sold_at = now()
+WHERE id = sqlc.arg(id)
+  AND status = 'listed'
+  AND hidden_at IS NULL
+  AND seller_id <> sqlc.arg(buyer_id)
+RETURNING id, seller_id, price, shipping_method;
+
+-- name: GetItemSaleState :one
+-- MarkItemSold が 0 行だったときに「なぜ買えないか」（ない・自分の商品・売り切れなど）を見分けるために読む。
+SELECT seller_id, status, hidden_at
+FROM items
+WHERE id = sqlc.arg(id);
