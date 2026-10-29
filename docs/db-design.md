@@ -323,11 +323,13 @@
 | reviewer_id | uuid | NOT NULL, FK → users | 評価した人 |
 | reviewee_id | uuid | NOT NULL, FK → users | 評価された人 |
 | reviewer_role | text | NOT NULL, `buyer` / `seller` | 評価した人の立場 |
-| rating | text | NOT NULL, `good` / `bad` | 良かった / 残念だった（今のメルカリと同じ 2 択） |
+| rating | text | NOT NULL, `good` / `normal` / `bad` | 良い / 普通 / 悪い（requirements.md の 3 段階。006 で 2 択から変更） |
 | comment | text | NOT NULL, 300 文字まで | コメント |
 | created_at | timestamptz | NOT NULL | |
 
 `UNIQUE (transaction_id, reviewer_role)`：1 つの取引で、買い手・出品者がそれぞれ 1 回だけ評価できます。
+
+`FOREIGN KEY (transaction_id, tx_buyer_id, tx_seller_id) REFERENCES transactions (id, buyer_id, seller_id)`（006）：`tx_buyer_id`・`tx_seller_id` は `reviewer_role` から DB が自動で計算する列（GENERATED）。**評価した人・された人がその取引の買い手と出品者でなければ入らない**ので、「評価は実際に取引した相手しか付けられない」を DB が保証します。
 
 ### 1.14 dm_threads / dm_messages（DM）
 
@@ -846,3 +848,16 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - **005_item_hidden_at**：`items.hidden_at` と制約 `items_hidden_not_listed` を追加。`DELETE /api/items/{itemId}` は、取引・DM の履歴がなければ行ごと消し（写真の行・いいねは CASCADE で消える）、あれば消さずに `hidden_at` を入れる（requirements.md「出品の取り下げ」）。出品中なら同時にスタンバイに戻す。取引の画面からは引き続き参照できる。**購入の API を作るときは `hidden_at IS NULL` も確かめること。**
 - **item_media の使い方**：`storage_path` は `media/{ownerId}/{mediaId}.{jpg|png|webp|mp4|mov|webm}`。`POST /media/upload-urls` で `pending` の行を作り、`complete` でファイルを確かめて `uploaded` にし、`size_bytes` を実際の大きさに直す。商品に紐づけるのは `uploaded` の自分のものだけ。写真の並べ替え・入れかえは「いったん全部はずして付け直す」（`(item_id, position)` の UNIQUE とぶつからないように、同じトランザクションの中で）。
 - **手元の開発**：`STORAGE_BACKEND=local` のときファイルは `backend/.local-media/` に置く（Git に載せない）。表示用 URL は `{PUBLIC_BASE_URL}/api/dev-media/{storage_path}`。DB には場所（パス）だけを持つ方針どおり、置き場所を変えても DB は直さなくてよい。
+
+## 追記（2026-10-29）：購入・取引の PR で足したもの
+
+- **006_transaction_reviews**：
+  - `reviews.rating` を `good` / `normal` / `bad` の 3 段階にした（requirements.md「取引の評価」。001 は 2 択だった）。
+  - `transactions` に `UNIQUE (id, buyer_id, seller_id)`、`reviews` に自動計算の列 `tx_buyer_id`・`tx_seller_id` と外部キー `reviews_parties_fk` を足した。当事者以外の評価は DB が断る（requirements.md のリスク表「評価は実際に取引した相手しか付けられない（DB で保証）」）。
+- **購入の流れ**：transaction の usecase が DB トランザクションを始め（`platform/database.InTx`。context に入れて渡す）、その中で
+  1. item の `MarkItemSold`：`UPDATE items SET status = 'sold', sold_at = now() WHERE id = ? AND status = 'listed' AND hidden_at IS NULL AND seller_id <> 買う人`。0 行なら買えない（同時に 2 人が押しても 1 人だけが成功する。10 人同時のテストで確認）。理由（ない・自分の商品・売り切れ）は `GetItemSaleState` で見分ける。
+  2. `transactions` に価格・配送方法を写して 1 行入れる。
+  3. 出品者への通知を 1 行入れる。
+- **状態を進める**（発送・受取評価・出品者評価）も `UPDATE ... WHERE status = '前の状態'` で行い、0 行なら 409。評価の行と通知も同じトランザクションの中。
+- **notifications**：取引の各段階で 1 行ずつ入れる（type は `transaction` / `review`、`dedupe_key` は `tx:{取引ID}:{purchased|shipped|received|completed}`）。一覧・既読の API と画面はまだ。
+- **住所・支払い方法の列は作っていない**：疑似決済だけで、配送先は画面にデモ用の固定の住所を出すだけ（本物の住所を持つときに列かテーブルを足す）。

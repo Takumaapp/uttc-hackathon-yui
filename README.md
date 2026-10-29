@@ -29,6 +29,7 @@ docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/002_
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/003_user_demand_opt_out.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/004_item_save_weight.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/005_item_hidden_at.up.sql
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/006_transaction_reviews.up.sql
 # サンプルデータ（ユーザー 6 人・商品 17 件・いいね・検索ログ）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
 ```
@@ -114,6 +115,13 @@ curl localhost:8080/api/users/me
 ```sh
 cd backend
 go vet ./... && go test ./...
+```
+
+本物の DB を使うテスト（同時に 10 人が同じ商品を買っても 1 人だけ成功する・当事者以外は評価できない）は、環境変数 `TEST_DATABASE_URL` があるときだけ動きます（ないと飛ばします。作った行は最後に消します）：
+
+```sh
+cd backend
+TEST_DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" go test ./internal/transaction/
 ```
 
 **SQL を変えたとき**は、`backend/` で sqlc を動かして Go コードを作り直します（`docs/architecture.md` の「sqlc の動かし方」）。

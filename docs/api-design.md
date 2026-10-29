@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-29 ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-29（購入・取引の PR） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -43,7 +43,7 @@
 
 ```json
 { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "bio": "",
-  "reviewSummary": { "good": 12, "bad": 0 } }
+  "reviewSummary": { "good": 12, "normal": 1, "bad": 0 } }
 ```
 
 **ItemSummary**（一覧用）
@@ -68,8 +68,8 @@
     { "id": "m-1", "type": "photo", "url": "https://...", "position": 0 },
     { "id": "m-9", "type": "video", "url": "https://...", "thumbnailUrl": "https://...", "durationSec": 42, "position": 1 }
   ],
-  "seller": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "reviewSummary": { "good": 12, "bad": 0 } },
-  "likeCount": 3, "likedByMe": false, "isMine": false,
+  "seller": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "reviewSummary": { "good": 12, "normal": 1, "bad": 0 } },
+  "likeCount": 3, "likedByMe": false, "isMine": false, "transactionId": null,
   "listedAt": "2026-10-26T03:00:00Z" }
 ```
 
@@ -594,11 +594,17 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
                    "myRole": "buyer", "nextAction": "wait_for_shipping" } }
 ```
 
-エラー：404、409 `ITEM_NOT_AVAILABLE`（売り切れ・スタンバイ）、409 `CANNOT_BUY_OWN_ITEM`
+エラー：404（ない・非表示・他人のスタンバイ品や停止中の商品。詳細 API と同じく存在を見せない）、409 `ITEM_NOT_AVAILABLE`（売り切れ）、409 `CANNOT_BUY_OWN_ITEM`、403 `USER_NOT_REGISTERED`、400（`paymentMethod` が `mock` 以外。省略したら `mock`）
+
+- 出品者への `transaction` 通知（「商品が購入されました」）も同じ DB トランザクションの中で入れる。
+- 配送先の住所はまだ持たない（画面にデモ用の固定の住所を出すだけ）。支払いは疑似決済だけ（`paymentMethod: "mock"`。DB には保存せず、レスポンスでは常に `"mock"`）。
 
 #### `GET /users/me/transactions?role=buyer|seller&status=active|completed`
 
 レスポンス：`{ "items": [Transaction], "nextCursor": null }`
+
+- `role` は必須（ないと 400 `"role": "required"`）。`status` を省くと全部。購入した時刻の新しい順。`limit`（既定 20・最大 50）・`cursor` で続きを読む。
+- 非表示にした商品の取引もここと取引画面には出る。
 
 #### `GET /transactions/{txId}` — 取引画面
 
@@ -620,7 +626,10 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 { "transaction": { "...": "...", "status": "received" }, "review": { "id": "r-1", "rating": "good" } }
 ```
 
-エラー：403、409 `INVALID_TRANSACTION_STATE`、400（rating が `good/bad` 以外）
+エラー：403（出品者が呼んだ）、409 `INVALID_TRANSACTION_STATE`（まだ発送されていない・評価済み）、400（`rating` がない・`good/normal/bad` 以外 → `"rating": "required"/"invalid"`、`comment` が 300 文字より長い → `"too_long"`）
+
+- 評価は 3 段階（`good` 良い / `normal` 普通 / `bad` 悪い。requirements.md）。`comment` は省略できる（前後の空白は取る）。
+- 出品者に `review` 通知（「購入者から評価が届きました」）。チェックの順番：当事者か（404）→ 立場（403）→ 入力（400）→ 状態（409）。
 
 #### `POST /transactions/{txId}/seller-review` — 買い手を評価して取引完了（出品者）
 
@@ -628,7 +637,15 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 { "rating": "good", "comment": "ありがとうございました" }
 ```
 
-レスポンス 200：`{ "transaction": {..., "status": "completed"}, "review": {...} }`。エラー：同上
+レスポンス 200：`{ "transaction": {..., "status": "completed"}, "review": {...} }`。エラー：同上（403 は買い手が呼んだとき、409 は受取評価の前）。買い手に `review` 通知（「出品者から評価が届きました」）。
+
+**Transaction の形**（購入の例に足したもの）：`shippingMethod`（購入時の配送方法）、`paymentMethod`（いつも `"mock"`）、`sellerReviewedAt`。`item.price` は取引の価格（購入時のもの）。
+
+**Review の形**：`{ "id", "rating": "good|normal|bad", "comment", "reviewerRole": "buyer|seller", "reviewer": { "id", "displayName" }, "createdAt" }`
+
+**通知**（4.8。いまは行を入れるだけで、一覧の API と画面はまだ）：購入 → 出品者に `transaction`、発送 → 買い手に `transaction`、受取評価 → 出品者に `review`、出品者評価 → 買い手に `review`。`linkPath` は `/transactions/{id}`、`dedupe_key` は `tx:{id}:purchased` などで、同じ通知は 2 回入らない。
+
+**商品詳細とのつながり**：`GET /items/{itemId}` の ItemDetail に `transactionId` を足した（見ている人がその商品の取引の買い手か出品者なら取引 ID、それ以外は null）。`seller.reviewSummary` は `{ good, normal, bad }`。
 
 ### 4.10 DM（買い手からのみ開始）
 
