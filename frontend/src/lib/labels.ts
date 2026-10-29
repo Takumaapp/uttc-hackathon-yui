@@ -1,6 +1,6 @@
 // 画面に出す日本語の言葉（docs/db-design.md「用語の対応」）。
 
-import type { GenderTarget, ItemStatus, ShippingMethod } from './types'
+import type { GenderTarget, ItemStatus, Rating, ShippingMethod, TransactionRole, TransactionStatus } from './types'
 
 /** 商品の状態（メルカリと同じ 6 段階。数字が小さいほど良い） */
 export const conditionLabels: Record<number, string> = {
@@ -68,4 +68,37 @@ const fieldMessages: Record<string, Record<string, string>> = {
 /** サーバーの fields の 1 つを、画面に出す日本語にする */
 export function fieldErrorMessage(field: string, reason: string): string {
   return fieldMessages[field]?.[reason] ?? reasonMessages[reason] ?? `入力内容を確認してください（${reason}）。`
+}
+
+/** 取引の状態（見ている人の立場で言い方を変える） */
+export function transactionStatusLabel(status: TransactionStatus, role: TransactionRole): string {
+  switch (status) {
+    case 'purchased':
+      return role === 'seller' ? '発送してください' : '発送待ち'
+    case 'shipped':
+      return role === 'buyer' ? '受け取り評価をしてください' : '受け取り待ち'
+    case 'received':
+      return role === 'seller' ? '購入者を評価してください' : '出品者の評価待ち'
+    case 'completed':
+      return '取引完了'
+  }
+}
+
+/** 評価（良い・普通・悪いの 3 段階） */
+export const ratingLabels: Record<Rating, { mark: string; label: string }> = {
+  good: { mark: '◎', label: '良い' },
+  normal: { mark: '○', label: '普通' },
+  bad: { mark: '△', label: '悪い' },
+}
+
+/** 日時を「10/26 14:02」の形にする（日本時間） */
+export function shortDateTime(iso: string | null): string {
+  if (!iso) return ''
+  return new Date(iso).toLocaleString('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
