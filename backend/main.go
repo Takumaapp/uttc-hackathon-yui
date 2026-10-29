@@ -15,12 +15,14 @@ import (
 	"github.com/uttc-hackathon/backend/internal/ai"
 	"github.com/uttc-hackathon/backend/internal/demand"
 	"github.com/uttc-hackathon/backend/internal/item"
+	"github.com/uttc-hackathon/backend/internal/notification"
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/config"
 	"github.com/uttc-hackathon/backend/internal/platform/database"
 	"github.com/uttc-hackathon/backend/internal/platform/gemini"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
 	"github.com/uttc-hackathon/backend/internal/platform/storage"
+	"github.com/uttc-hackathon/backend/internal/transaction"
 	"github.com/uttc-hackathon/backend/internal/user"
 )
 
@@ -76,10 +78,16 @@ func run() error {
 	aiRepo := ai.NewRepository(pool)
 	// item は「uid → users.id」を user の usecase に、「AI の下書きのジョブが使えるか」を ai に頼む
 	// （architecture.md「モジュール同士のきまり」）。ai は item を使うので、item には ai の小さな部品（JobChecker）だけを渡す
-	itemUsecase := item.NewUsecase(item.NewRepository(pool), userUsecase, store, ai.NewJobChecker(aiRepo))
+	itemRepo := item.NewRepository(pool)
+	itemUsecase := item.NewUsecase(itemRepo, userUsecase, store, ai.NewJobChecker(aiRepo))
 	itemHandler := item.NewHandler(itemUsecase)
 	demandHandler := demand.NewHandler(demand.NewUsecase(demand.NewRepository(pool)))
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
+	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
+	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
+	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
+	txHandler := transaction.NewHandler(transaction.NewUsecase(
+		transaction.NewRepository(pool), itemRepo, userUsecase, notification.NewWriter(pool), store))
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -99,6 +107,12 @@ func run() error {
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
+	mux.Handle("POST /api/items/{itemId}/purchase", requireAuth(http.HandlerFunc(txHandler.Purchase)))
+	mux.Handle("GET /api/users/me/transactions", requireAuth(http.HandlerFunc(txHandler.ListMine)))
+	mux.Handle("GET /api/transactions/{txId}", requireAuth(http.HandlerFunc(txHandler.Get)))
+	mux.Handle("POST /api/transactions/{txId}/ship", requireAuth(http.HandlerFunc(txHandler.Ship)))
+	mux.Handle("POST /api/transactions/{txId}/receive", requireAuth(http.HandlerFunc(txHandler.Receive)))
+	mux.Handle("POST /api/transactions/{txId}/seller-review", requireAuth(http.HandlerFunc(txHandler.SellerReview)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	// TODO(認証): デプロイ前に Cloud Scheduler の OIDC トークン確認で守る（いまは誰でも呼べる）

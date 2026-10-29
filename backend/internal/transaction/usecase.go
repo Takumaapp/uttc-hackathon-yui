@@ -1,0 +1,404 @@
+package transaction
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/uttc-hackathon/backend/internal/item"
+	"github.com/uttc-hackathon/backend/internal/notification"
+)
+
+// Repository は usecase が DB に頼むこと（transactions・reviews）。テストでは偽物に差し替える。
+type Repository interface {
+	// InTx は fn を 1 つの DB トランザクションの中で動かす（fn に渡す context にトランザクションが入る）。
+	InTx(ctx context.Context, fn func(ctx context.Context) error) error
+	// Create は取引を作り、その ID を返す。
+	Create(ctx context.Context, sold item.SoldItem, buyerID uuid.UUID) (uuid.UUID, error)
+	// Get は取引 1 件を返す。なければ ErrNotFound。
+	Get(ctx context.Context, id uuid.UUID) (Record, error)
+	// List は自分の取引を新しい順に最大 p.Limit 件返す。
+	List(ctx context.Context, p ListParams) ([]Record, error)
+	// Advance は取引の状態が from のときだけ、次の状態に進める。進めたら true（ほかの人が先に進めていたら false）。
+	Advance(ctx context.Context, id uuid.UUID, from string) (bool, error)
+	// CreateReview は評価を入れる。同じ取引・同じ立場の評価がすでにあれば ErrAlreadyReviewed。
+	CreateReview(ctx context.Context, r NewReview) (uuid.UUID, error)
+	// Reviews は取引の評価を古い順に返す。
+	Reviews(ctx context.Context, txID uuid.UUID) ([]Review, error)
+}
+
+// Items は商品を売り切れにするもの（item の PostgresRepository.SellTo）。
+// context に DB トランザクションが入っていれば、その中で動く。
+type Items interface {
+	SellTo(ctx context.Context, itemID, buyerID uuid.UUID) (item.SoldItem, error)
+}
+
+// UserDirectory は「Firebase の uid → users.id」（user の usecase が満たす。item と同じ）。
+type UserDirectory interface {
+	UserIDByFirebaseUID(ctx context.Context, uid string) (id uuid.UUID, found bool, err error)
+}
+
+// Notifier は通知を入れるもの（notification.Writer）。
+type Notifier interface {
+	Notify(ctx context.Context, n notification.New) error
+}
+
+// URLs は保存場所 → 画面に出す URL（platform/storage の Storage が満たす）。
+type URLs interface {
+	PublicURL(key string) string
+}
+
+type Usecase struct {
+	repo   Repository
+	items  Items
+	users  UserDirectory
+	notify Notifier
+	urls   URLs
+}
+
+func NewUsecase(repo Repository, items Items, users UserDirectory, notify Notifier, urls URLs) *Usecase {
+	return &Usecase{repo: repo, items: items, users: users, notify: notify, urls: urls}
+}
+
+// Purchase は商品を買う（POST /api/items/{itemId}/purchase。疑似決済）。
+// 「商品を sold にする」「取引を作る」「出品者に通知する」を 1 つの DB トランザクションで行う。
+func (u *Usecase) Purchase(ctx context.Context, uid, itemID string, in PurchaseInput) (Transaction, error) {
+	if in.PaymentMethod != nil && *in.PaymentMethod != PaymentMock {
+		return Transaction{}, &ValidationError{Fields: map[string]string{"paymentMethod": "invalid"}}
+	}
+	buyerID, err := u.userID(ctx, uid)
+	if err != nil {
+		return Transaction{}, err
+	}
+	id, err := uuid.Parse(itemID)
+	if err != nil {
+		return Transaction{}, ErrNotFound
+	}
+
+	var rec Record
+	err = u.repo.InTx(ctx, func(ctx context.Context) error {
+		sold, err := u.items.SellTo(ctx, id, buyerID)
+		switch {
+		case errors.Is(err, item.ErrNotFound):
+			return ErrNotFound
+		case errors.Is(err, item.ErrOwnItem):
+			return errCannotBuyOwnItem
+		case errors.Is(err, item.ErrNotAvailable):
+			return errItemNotAvailable
+		case err != nil:
+			return fmt.Errorf("sell item: %w", err)
+		}
+		txID, err := u.repo.Create(ctx, sold, buyerID)
+		if err != nil {
+			return fmt.Errorf("create transaction: %w", err)
+		}
+		if rec, err = u.repo.Get(ctx, txID); err != nil {
+			return err
+		}
+		return u.notify.Notify(ctx, notification.New{
+			UserID:    sold.SellerID,
+			Type:      notification.TypeTransaction,
+			Title:     "商品が購入されました",
+			Body:      fmt.Sprintf("「%s」が購入されました。発送の準備をして、発送したら取引画面で知らせてください。", rec.Transaction.Item.Title),
+			LinkPath:  linkPath(txID),
+			DedupeKey: "tx:" + txID.String() + ":purchased",
+		})
+	})
+	if err != nil {
+		return Transaction{}, err
+	}
+	return u.view(rec, buyerID), nil
+}
+
+// Get は取引画面（GET /api/transactions/{txId}）。当事者以外には 404。
+func (u *Usecase) Get(ctx context.Context, uid, txID string) (Transaction, []Review, error) {
+	me, rec, err := u.load(ctx, uid, txID)
+	if err != nil {
+		return Transaction{}, nil, err
+	}
+	reviews, err := u.repo.Reviews(ctx, rec.Transaction.ID)
+	if err != nil {
+		return Transaction{}, nil, err
+	}
+	return u.view(rec, me), reviews, nil
+}
+
+// List は自分の取引（GET /api/users/me/transactions）。
+func (u *Usecase) List(ctx context.Context, uid string, p ListParams) (ListResult, error) {
+	me, err := u.userID(ctx, uid)
+	if err != nil {
+		return ListResult{}, err
+	}
+	p.UserID = me
+	limit := p.Limit
+	p.Limit = limit + 1 // 1 件多く読んで「続きがあるか」を知る
+	recs, err := u.repo.List(ctx, p)
+	if err != nil {
+		return ListResult{}, err
+	}
+	res := ListResult{Items: make([]Transaction, 0, len(recs))}
+	if len(recs) > limit {
+		recs = recs[:limit]
+		last := recs[len(recs)-1].Transaction
+		c := EncodeCursor(Cursor{PurchasedAt: last.PurchasedAt, ID: last.ID})
+		res.NextCursor = &c
+	}
+	for _, r := range recs {
+		res.Items = append(res.Items, u.view(r, me))
+	}
+	return res, nil
+}
+
+// Ship は「発送しました」（出品者。POST /api/transactions/{txId}/ship）。買い手に通知する。
+func (u *Usecase) Ship(ctx context.Context, uid, txID string) (Transaction, error) {
+	me, rec, err := u.load(ctx, uid, txID)
+	if err != nil {
+		return Transaction{}, err
+	}
+	t := rec.Transaction
+	if roleOf(t, me) != RoleSeller {
+		return Transaction{}, ErrForbidden
+	}
+	if t.Status != StatusPurchased {
+		return Transaction{}, errInvalidState
+	}
+	err = u.repo.InTx(ctx, func(ctx context.Context) error {
+		if err := u.advance(ctx, t.ID, StatusPurchased); err != nil {
+			return err
+		}
+		return u.notify.Notify(ctx, notification.New{
+			UserID:    t.Buyer.ID,
+			Type:      notification.TypeTransaction,
+			Title:     "商品が発送されました",
+			Body:      fmt.Sprintf("「%s」が発送されました。届いたら取引画面で受け取りの評価をしてください。", t.Item.Title),
+			LinkPath:  linkPath(t.ID),
+			DedupeKey: "tx:" + t.ID.String() + ":shipped",
+		})
+	})
+	if err != nil {
+		return Transaction{}, err
+	}
+	return u.reload(ctx, t.ID, me)
+}
+
+// Receive は「受け取りました」＋ 出品者の評価（買い手。POST /api/transactions/{txId}/receive）。出品者に通知する。
+func (u *Usecase) Receive(ctx context.Context, uid, txID string, in ReviewInput) (Transaction, Review, error) {
+	return u.review(ctx, uid, txID, in, reviewStep{
+		role: RoleBuyer, from: StatusShipped,
+		notifyTitle: "購入者から評価が届きました",
+		notifyBody:  "「%s」の受け取りの評価が届きました。購入者を評価すると取引が完了します。",
+		dedupe:      "received",
+	})
+}
+
+// SellerReview は買い手を評価して取引完了（出品者。POST /api/transactions/{txId}/seller-review）。買い手に通知する。
+func (u *Usecase) SellerReview(ctx context.Context, uid, txID string, in ReviewInput) (Transaction, Review, error) {
+	return u.review(ctx, uid, txID, in, reviewStep{
+		role: RoleSeller, from: StatusReceived,
+		notifyTitle: "出品者から評価が届きました",
+		notifyBody:  "「%s」の取引が完了しました。ありがとうございました。",
+		dedupe:      "completed",
+	})
+}
+
+// reviewStep は「評価して状態を進める」2 つの手順（受取評価・出品者評価）の違い。
+type reviewStep struct {
+	role        string // 評価できる立場
+	from        string // この状態のときだけできる
+	notifyTitle string
+	notifyBody  string // %s に商品名が入る
+	dedupe      string
+}
+
+func (u *Usecase) review(ctx context.Context, uid, txID string, in ReviewInput, step reviewStep) (Transaction, Review, error) {
+	me, rec, err := u.load(ctx, uid, txID)
+	if err != nil {
+		return Transaction{}, Review{}, err
+	}
+	t := rec.Transaction
+	if roleOf(t, me) != step.role {
+		return Transaction{}, Review{}, ErrForbidden
+	}
+	rating, comment, err := validateReview(in)
+	if err != nil {
+		return Transaction{}, Review{}, err
+	}
+	if t.Status != step.from {
+		return Transaction{}, Review{}, errInvalidState
+	}
+
+	reviewer, reviewee := t.Buyer, t.Seller
+	if step.role == RoleSeller {
+		reviewer, reviewee = t.Seller, t.Buyer
+	}
+	var review Review
+	err = u.repo.InTx(ctx, func(ctx context.Context) error {
+		if err := u.advance(ctx, t.ID, step.from); err != nil {
+			return err
+		}
+		id, err := u.repo.CreateReview(ctx, NewReview{
+			TransactionID: t.ID, ReviewerID: reviewer.ID, RevieweeID: reviewee.ID,
+			ReviewerRole: step.role, Rating: rating, Comment: comment,
+		})
+		if errors.Is(err, ErrAlreadyReviewed) {
+			return errInvalidState
+		}
+		if err != nil {
+			return fmt.Errorf("create review: %w", err)
+		}
+		reviews, err := u.repo.Reviews(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		for _, r := range reviews {
+			if r.ID == id {
+				review = r
+			}
+		}
+		return u.notify.Notify(ctx, notification.New{
+			UserID:    reviewee.ID,
+			Type:      notification.TypeReview,
+			Title:     step.notifyTitle,
+			Body:      fmt.Sprintf(step.notifyBody, t.Item.Title),
+			LinkPath:  linkPath(t.ID),
+			Payload:   map[string]any{"rating": rating},
+			DedupeKey: "tx:" + t.ID.String() + ":" + step.dedupe,
+		})
+	})
+	if err != nil {
+		return Transaction{}, Review{}, err
+	}
+	tx, err := u.reload(ctx, t.ID, me)
+	return tx, review, err
+}
+
+// validateReview は評価の入力を確かめる。コメントは前後の空白を取り、省略なら ""。
+func validateReview(in ReviewInput) (rating, comment string, err error) {
+	errs := map[string]string{}
+	switch {
+	case in.Rating == nil:
+		errs["rating"] = "required"
+	case !slices.Contains(ratings, *in.Rating):
+		errs["rating"] = "invalid"
+	default:
+		rating = *in.Rating
+	}
+	if in.Comment != nil {
+		comment = strings.TrimSpace(*in.Comment)
+		if utf8.RuneCountInString(comment) > maxCommentLength {
+			errs["comment"] = "too_long"
+		}
+	}
+	if len(errs) > 0 {
+		return "", "", &ValidationError{Fields: errs}
+	}
+	return rating, comment, nil
+}
+
+// advance は状態を from から次へ進める。ほかのリクエストが先に進めていたら 409。
+func (u *Usecase) advance(ctx context.Context, id uuid.UUID, from string) error {
+	ok, err := u.repo.Advance(ctx, id, from)
+	if err != nil {
+		return fmt.Errorf("advance transaction: %w", err)
+	}
+	if !ok {
+		return errInvalidState
+	}
+	return nil
+}
+
+// load はログイン中の人と取引を読む。当事者でなければ ErrNotFound（存在を見せない）。
+func (u *Usecase) load(ctx context.Context, uid, txID string) (uuid.UUID, Record, error) {
+	me, err := u.userID(ctx, uid)
+	if err != nil {
+		return uuid.Nil, Record{}, err
+	}
+	id, err := uuid.Parse(txID)
+	if err != nil {
+		return uuid.Nil, Record{}, ErrNotFound
+	}
+	rec, err := u.repo.Get(ctx, id)
+	if err != nil {
+		return uuid.Nil, Record{}, err
+	}
+	if roleOf(rec.Transaction, me) == "" {
+		return uuid.Nil, Record{}, ErrNotFound
+	}
+	return me, rec, nil
+}
+
+func (u *Usecase) reload(ctx context.Context, id, me uuid.UUID) (Transaction, error) {
+	rec, err := u.repo.Get(ctx, id)
+	if err != nil {
+		return Transaction{}, err
+	}
+	return u.view(rec, me), nil
+}
+
+// view は取引を「me から見た形」にする（立場・次にすること・サムネイルの URL）。
+func (u *Usecase) view(rec Record, me uuid.UUID) Transaction {
+	t := rec.Transaction
+	t.PaymentMethod = PaymentMock
+	t.MyRole = roleOf(t, me)
+	t.NextAction = NextAction(t.Status, t.MyRole)
+	if rec.ThumbnailPath != "" {
+		s := u.urls.PublicURL(rec.ThumbnailPath)
+		t.Item.ThumbnailURL = &s
+	}
+	return t
+}
+
+// roleOf は me がこの取引の買い手か出品者か（どちらでもなければ ""）。
+func roleOf(t Transaction, me uuid.UUID) string {
+	switch me {
+	case t.Buyer.ID:
+		return RoleBuyer
+	case t.Seller.ID:
+		return RoleSeller
+	default:
+		return ""
+	}
+}
+
+// NextAction は、その立場の人が次にすること（api-design.md 4.9）。
+func NextAction(status, role string) string {
+	seller := role == RoleSeller
+	switch status {
+	case StatusPurchased:
+		if seller {
+			return ActionShip
+		}
+		return ActionWaitForShipping
+	case StatusShipped:
+		if seller {
+			return ActionWaitForReceive
+		}
+		return ActionReceiveAndReview
+	case StatusReceived:
+		if seller {
+			return ActionSellerReview
+		}
+		return ActionWaitForSellerReview
+	default:
+		return ActionNone
+	}
+}
+
+func linkPath(txID uuid.UUID) string { return "/transactions/" + txID.String() }
+
+// userID はログイン中の人のユーザー ID。まだ登録していなければ ErrNotRegistered。
+func (u *Usecase) userID(ctx context.Context, uid string) (uuid.UUID, error) {
+	id, found, err := u.users.UserIDByFirebaseUID(ctx, uid)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("find user: %w", err)
+	}
+	if !found {
+		return uuid.Nil, ErrNotRegistered
+	}
+	return id, nil
+}

@@ -199,9 +199,9 @@ type Detail struct {
 	LikedByMe      bool          `json:"likedByMe"`
 	IsMine         bool          `json:"isMine"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
-	TransactionID  *uuid.UUID    `json:"transactionId"`
-	ListedAt       *time.Time    `json:"listedAt"`
-	CreatedAt      time.Time     `json:"createdAt"`
+	TransactionID *uuid.UUID `json:"transactionId"`
+	ListedAt      *time.Time `json:"listedAt"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 // StoredMedia は DB に入っている、商品に紐づいた写真・動画（URL にする前）。
