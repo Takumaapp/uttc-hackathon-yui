@@ -1,0 +1,339 @@
+// DM のチャット画面（api-design.md 4.10）。2 つの入り方がある：
+//   /dm/:threadId          … すでにあるスレッド
+//   /items/:itemId/dm      … 商品詳細の「出品者にメッセージ」から。スレッドがまだなければ、最初のメッセージを送ったときに作る
+//                            （空のスレッドを作らないため）。すでにあれば /dm/:threadId に置きかえる
+// 開いている間は 5 秒ごとに新しいメッセージだけ（after）を読みに行く。
+// TODO(WebSocket): 段階2 で WebSocket（api-design.md 5 章の dm.message）に置きかえ、定期的な読み込みをやめる。
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ItemMini } from '../components/ItemMini'
+import { PageHeader } from '../components/PageHeader'
+import { api, ApiError } from '../lib/api'
+import { chatTime, threadsForItem } from '../lib/dm'
+import type {
+  DmMessage,
+  DmMessageResponse,
+  DmStartResponse,
+  DmThread,
+  DmThreadResponse,
+  ItemResponse,
+  Me,
+  Page,
+} from '../lib/types'
+
+const POLL_MS = 5000
+const MAX_LENGTH = 1000
+
+/** 画面の上に出す商品と相手（スレッドがまだないときは商品詳細から作る） */
+type Header = {
+  item: { id: string; title: string; price: number | null; thumbnailUrl: string | null }
+  partnerName: string
+  myRole: 'buyer' | 'seller'
+}
+
+export function DmChatScreen({ me }: { me: Me }) {
+  const { threadId, itemId } = useParams()
+  // key で入れ替えると、別のスレッドに移ったときに中の状態がまっさらになる
+  return threadId ? (
+    <ThreadChat key={threadId} me={me} threadId={threadId} />
+  ) : (
+    <NewChat key={itemId} itemId={itemId ?? ''} />
+  )
+}
+
+// ---------- まだスレッドがない（最初のメッセージでスレッドを作る） ----------
+
+function NewChat({ itemId }: { itemId: string }) {
+  const navigate = useNavigate()
+  const [header, setHeader] = useState<Header | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      // すでに始めたスレッドがあれば、そちらを開く
+      const threads = await threadsForItem(itemId)
+      const mine = threads.find((t) => t.myRole === 'buyer')
+      if (mine) {
+        if (alive) navigate(`/dm/${mine.id}`, { replace: true })
+        return
+      }
+      const { item } = await api<ItemResponse>('GET', `/items/${itemId}`)
+      if (!alive) return
+      if (item.isMine) {
+        setError('自分の商品にはメッセージを始められません。メッセージは購入を考えている人から届きます。')
+        return
+      }
+      setHeader({
+        item: { id: item.id, title: item.title, price: item.price, thumbnailUrl: item.media.find((m) => m.type === 'photo')?.url ?? null },
+        partnerName: item.seller.displayName,
+        myRole: 'buyer',
+      })
+    })().catch((err: unknown) => {
+      if (!alive) return
+      if (err instanceof ApiError && err.status === 404) setError('この商品は見つかりませんでした。')
+      else setError(err instanceof Error ? err.message : '読み込めませんでした。')
+    })
+    return () => {
+      alive = false
+    }
+  }, [itemId, navigate])
+
+  async function send(body: string) {
+    const r = await api<DmStartResponse>('POST', `/items/${itemId}/dm-threads`, { firstMessage: body })
+    navigate(`/dm/${r.thread.id}`, { replace: true })
+  }
+
+  return (
+    <ChatLayout header={header} error={error}>
+      {header && (
+        <>
+          <div className="thread">
+            <p className="sys">
+              {header.partnerName}さんへの最初のメッセージを送りましょう。
+              <br />
+              メッセージは買い手（あなた）からだけ始められます。出品者から先に連絡が来ることはありません。
+            </p>
+          </div>
+          <Composer onSend={send} />
+        </>
+      )}
+    </ChatLayout>
+  )
+}
+
+// ---------- すでにあるスレッド ----------
+
+function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
+  const [thread, setThread] = useState<DmThread | null>(null)
+  const [messages, setMessages] = useState<DmMessage[]>([])
+  const [olderCursor, setOlderCursor] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const lastIdRef = useRef<string | null>(null) // いちばん新しいメッセージ（ポーリングの after）
+  const endRef = useRef<HTMLDivElement>(null)
+  const scrollToEnd = useRef(true) // 次の描画で一番下までスクロールするか
+
+  const markRead = useCallback(() => {
+    api<void>('POST', `/dm-threads/${threadId}/read`).catch(() => {
+      // 既読にできなくても画面はそのまま使える（次に開いたときにまた既読にする）
+    })
+  }, [threadId])
+
+  // 新しいメッセージを後ろに足す（同じ ID は足さない：送信の直後とポーリングが重なることがあるため）
+  const append = useCallback((added: DmMessage[]) => {
+    if (added.length === 0) return
+    lastIdRef.current = added[added.length - 1].id
+    scrollToEnd.current = true
+    setMessages((prev) => {
+      const seen = new Set(prev.map((m) => m.id))
+      return [...prev, ...added.filter((m) => !seen.has(m.id))]
+    })
+  }, [])
+
+  // 最初の読み込み：スレッド・最新のメッセージ・既読
+  useEffect(() => {
+    let alive = true
+    Promise.all([
+      api<DmThreadResponse>('GET', `/dm-threads/${threadId}`),
+      api<Page<DmMessage>>('GET', `/dm-threads/${threadId}/messages?limit=30`),
+    ]).then(
+      ([t, page]) => {
+        if (!alive) return
+        setThread(t.thread)
+        setOlderCursor(page.nextCursor)
+        append(page.items)
+        markRead()
+      },
+      (err: unknown) => {
+        if (!alive) return
+        if (err instanceof ApiError && err.status === 404) setError('このメッセージは見つかりませんでした。')
+        else setError(err instanceof Error ? err.message : '読み込めませんでした。')
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [threadId, append, markRead])
+
+  // 5 秒ごとに新しいメッセージだけを読む。相手から届いていたら既読にする
+  useEffect(() => {
+    if (!thread) return
+    let alive = true
+    let busy = false
+    const timer = window.setInterval(async () => {
+      if (busy || document.hidden) return // 画面が裏にあるときは読みに行かない
+      busy = true
+      try {
+        let cursor = lastIdRef.current
+        let gotFromPartner = false
+        for (;;) {
+          const q = cursor ? `after=${cursor}&limit=100` : 'limit=30'
+          const page = await api<Page<DmMessage>>('GET', `/dm-threads/${threadId}/messages?${q}`)
+          if (!alive) return
+          append(page.items)
+          gotFromPartner ||= page.items.some((m) => m.senderId !== me.id)
+          if (!cursor || !page.nextCursor) break
+          cursor = page.nextCursor
+        }
+        if (gotFromPartner) markRead()
+      } catch {
+        // 通信が切れていても、次の回にまた試す
+      } finally {
+        busy = false
+      }
+    }, POLL_MS)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [thread, threadId, me.id, append, markRead])
+
+  // メッセージが増えたら一番下へ
+  useEffect(() => {
+    if (scrollToEnd.current) {
+      endRef.current?.scrollIntoView({ block: 'end' })
+      scrollToEnd.current = false
+    }
+  }, [messages])
+
+  async function loadOlder() {
+    if (!olderCursor) return
+    try {
+      const page = await api<Page<DmMessage>>('GET', `/dm-threads/${threadId}/messages?before=${olderCursor}&limit=30`)
+      setOlderCursor(page.nextCursor)
+      setMessages((prev) => [...page.items, ...prev])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '読み込めませんでした。')
+    }
+  }
+
+  async function send(body: string) {
+    const r = await api<DmMessageResponse>('POST', `/dm-threads/${threadId}/messages`, { body })
+    append([r.message])
+  }
+
+  const header: Header | null = thread && {
+    item: thread.item,
+    partnerName: thread.partner.displayName,
+    myRole: thread.myRole,
+  }
+  return (
+    <ChatLayout header={header} error={error}>
+      {thread && (
+        <>
+          <div className="thread" aria-live="polite">
+            {olderCursor && (
+              <button type="button" className="btn ghost sm" onClick={() => void loadOlder()}>
+                前のメッセージを読む
+              </button>
+            )}
+            {thread.myRole === 'buyer' && !olderCursor && (
+              <p className="sys">このメッセージはあなた（買い手）から始めました。出品者から先に連絡することはできません。</p>
+            )}
+            {messages.map((m) => {
+              const mine = m.senderId === me.id
+              return (
+                <div key={m.id} className={`msg-row ${mine ? 'me' : 'them'}`}>
+                  <p className={`msg ${mine ? 'me' : 'them'}`}>
+                    <span className="visually-hidden">{mine ? 'あなた' : `${thread.partner.displayName}さん`}：</span>
+                    {m.body}
+                  </p>
+                  <time className="msg-time" dateTime={m.createdAt}>
+                    {chatTime(m.createdAt)}
+                  </time>
+                </div>
+              )
+            })}
+            <div ref={endRef} />
+          </div>
+          <Composer onSend={send} />
+        </>
+      )}
+    </ChatLayout>
+  )
+}
+
+// ---------- 共通の部品 ----------
+
+function ChatLayout({ header, error, children }: { header: Header | null; error: string | null; children: ReactNode }) {
+  const title = header ? `${header.partnerName}さんとのメッセージ` : 'メッセージ'
+  return (
+    <main className="screen tabbed chat">
+      <PageHeader title={title} back />
+      {header && (
+        <Link to={`/items/${header.item.id}`} className="mini-link">
+          <ItemMini title={header.item.title} price={header.item.price} thumbnailUrl={header.item.thumbnailUrl} />
+        </Link>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!header && !error && <p className="muted">読み込み中…</p>}
+      {children}
+    </main>
+  )
+}
+
+/** 入力欄。パソコンでは Enter で送信・Shift+Enter で改行。スマホでは Enter は改行で、送信はボタン */
+function Composer({ onSend }: { onSend: (body: string) => Promise<void> }) {
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const body = text.trim()
+  const tooLong = body.length > MAX_LENGTH
+
+  async function submit() {
+    if (!body || tooLong || sending) return
+    setSending(true)
+    setError(null)
+    try {
+      await onSend(body)
+      setText('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '送れませんでした。')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // 日本語の変換中の Enter（isComposing）では送らない。マウスのある端末（パソコン）だけ Enter で送る
+    const desktop = window.matchMedia('(pointer: fine)').matches
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && desktop) {
+      e.preventDefault()
+      void submit()
+    }
+  }
+
+  return (
+    <div className="composer">
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+      {tooLong && <p className="error small">メッセージは{MAX_LENGTH}文字までです（いま{body.length}文字）。</p>}
+      <form
+        className="dm-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="メッセージを入力"
+          aria-label="メッセージ"
+          rows={1}
+        />
+        <button type="submit" className="send-btn" disabled={!body || tooLong || sending} aria-label="送信">
+          ➤
+        </button>
+      </form>
+    </div>
+  )
+}

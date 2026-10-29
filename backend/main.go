@@ -14,6 +14,7 @@ import (
 
 	"github.com/uttc-hackathon/backend/internal/ai"
 	"github.com/uttc-hackathon/backend/internal/demand"
+	"github.com/uttc-hackathon/backend/internal/dm"
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/notification"
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
@@ -86,8 +87,11 @@ func run() error {
 	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
 	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
+	notifier := notification.NewWriter(pool)
 	txHandler := transaction.NewHandler(transaction.NewUsecase(
-		transaction.NewRepository(pool), itemRepo, userUsecase, notification.NewWriter(pool), store))
+		transaction.NewRepository(pool), itemRepo, userUsecase, notifier, store))
+	// DM：スレッドとメッセージは dm の持ち物。相手への通知は notification の Writer に頼む（依存の向きは dm → notification）
+	dmHandler := dm.NewHandler(dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store))
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -113,6 +117,12 @@ func run() error {
 	mux.Handle("POST /api/transactions/{txId}/ship", requireAuth(http.HandlerFunc(txHandler.Ship)))
 	mux.Handle("POST /api/transactions/{txId}/receive", requireAuth(http.HandlerFunc(txHandler.Receive)))
 	mux.Handle("POST /api/transactions/{txId}/seller-review", requireAuth(http.HandlerFunc(txHandler.SellerReview)))
+	mux.Handle("POST /api/items/{itemId}/dm-threads", requireAuth(http.HandlerFunc(dmHandler.Start)))
+	mux.Handle("GET /api/users/me/dm-threads", requireAuth(http.HandlerFunc(dmHandler.ListMine)))
+	mux.Handle("GET /api/dm-threads/{threadId}", requireAuth(http.HandlerFunc(dmHandler.Get)))
+	mux.Handle("GET /api/dm-threads/{threadId}/messages", requireAuth(http.HandlerFunc(dmHandler.Messages)))
+	mux.Handle("POST /api/dm-threads/{threadId}/messages", requireAuth(http.HandlerFunc(dmHandler.Send)))
+	mux.Handle("POST /api/dm-threads/{threadId}/read", requireAuth(http.HandlerFunc(dmHandler.MarkRead)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	// TODO(認証): デプロイ前に Cloud Scheduler の OIDC トークン確認で守る（いまは誰でも呼べる）

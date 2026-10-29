@@ -117,11 +117,11 @@ cd backend
 go vet ./... && go test ./...
 ```
 
-本物の DB を使うテスト（同時に 10 人が同じ商品を買っても 1 人だけ成功する・当事者以外は評価できない）は、環境変数 `TEST_DATABASE_URL` があるときだけ動きます（ないと飛ばします。作った行は最後に消します）：
+本物の DB を使うテスト（同時に 10 人が同じ商品を買っても 1 人だけ成功する・当事者以外は評価できない・DM を同時に始めてもスレッドは 1 つ）は、環境変数 `TEST_DATABASE_URL` があるときだけ動きます（ないと飛ばします。作った行は最後に消します）：
 
 ```sh
 cd backend
-TEST_DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" go test ./internal/transaction/
+TEST_DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" go test ./internal/transaction/ ./internal/dm/
 ```
 
 **SQL を変えたとき**は、`backend/` で sqlc を動かして Go コードを作り直します（`docs/architecture.md` の「sqlc の動かし方」）。

@@ -185,3 +185,24 @@ export type Review = {
 
 export type TransactionResponse = { transaction: Transaction }
 export type TransactionDetailResponse = { transaction: Transaction; reviews: Review[] }
+
+// ---------- DM（api-design.md 4.10） ----------
+
+export type DmRole = 'buyer' | 'seller'
+
+/** DM のスレッド。partner は相手（自分が買い手なら出品者、出品者なら買い手） */
+export type DmThread = {
+  id: string
+  item: { id: string; title: string; price: number | null; status: ItemStatus; thumbnailUrl: string | null; listedAt: string | null }
+  partner: Party
+  myRole: DmRole
+  lastMessageAt: string
+  lastMessage: { body: string; mine: boolean } | null
+  unreadCount: number
+}
+
+export type DmMessage = { id: string; senderId: string; body: string; createdAt: string }
+
+export type DmThreadResponse = { thread: DmThread }
+export type DmStartResponse = { thread: DmThread; message: DmMessage }
+export type DmMessageResponse = { message: DmMessage }
