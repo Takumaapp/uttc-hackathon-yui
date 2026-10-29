@@ -29,7 +29,7 @@ type CreateNotificationParams struct {
 	DedupeKey *string
 }
 
-// notification モジュールの SQL（通知）。いまは「入れる」だけ（一覧・既読の API はまだ）。
+// notification モジュールの SQL（通知）。いまは「入れる」と「まとめて既読にする」だけ（一覧・既読の API はまだ）。
 // 通知を 1 件入れる。同じ (user_id, type, dedupe_key) がすでにあれば何もしない（同じ通知を 2 回送らない）。
 func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) error {
 	_, err := q.db.Exec(ctx, createNotification,
@@ -41,5 +41,23 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		arg.Payload,
 		arg.DedupeKey,
 	)
+	return err
+}
+
+const markReadByLink = `-- name: MarkReadByLink :exec
+UPDATE notifications
+SET read_at = now()
+WHERE user_id = $1 AND type = $2 AND link_path = $3 AND read_at IS NULL
+`
+
+type MarkReadByLinkParams struct {
+	UserID   uuid.UUID
+	Type     string
+	LinkPath *string
+}
+
+// user_id の、種類が type で link_path が同じ未読の通知を既読にする（例：DM のスレッドを開いたら、そのスレッドの DM 通知を既読に）。
+func (q *Queries) MarkReadByLink(ctx context.Context, arg MarkReadByLinkParams) error {
+	_, err := q.db.Exec(ctx, markReadByLink, arg.UserID, arg.Type, arg.LinkPath)
 	return err
 }

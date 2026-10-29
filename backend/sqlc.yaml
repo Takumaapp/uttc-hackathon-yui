@@ -99,3 +99,14 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/dm.sql
+    gen:
+      go:
+        package: dmdb
+        out: internal/dm/dmdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true

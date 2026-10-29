@@ -1,5 +1,6 @@
 // Package notification は通知（notifications テーブル）の持ち主。
-// いまは他のモジュールから「通知を 1 件入れる」ことだけができる（一覧・既読の API と画面はまだ。api-design.md 4.8）。
+// いまは他のモジュールから「通知を 1 件入れる」「同じ画面への通知をまとめて既読にする」ことだけができる
+// （一覧・既読の API と画面はまだ。api-design.md 4.8）。
 package notification
 
 import (
@@ -17,6 +18,7 @@ import (
 const (
 	TypeTransaction = "transaction" // 取引の進み
 	TypeReview      = "review"      // 評価が届いた
+	TypeDMMessage   = "dm_message"  // DM が届いた
 )
 
 // New は入れる通知 1 件。
@@ -64,6 +66,16 @@ func (w *Writer) Notify(ctx context.Context, n New) error {
 		Payload:   b,
 		DedupeKey: emptyToNil(n.DedupeKey),
 	})
+}
+
+// MarkReadByLink は userID の、種類が typ で linkPath が同じ未読の通知をすべて既読にする
+// （例：DM のスレッドを開いたら、そのスレッドの DM 通知を既読にする）。DB トランザクションの扱いは Notify と同じ。
+func (w *Writer) MarkReadByLink(ctx context.Context, userID uuid.UUID, typ, linkPath string) error {
+	q := w.q
+	if tx, ok := database.TxFromContext(ctx); ok {
+		q = q.WithTx(tx)
+	}
+	return q.MarkReadByLink(ctx, notificationdb.MarkReadByLinkParams{UserID: userID, Type: typ, LinkPath: &linkPath})
 }
 
 func emptyToNil(s string) *string {
