@@ -6,8 +6,36 @@ import { Link, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
+import { threadsForItem } from '../lib/dm'
 import { ratingLabels, shippingLabels, shortDateTime } from '../lib/labels'
-import type { Rating, Review, Transaction, TransactionDetailResponse } from '../lib/types'
+import type { DmThread, Rating, Review, Transaction, TransactionDetailResponse } from '../lib/types'
+
+// 取引相手とのメッセージへの入口。買い手：スレッドがあれば開く・なければ始められる。
+// 出品者：買い手が始めたスレッドがあるときだけ（出品者からは始められない）。
+function TxDmLink({ tx, threads }: { tx: Transaction; threads: DmThread[] }) {
+  const partnerId = tx.myRole === 'buyer' ? tx.seller.id : tx.buyer.id
+  const thread = threads.find((t) => t.partner.id === partnerId)
+  const label = tx.myRole === 'buyer' ? '出品者にメッセージ' : '購入者とのメッセージ'
+  const badge = thread && thread.unreadCount > 0 && (
+    <span className="badge" aria-label={`未読 ${thread.unreadCount}件`}>
+      {thread.unreadCount}
+    </span>
+  )
+  if (thread) {
+    return (
+      <Link to={`/dm/${thread.id}`} className="btn ghost block">
+        {label}
+        {badge}
+      </Link>
+    )
+  }
+  if (tx.myRole !== 'buyer') return null
+  return (
+    <Link to={`/items/${tx.item.id}/dm`} className="btn ghost block">
+      {label}
+    </Link>
+  )
+}
 
 export function TransactionScreen() {
   const { txId } = useParams()
@@ -15,6 +43,7 @@ export function TransactionScreen() {
   const [reviews, setReviews] = useState<Review[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [threads, setThreads] = useState<DmThread[]>([])
 
   useEffect(() => {
     let alive = true
@@ -23,6 +52,13 @@ export function TransactionScreen() {
         if (!alive) return
         setTx(r.transaction)
         setReviews(r.reviews)
+        // この商品の DM（読めなくても取引画面はそのまま使える）
+        threadsForItem(r.transaction.item.id).then(
+          (ts) => {
+            if (alive) setThreads(ts)
+          },
+          () => {},
+        )
       },
       (err: unknown) => {
         if (!alive) return
@@ -74,6 +110,8 @@ export function TransactionScreen() {
       <p className="muted small">
         {tx.myRole === 'buyer' ? '出品者' : '購入者'}：{partner.displayName}さん ／ 配送：{shippingLabels[tx.shippingMethod]}
       </p>
+
+      <TxDmLink tx={tx} threads={threads} />
 
       <Steps tx={tx} />
 

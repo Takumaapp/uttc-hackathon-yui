@@ -1,23 +1,34 @@
 // 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。
 // 取引の当事者（買い手・出品者）には「取引画面へ」も出す。
+// DM：他人の商品なら「出品者にメッセージ」（すでに始めていればそのスレッドへ）。自分の商品なら、届いたメッセージがあれば「メッセージ（N）」。
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
+import { threadsForItem } from '../lib/dm'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
-import type { ItemDetail, ItemResponse } from '../lib/types'
+import type { DmThread, ItemDetail, ItemResponse } from '../lib/types'
 
 export function ItemDetailScreen() {
   const { itemId } = useParams()
   const [item, setItem] = useState<ItemDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [threads, setThreads] = useState<DmThread[]>([]) // この商品の、自分が当事者の DM
 
   useEffect(() => {
     let alive = true
     api<ItemResponse>('GET', `/items/${itemId}`).then(
       (r) => {
-        if (alive) setItem(r.item)
+        if (!alive) return
+        setItem(r.item)
+        // DM は読めなくても商品詳細はそのまま使えるので、失敗は気にしない
+        threadsForItem(r.item.id).then(
+          (ts) => {
+            if (alive) setThreads(ts)
+          },
+          () => {},
+        )
       },
       (err: unknown) => {
         if (!alive) return
@@ -159,8 +170,42 @@ export function ItemDetailScreen() {
             取引画面へ
           </Link>
         )}
+        <DmButton item={item} threads={threads} />
       </div>
     </main>
+  )
+}
+
+// DM の入口。自分の商品：届いたメッセージがあれば「メッセージ（N）」。他人の商品：「出品者にメッセージ」
+// （出品中か、自分が買った商品か、すでに始めたスレッドがあるときだけ。始めていればそのスレッドを開く）。
+function DmButton({ item, threads }: { item: ItemDetail; threads: DmThread[] }) {
+  const unread = threads.reduce((n, t) => n + t.unreadCount, 0)
+  const badge = unread > 0 && (
+    <span className="badge" aria-label={`未読 ${unread}件`}>
+      {unread}
+    </span>
+  )
+  if (item.isMine) {
+    if (threads.length === 0) return null
+    return (
+      <Link to={`/messages?itemId=${item.id}`} className="btn ghost block">
+        メッセージ（{threads.length}）{badge}
+      </Link>
+    )
+  }
+  const mine = threads.find((t) => t.myRole === 'buyer')
+  if (mine) {
+    return (
+      <Link to={`/dm/${mine.id}`} className="btn ghost block">
+        出品者とのメッセージ{badge}
+      </Link>
+    )
+  }
+  if (item.status !== 'listed' && !item.transactionId) return null
+  return (
+    <Link to={`/items/${item.id}/dm`} className="btn ghost block">
+      出品者にメッセージ
+    </Link>
   )
 }
 

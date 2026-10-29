@@ -1,6 +1,8 @@
-// マイページ（仮）：自分の名前・ログアウト・取引（購入した商品・売れた商品）・自分の出品（GET /api/users/me/items）。
+// マイページ（仮）：自分の名前・ログアウト・メッセージ（DM）・取引（購入した商品・売れた商品）・自分の出品（GET /api/users/me/items）。
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { DmThreadList } from '../components/DmThreadList'
 import { ItemCard } from '../components/ItemCard'
 import { MyTransactions } from '../components/MyTransactions'
 import { PageHeader } from '../components/PageHeader'
@@ -67,6 +69,16 @@ export function MyPageScreen({ me }: { me: Me }) {
           <strong>{me.displayName}</strong>
         </p>
         <p className="muted">{me.heightCm ? `${me.heightCm}cm` : '身長 未設定'}（ほかの人には見えません）</p>
+      </section>
+
+      <section className="stack">
+        <div className="sec-row">
+          <h2 className="sec-h">メッセージ</h2>
+          <Link to="/messages" className="sec-link">
+            すべて見る
+          </Link>
+        </div>
+        <DmThreadList limit={5} showMore={false} />
       </section>
 
       <MyTransactions />

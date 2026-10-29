@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/AppLayout'
 import type { Me } from './lib/types'
+import { DmChatScreen } from './screens/DmChatScreen'
+import { DmListScreen } from './screens/DmListScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { ItemDetailScreen } from './screens/ItemDetailScreen'
 import { ItemEditScreen } from './screens/ItemEditScreen'
@@ -70,6 +72,9 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="items/:itemId/purchase" element={<PurchaseScreen me={me} />} />
         <Route path="transactions/:txId" element={<TransactionScreen />} />
         <Route path="transactions/:txId/done" element={<PurchaseDoneScreen />} />
+        <Route path="messages" element={<DmListScreen />} />
+        <Route path="dm/:threadId" element={<DmChatScreen me={me} />} />
+        <Route path="items/:itemId/dm" element={<DmChatScreen me={me} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
