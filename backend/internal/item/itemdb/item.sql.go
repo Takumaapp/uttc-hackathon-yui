@@ -113,7 +113,13 @@ SELECT
     i.listed_at, i.created_at, i.hidden_at,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
+    (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'normal')::integer AS seller_normal,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'bad')::integer  AS seller_bad,
+    -- 見ている人がこの商品の取引の当事者（買い手か出品者）なら、その取引 ID（取引画面へのリンク用）。読み取り専用の例外。
+    -- sqlc はサブクエリが NULL になりうるのを見分けられないので、取引がなければ「全部 0 の UUID」を返す
+    COALESCE((SELECT t.id FROM transactions t
+              WHERE t.item_id = i.id AND $1::uuid IN (t.buyer_id, t.seller_id)),
+             '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS my_transaction_id,
     (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
     EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $1::uuid) AS liked_by_me
 FROM items i
@@ -157,7 +163,9 @@ type GetItemDetailRow struct {
 	SellerDisplayName string
 	SellerAvatarUrl   *string
 	SellerGood        int32
+	SellerNormal      int32
 	SellerBad         int32
+	MyTransactionID   uuid.UUID
 	LikeCount         int32
 	LikedByMe         bool
 }
@@ -195,7 +203,9 @@ func (q *Queries) GetItemDetail(ctx context.Context, arg GetItemDetailParams) (G
 		&i.SellerDisplayName,
 		&i.SellerAvatarUrl,
 		&i.SellerGood,
+		&i.SellerNormal,
 		&i.SellerBad,
+		&i.MyTransactionID,
 		&i.LikeCount,
 		&i.LikedByMe,
 	)
@@ -221,6 +231,26 @@ func (q *Queries) GetItemHistory(ctx context.Context, id uuid.UUID) (GetItemHist
 	row := q.db.QueryRow(ctx, getItemHistory, id)
 	var i GetItemHistoryRow
 	err := row.Scan(&i.HasTransaction, &i.HasActiveTransaction, &i.HasDm)
+	return i, err
+}
+
+const getItemSaleState = `-- name: GetItemSaleState :one
+SELECT seller_id, status, hidden_at
+FROM items
+WHERE id = $1
+`
+
+type GetItemSaleStateRow struct {
+	SellerID uuid.UUID
+	Status   string
+	HiddenAt *time.Time
+}
+
+// MarkItemSold が 0 行だったときに「なぜ買えないか」（ない・自分の商品・売り切れなど）を見分けるために読む。
+func (q *Queries) GetItemSaleState(ctx context.Context, id uuid.UUID) (GetItemSaleStateRow, error) {
+	row := q.db.QueryRow(ctx, getItemSaleState, id)
+	var i GetItemSaleStateRow
+	err := row.Scan(&i.SellerID, &i.Status, &i.HiddenAt)
 	return i, err
 }
 
@@ -570,6 +600,44 @@ func (q *Queries) ListSellerItems(ctx context.Context, arg ListSellerItemsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const markItemSold = `-- name: MarkItemSold :one
+UPDATE items
+SET status  = 'sold',
+    sold_at = now()
+WHERE id = $1
+  AND status = 'listed'
+  AND hidden_at IS NULL
+  AND seller_id <> $2
+RETURNING id, seller_id, price, shipping_method
+`
+
+type MarkItemSoldParams struct {
+	ID      uuid.UUID
+	BuyerID uuid.UUID
+}
+
+type MarkItemSoldRow struct {
+	ID             uuid.UUID
+	SellerID       uuid.UUID
+	Price          *int32
+	ShippingMethod *string
+}
+
+// 購入（POST /api/items/{itemId}/purchase）。transaction の usecase が始めた DB トランザクションの中で呼ばれる
+// （architecture.md「書き込みの例外」）。「出品中・非表示でない・買う人の商品でない」ときだけ sold にする。
+// 同時に 2 人が買っても、WHERE status = 'listed' のおかげで 2 人目は 0 行（行なし）になる。
+func (q *Queries) MarkItemSold(ctx context.Context, arg MarkItemSoldParams) (MarkItemSoldRow, error) {
+	row := q.db.QueryRow(ctx, markItemSold, arg.ID, arg.BuyerID)
+	var i MarkItemSoldRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Price,
+		&i.ShippingMethod,
+	)
+	return i, err
 }
 
 const markMediaUploaded = `-- name: MarkMediaUploaded :one

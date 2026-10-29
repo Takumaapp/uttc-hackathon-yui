@@ -1,0 +1,84 @@
+-- transaction モジュールの SQL（取引・評価）。
+-- items・item_media・users を読むのは「読み取り専用の JOIN」の例外（architecture.md）。書き込みは transactions・reviews だけ。
+-- 商品を sold にするのは item の持ち物なので item.sql の MarkItemSold（同じ DB トランザクションの中で呼ぶ）。
+
+-- name: CreateTransaction :one
+-- 購入した瞬間の価格・配送方法を写して残す（あとで商品の価格が変わっても取引の価格は変わらない）。
+INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method)
+VALUES (sqlc.arg(item_id), sqlc.arg(buyer_id), sqlc.arg(seller_id), sqlc.arg(price), sqlc.arg(shipping_method))
+RETURNING id;
+
+-- name: GetTransaction :one
+-- 取引 1 件と、画面に出す商品名・サムネイル・相手の名前。
+SELECT
+    t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
+    t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
+    i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
+    -- sqlc はサブクエリが NULL になりうるのを見分けられないので、'' を返す（item.sql と同じ）
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = t.item_id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
+    b.display_name AS buyer_display_name,
+    s.display_name AS seller_display_name
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+JOIN users b ON b.id = t.buyer_id
+JOIN users s ON s.id = t.seller_id
+WHERE t.id = sqlc.arg(id);
+
+-- name: ListUserTransactions :many
+-- 自分の取引（GET /api/users/me/transactions）。role は buyer か seller、active なら未完了だけ・completed なら完了だけ（NULL なら全部）。
+-- 新しい順。cursor は (purchased_at, id)。
+SELECT
+    t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
+    t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
+    i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = t.item_id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
+    b.display_name AS buyer_display_name,
+    s.display_name AS seller_display_name
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+JOIN users b ON b.id = t.buyer_id
+JOIN users s ON s.id = t.seller_id
+WHERE CASE WHEN sqlc.arg(role)::text = 'buyer' THEN t.buyer_id ELSE t.seller_id END = sqlc.arg(user_id)
+  AND (sqlc.narg(completed)::boolean IS NULL OR (t.status = 'completed') = sqlc.narg(completed)::boolean)
+  AND (sqlc.narg(cursor_at)::timestamptz IS NULL
+       OR (t.purchased_at, t.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY t.purchased_at DESC, t.id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: MarkShipped :execrows
+-- 発送（出品者）。状態が purchased のときだけ進める。0 行なら、すでに誰かが進めた。
+UPDATE transactions
+SET status = 'shipped', shipped_at = now()
+WHERE id = sqlc.arg(id) AND status = 'purchased';
+
+-- name: MarkReceived :execrows
+-- 受け取り ＋ 出品者の評価（買い手）。状態が shipped のときだけ。
+UPDATE transactions
+SET status = 'received', received_at = now()
+WHERE id = sqlc.arg(id) AND status = 'shipped';
+
+-- name: MarkCompleted :execrows
+-- 出品者が買い手を評価して取引完了。状態が received のときだけ。
+UPDATE transactions
+SET status = 'completed', seller_reviewed_at = now(), completed_at = now()
+WHERE id = sqlc.arg(id) AND status = 'received';
+
+-- name: CreateReview :one
+-- 評価を 1 件入れる。当事者以外・同じ立場の 2 回目は DB の制約で断られる（006 のマイグレーション）。
+INSERT INTO reviews (transaction_id, reviewer_id, reviewee_id, reviewer_role, rating, comment)
+VALUES (sqlc.arg(transaction_id), sqlc.arg(reviewer_id), sqlc.arg(reviewee_id), sqlc.arg(reviewer_role),
+        sqlc.arg(rating), sqlc.arg(comment))
+RETURNING id, created_at;
+
+-- name: ListTransactionReviews :many
+-- 取引画面に出す評価（古い順）。
+SELECT r.id, r.reviewer_id, r.reviewer_role, r.rating, r.comment, r.created_at,
+       u.display_name AS reviewer_display_name
+FROM reviews r
+JOIN users u ON u.id = r.reviewer_id
+WHERE r.transaction_id = sqlc.arg(transaction_id)
+ORDER BY r.created_at;

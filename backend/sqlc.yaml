@@ -77,3 +77,25 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/transaction.sql
+    gen:
+      go:
+        package: transactiondb
+        out: internal/transaction/transactiondb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/notification.sql
+    gen:
+      go:
+        package: notificationdb
+        out: internal/notification/notificationdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
