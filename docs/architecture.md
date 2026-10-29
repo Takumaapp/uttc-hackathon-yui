@@ -145,3 +145,9 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - **1 つの DB トランザクションを部屋をまたいで使う**（「書き込みの例外」の実装）：`platform/database` の `InTx(ctx, db, fn)` がトランザクションを始めて context に入れ、`TxFromContext(ctx)` で取り出す。item の repository（`SellTo`）と notification の `Writer` は、context にトランザクションがあればそれを使う。テーブルの持ち主は変わらない。
 - **item → transaction は直接呼ばない**：商品詳細の `transactionId` は item の SQL が `transactions` を読み取り専用で見る（読み取りの例外）。
 - **uid → users.id**：transaction も item と同じく `UserDirectory` インターフェースを定義し、user の usecase を渡す。
+
+## 追記（2026-10-29）：DM の PR で決めたこと
+
+- **dm モジュール**（`internal/dm`）：`dm_threads`・`dm_messages` の持ち主。DM を始める・一覧・1 件・メッセージの読み書き・既読の API。依存の向きは **dm → notification**（item は呼ばない。DM を始める前の商品の確認は dm の SQL が `items`・`transactions` を読み取り専用で見る）。
+- **notification**：`Writer.MarkReadByLink`（同じ人・同じ種類・同じ `link_path` の未読の通知をまとめて既読にする）を足した。DM のスレッドを開いたら、そのスレッドの DM 通知を既読にするのに使う。
+- **リアルタイム**：いまはチャット画面が 5 秒ごとに `after` で新着を読む（ポーリング）。段階2 で WebSocket（api-design.md 5 章）に置きかえる。
