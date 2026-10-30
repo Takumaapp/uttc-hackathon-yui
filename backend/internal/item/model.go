@@ -67,6 +67,8 @@ type Summary struct {
 	LikedByMe    bool      `json:"likedByMe"`
 	SavedByMe    bool      `json:"savedByMe"`
 	ListedAt     time.Time `json:"listedAt"`
+	// 「探している人が多い順」（sort=demand）のときだけ入る。「8人」か「少数」（3 人未満の扱いは demand.PeopleLabel だけが決める）
+	DemandPeopleLabel *string `json:"demandPeopleLabel,omitempty"`
 
 	ThumbnailPath string `json:"-"` // 1 枚目の写真の保存場所（なければ ""）。usecase が ThumbnailURL にする
 	// 並び替えの値（カーソルを作るためだけに使う。外には出さない）

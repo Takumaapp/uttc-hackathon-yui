@@ -158,6 +158,9 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
 	}
+	if p.Sort == SortDemand {
+		addDemandLabels(items)
+	}
 	if items == nil {
 		items = []Summary{} // JSON で null ではなく [] を返すため
 	}
