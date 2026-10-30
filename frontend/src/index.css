@@ -463,7 +463,9 @@ textarea[aria-invalid='true'] {
   font-weight: 700;
 }
 .tab-ic {
-  font-size: 20px;
+  display: grid;
+  place-items: center;
+  height: 24px;
   line-height: 1;
 }
 .tab-plus {
@@ -1729,6 +1731,10 @@ dl {
   background: var(--accent-soft);
   padding: 8px 12px;
   border-radius: 10px;
+}
+.ai-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 .sort select {
   min-height: 44px;

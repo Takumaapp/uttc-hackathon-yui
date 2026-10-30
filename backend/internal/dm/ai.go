@@ -13,9 +13,10 @@ import (
 
 // DM の AI 自動回答と「出品者本人にも聞く」（段階 2。migration 008）。
 //
-//   - 買い手がメッセージを送ったら、保存（コミット）したあとに裏で AutoAnswerer に聞く（送信は待たせない・失敗しても送信は成功）。
-//     答えられる（商品のデータだけで答えがわかる）ときだけ、AI のメッセージ（sender_kind = 'ai'、sender_id = 出品者）を入れる。
-//     答えられないときは何も入れない（出品者が答える。「出品者に確認してください」と毎回出すとうるさいため）。
+//   - 買い手の画面が、メッセージを送ったあとに POST .../messages/{messageId}/auto-answer を呼ぶ（送信は待たせない）。
+//     送信の応答のあとに裏（goroutine）で答えると、Cloud Run は応答のあと CPU をほぼ止めるので途中で切れる。
+//     そのため別のリクエストの中で答えを作る。答えられる（商品のデータだけで答えがわかる）ときだけ、AI のメッセージ
+//     （sender_kind = 'ai'、sender_id = 出品者）を入れる。答えられないときは何も入れない（画面が「出品者の返事を待って」と出す）。
 //   - AI のメッセージは出品者の未読に数えない（未読は「sender_id が自分以外」なので自然に外れる）・通知も出さない。
 //   - 買い手が「出品者本人にも聞く」を押したら、そのメッセージに escalated_at を入れて出品者に通知する（同じメッセージで 1 回だけ）。
 
@@ -25,7 +26,7 @@ const (
 	SenderAI   = "ai"
 )
 
-const autoAnswerTimeout = 25 * time.Second // 裏で答えを作る時間の上限
+const autoAnswerTimeout = 25 * time.Second // 答えを作る時間の上限
 
 // ItemFacts は AI が答えてよい材料（商品そのもののデータだけ）。
 type ItemFacts struct {
@@ -69,40 +70,60 @@ func (u *Usecase) UseAutoAnswer(a AutoAnswerer) {
 	u.auto = a
 }
 
-// afterBuyerMessage は買い手のメッセージが保存されたあとに呼ぶ。裏で AI に答えを作らせる。
-func (u *Usecase) afterBuyerMessage(rec Record, me uuid.UUID, msg Message) {
-	if u.auto == nil || me != rec.Buyer.ID {
-		return
+// AutoAnswer は POST /api/dm-threads/{threadId}/messages/{messageId}/auto-answer（買い手の画面が送信のあとに呼ぶ）。
+// 買い手が自分で送った、スレッドでいちばん新しいメッセージにだけ答える（もう答えた・会話が進んだあとは何もしない。
+// 何度呼ばれても AI のメッセージは増えない）。答えたときは AI のメッセージと true を返す。
+// 出品者は 403、ほかの人・ない ID・買い手のものでないメッセージは 404。AI が失敗しても答えなかった扱い（DM は使える）。
+func (u *Usecase) AutoAnswer(ctx context.Context, uid, threadID, messageID string) (Message, bool, error) {
+	me, rec, err := u.load(ctx, uid, threadID)
+	if err != nil {
+		return Message{}, false, err
 	}
-	u.runAsync(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), autoAnswerTimeout)
-		defer cancel()
-		if err := u.autoAnswer(ctx, rec, msg); err != nil {
-			slog.WarnContext(ctx, "dm auto answer failed", "err", err, "threadId", rec.ID)
-		}
-	})
-}
-
-func (u *Usecase) autoAnswer(ctx context.Context, rec Record, msg Message) error {
+	if me != rec.Buyer.ID {
+		return Message{}, false, ErrOnlyBuyerCanAsk
+	}
+	mid, err := uuid.Parse(messageID)
+	if err != nil {
+		return Message{}, false, ErrNotFound
+	}
 	repo, ok := u.repo.(aiRepository)
-	if !ok {
-		return nil
+	if !ok || u.auto == nil {
+		return Message{}, false, nil
 	}
+	q, err := repo.GetMessage(ctx, rec.ID, mid)
+	if err != nil {
+		return Message{}, false, err
+	}
+	if q.SenderKind != SenderUser || q.SenderID != rec.Buyer.ID {
+		return Message{}, false, ErrNotFound
+	}
+	later, err := u.repo.ListMessages(ctx, rec.ID, MessageQuery{After: &mid, Limit: 1})
+	if err != nil {
+		return Message{}, false, err
+	}
+	if len(later) > 0 {
+		return Message{}, false, nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, autoAnswerTimeout)
+	defer cancel()
 	facts, err := repo.ItemFacts(ctx, rec.Item.ID)
 	if err != nil {
-		return fmt.Errorf("item facts: %w", err)
+		return Message{}, false, fmt.Errorf("item facts: %w", err)
 	}
-	ans, err := u.auto.Answer(ctx, AutoQuestion{BuyerID: rec.Buyer.ID, ThreadID: rec.ID, Item: facts, Question: msg.Body})
+	ans, err := u.auto.Answer(ctx, AutoQuestion{BuyerID: rec.Buyer.ID, ThreadID: rec.ID, Item: facts, Question: q.Body})
 	if err != nil {
-		return err
+		slog.WarnContext(ctx, "dm auto answer failed", "err", err, "threadId", rec.ID)
+		return Message{}, false, nil
 	}
 	if !ans.Answer || ans.Body == "" {
-		return nil
+		return Message{}, false, nil
 	}
-	if _, err := repo.CreateAIMessage(ctx, rec.ID, rec.Seller.ID, truncateBody(ans.Body)); err != nil {
-		return fmt.Errorf("create ai message: %w", err)
+	msg, err := repo.CreateAIMessage(ctx, rec.ID, rec.Seller.ID, truncateBody(ans.Body))
+	if err != nil {
+		return Message{}, false, fmt.Errorf("create ai message: %w", err)
 	}
-	return nil
+	return msg, true, nil
 }
 
 func truncateBody(s string) string {

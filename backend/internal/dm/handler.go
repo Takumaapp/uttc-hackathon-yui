@@ -210,6 +210,26 @@ func (h *Handler) Escalate(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, messageResponse{Message: msg})
 }
 
+// AutoAnswer は POST /api/dm-threads/{threadId}/messages/{messageId}/auto-answer（買い手の質問に AI が答える）。
+// 答えたら 200 と AI のメッセージ、答えなかったら 204。
+func (h *Handler) AutoAnswer(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	msg, answered, err := h.uc.AutoAnswer(r.Context(), uid, r.PathValue("threadId"), r.PathValue("messageId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if !answered {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, messageResponse{Message: msg})
+}
+
 // writeError は usecase のエラーを HTTP のステータスと共通のエラー形式に置きかえる。
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
@@ -222,6 +242,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusForbidden, "SELLER_CANNOT_START_DM", "自分の商品にはメッセージを始められません", nil)
 	case errors.Is(err, ErrOnlyBuyerCanEscalate):
 		httpx.WriteError(w, http.StatusForbidden, "ONLY_BUYER_CAN_ESCALATE", "購入希望者だけが押せます", nil)
+	case errors.Is(err, ErrOnlyBuyerCanAsk):
+		httpx.WriteError(w, http.StatusForbidden, "ONLY_BUYER_CAN_ASK", "購入希望者だけが使えます", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "見つかりませんでした", nil)
 	default:

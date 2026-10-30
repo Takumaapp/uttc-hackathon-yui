@@ -5,7 +5,7 @@
 // 開いている間は 5 秒ごとに新しいメッセージだけ（after）を読みに行く。
 // TODO(WebSocket): 段階2 で WebSocket（api-design.md 5 章の dm.message）に置きかえ、定期的な読み込みをやめる。
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
@@ -20,6 +20,9 @@ import type {
   Me,
   Page,
 } from '../lib/types'
+
+/** 新しく始めたスレッドを開くときに渡す（最初のメッセージに AI の回答を頼むため） */
+type ChatState = { askAiFor?: string }
 
 const POLL_MS = 5000
 const MAX_LENGTH = 1000
@@ -81,7 +84,8 @@ function NewChat({ itemId }: { itemId: string }) {
 
   async function send(body: string) {
     const r = await api<DmStartResponse>('POST', `/items/${itemId}/dm-threads`, { firstMessage: body })
-    navigate(`/dm/${r.thread.id}`, { replace: true })
+    // 開いた先のスレッドで、最初のメッセージに AI の回答を頼む
+    navigate(`/dm/${r.thread.id}`, { replace: true, state: { askAiFor: r.message.id } satisfies ChatState })
   }
 
   return (
@@ -112,13 +116,10 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
   const lastIdRef = useRef<string | null>(null) // いちばん新しいメッセージ（ポーリングの after）
   const endRef = useRef<HTMLDivElement>(null)
   const scrollToEnd = useRef(true) // 次の描画で一番下までスクロールするか
-  // 買い手が送った直後のメッセージ ID。AI が答えるか決めている間（新しいメッセージが届くか 15 秒たつまで）「確認中」を出す
-  const [aiCheckingAfter, setAiCheckingAfter] = useState<string | null>(null)
-  useEffect(() => {
-    if (!aiCheckingAfter) return
-    const t = window.setTimeout(() => setAiCheckingAfter(null), 15000)
-    return () => window.clearTimeout(t)
-  }, [aiCheckingAfter])
+  // 買い手が送ったメッセージへの AI の回答の状態。checking = 確かめている、none = 答えなかった（出品者の返事を待つ案内を出す）
+  const [aiStatus, setAiStatus] = useState<{ after: string; state: 'checking' | 'none' } | null>(null)
+  const location = useLocation()
+  const askAiFor = (location.state as ChatState | null)?.askAiFor
 
   const markRead = useCallback(() => {
     api<void>('POST', `/dm-threads/${threadId}/read`).catch(() => {
@@ -214,11 +215,37 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
     }
   }
 
+  // 買い手の質問に、AI が説明文から答えられるときだけ答えてもらう（送信とは別に頼む。答えられなければ 204）
+  const askAi = useCallback(
+    async (messageId: string) => {
+      setAiStatus({ after: messageId, state: 'checking' })
+      try {
+        const r = await api<DmMessageResponse | undefined>('POST', `/dm-threads/${threadId}/messages/${messageId}/auto-answer`)
+        if (r?.message) {
+          append([r.message])
+          setAiStatus(null)
+          return
+        }
+      } catch {
+        // AI が使えなくても DM は使える（出品者が答える）
+      }
+      setAiStatus({ after: messageId, state: 'none' })
+    },
+    [threadId, append],
+  )
+
+  // 新しく始めたスレッドなら、最初のメッセージに AI の回答を頼む（1 回だけ。戻る・再読み込みで繰り返さない）
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!askAiFor || thread?.myRole !== 'buyer') return
+    navigate('.', { replace: true, state: null })
+    void askAi(askAiFor)
+  }, [askAiFor, thread, askAi, navigate])
+
   async function send(body: string) {
     const r = await api<DmMessageResponse>('POST', `/dm-threads/${threadId}/messages`, { body })
     append([r.message])
-    // 買い手の質問には、AI が説明文から答えられるときだけ数秒後に答える（答えられない質問には何も書かない）
-    if (thread?.myRole === 'buyer') setAiCheckingAfter(r.message.id)
+    if (thread?.myRole === 'buyer') void askAi(r.message.id)
   }
 
   // 「出品者本人にも聞く」：出品者に通知し、このメッセージを「依頼済み」にする
@@ -231,7 +258,9 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
     }
   }
 
-  const aiChecking = aiCheckingAfter !== null && messages.length > 0 && messages[messages.length - 1].id === aiCheckingAfter
+  // 案内は、その質問がまだいちばん新しいメッセージのあいだだけ出す（出品者が返事をしたら消える）
+  const aiNote =
+    aiStatus !== null && messages.length > 0 && messages[messages.length - 1].id === aiStatus.after ? aiStatus.state : null
 
   const header: Header | null = thread && {
     item: thread.item,
@@ -281,9 +310,14 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
                 </div>
               )
             })}
-            {aiChecking && (
+            {aiNote === 'checking' && (
               <p className="ai-checking" role="status">
                 <span className="ai-tag">AI</span> 説明文から答えられるか確認しています…
+              </p>
+            )}
+            {aiNote === 'none' && (
+              <p className="ai-checking" role="status">
+                説明文からは答えられませんでした。{thread.partner.displayName}さんからの返事をお待ちください
               </p>
             )}
             <div ref={endRef} />
