@@ -104,3 +104,31 @@ func (h *NormalizeHandler) Normalize(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
+
+// PriceHandler は GET /api/items/{itemId}/price-suggestion（自分の出品中の商品への価格提案）。
+type PriceHandler struct {
+	a *PriceAdvisor
+}
+
+func NewPriceHandler(a *PriceAdvisor) *PriceHandler {
+	return &PriceHandler{a: a}
+}
+
+func (h *PriceHandler) Suggest(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+		return
+	}
+	res, err := h.a.Suggest(r.Context(), uid, r.PathValue("itemId"))
+	switch {
+	case err == nil:
+		httpx.WriteJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrPriceNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "商品が見つかりません", nil)
+	case errors.Is(err, ErrPriceNotListed):
+		httpx.WriteError(w, http.StatusConflict, "ITEM_NOT_LISTED", "価格提案は出品中の商品だけです", nil)
+	default:
+		writeError(w, r, err)
+	}
+}

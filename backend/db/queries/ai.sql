@@ -53,3 +53,86 @@ SELECT code, name_ja FROM colors ORDER BY sort_order;
 
 -- name: ListMaterialCodesForAI :many
 SELECT code, name_ja FROM materials ORDER BY sort_order;
+
+-- =========================================================
+-- 価格提案（GET /api/items/{itemId}/price-suggestion）。すべて読み取り専用（architecture.md「読み取り専用の JOIN」の例外）。
+-- items・likes・item_saves・item_views は item、search_events は demand の持ち物。ai は読むだけで書かない。
+-- =========================================================
+
+-- name: GetPriceItem :one
+-- 価格提案の対象の商品と、その商品への反応（閲覧は出品者本人を除いた人数・いいね・保存）。
+SELECT
+    i.id, i.seller_id, i.status, i.title, i.price, i.category_code, c.name_ja AS category_name,
+    i.color_code, col.name_ja AS color_name, i.gender_target, i.listed_at, i.hidden_at,
+    i.price_negotiation, i.price_negotiation_min,
+    (SELECT count(*) FROM item_views v WHERE v.item_id = i.id AND v.user_id <> i.seller_id)::integer AS views,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS likes,
+    (SELECT count(*) FROM item_saves s WHERE s.item_id = i.id)::integer AS saves
+FROM items i
+JOIN categories c    ON c.code = i.category_code
+LEFT JOIN colors col ON col.code = i.color_code
+WHERE i.id = sqlc.arg(id);
+
+-- name: GetGenreDemandTrend :one
+-- このジャンル（同じ子カテゴリ。色はその色か「色の指定なし」、対象は合うもの）を探した人の数
+-- （この 7 日と、その前の 7 日）。出品者本人は数えない。
+SELECT
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '7 days')::integer AS people_now,
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at <  now() - interval '7 days')::integer AS people_prev
+FROM search_events e
+WHERE e.category_code = sqlc.arg(category_code)
+  AND e.created_at >= now() - interval '14 days'
+  AND e.user_id <> sqlc.arg(seller_id)
+  AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR sqlc.arg(gender_target)::text = 'unisex' OR e.gender_target IN (sqlc.arg(gender_target)::text, 'unisex'));
+
+-- name: GetGenreBudget :one
+-- 同じジャンルを 30 日以内に価格の条件つきで探した人の「予算の中心」（1 人 1 つの予算＝その人の平均。その中央値）。
+-- 予算 = 下限と上限があればまん中、片方だけならその値（需要のビューと同じ決め方）。
+WITH budgets AS (
+    SELECT e.user_id,
+           avg(CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL THEN (e.price_min + e.price_max) / 2
+                    ELSE COALESCE(e.price_max, e.price_min) END) AS budget
+    FROM search_events e
+    WHERE e.category_code = sqlc.arg(category_code)
+      AND e.created_at >= now() - interval '30 days'
+      AND e.user_id <> sqlc.arg(seller_id)
+      AND (e.price_min IS NOT NULL OR e.price_max IS NOT NULL)
+      AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+      AND (e.gender_target IS NULL OR sqlc.arg(gender_target)::text = 'unisex' OR e.gender_target IN (sqlc.arg(gender_target)::text, 'unisex'))
+    GROUP BY e.user_id
+)
+SELECT count(*)::integer AS people,
+       COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY budget::double precision)), 0)::integer AS median
+FROM budgets;
+
+-- name: GetGenreCompetitors :one
+-- 同じジャンル（同じ子カテゴリ・同じ色）で出品中のほかの商品の数と、価格の中央値。
+SELECT count(*)::integer AS n,
+       COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY i.price::double precision)), 0)::integer AS median
+FROM items i
+WHERE i.status = 'listed' AND i.hidden_at IS NULL
+  AND i.category_code = sqlc.arg(category_code)
+  AND i.id <> sqlc.arg(item_id)
+  AND (sqlc.narg(color_code)::text IS NULL OR i.color_code = sqlc.narg(color_code)::text);
+
+-- name: ListGenreViewTimes :many
+-- 同じ子カテゴリの商品が 30 日以内に見られた時刻（日本時間の曜日 1=月〜7=日・時）ごとの人数。おすすめのタイミングに使う。
+SELECT EXTRACT(ISODOW FROM v.first_viewed_at AT TIME ZONE 'Asia/Tokyo')::integer AS dow,
+       EXTRACT(HOUR FROM v.first_viewed_at AT TIME ZONE 'Asia/Tokyo')::integer AS hour,
+       count(*)::integer AS n
+FROM item_views v
+JOIN items i ON i.id = v.item_id
+WHERE i.category_code = sqlc.arg(category_code)
+  AND v.first_viewed_at >= now() - interval '30 days'
+GROUP BY 1, 2;
+
+-- name: FindCachedJobOutput :one
+-- 同じキャッシュのキー（商品・根拠・日付から作る）で、since 以降に成功したジョブの結果。なければ行なし。
+SELECT output FROM ai_jobs
+WHERE job_type = sqlc.arg(job_type)
+  AND status = 'succeeded'
+  AND input ->> 'cacheKey' = sqlc.arg(cache_key)::text
+  AND created_at >= sqlc.arg(since)
+ORDER BY created_at DESC
+LIMIT 1;

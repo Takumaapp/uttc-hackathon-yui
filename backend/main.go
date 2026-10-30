@@ -94,6 +94,8 @@ func run() error {
 	})
 	normalizeHandler := ai.NewNormalizeHandler(normalizer, userUsecase)
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
+	// 価格提案：材料は DB から読むだけ（読み取り専用の例外）、決めるのはルール、説明文だけ Gemini（ai_jobs に記録）
+	priceHandler := ai.NewPriceHandler(ai.NewPriceAdvisor(aiRepo, userUsecase, gen))
 	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
 	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
@@ -122,6 +124,7 @@ func run() error {
 	mux.Handle("GET /api/items/{itemId}", optionalAuth(http.HandlerFunc(itemHandler.Get)))
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
+	mux.Handle("GET /api/items/{itemId}/price-suggestion", requireAuth(http.HandlerFunc(priceHandler.Suggest)))
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
 	mux.Handle("PUT /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Like)))
 	mux.Handle("DELETE /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Unlike)))
