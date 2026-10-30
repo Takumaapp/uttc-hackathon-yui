@@ -30,7 +30,8 @@ docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/003_
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/004_item_save_weight.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/005_item_hidden_at.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/006_transaction_reviews.up.sql
-# サンプルデータ（ユーザー 6 人・商品 17 件・いいね・検索ログ）。何度実行しても同じ状態になる
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/007_demand_multicolor_likes_saves.up.sql
+# サンプルデータ（ユーザー 14 人・商品 19 件・いいね・保存・閲覧・30 日分の検索ログ・需要の集計 3 回分）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
 ```
 
@@ -71,6 +72,10 @@ go run .
 ```
 
 Cloud Run では鍵ファイルはいらず、実行用サービスアカウントに「Vertex AI ユーザー」の権限を付けるだけです。AI を呼んだ記録（モデル・トークン数・かかった時間・結果）はすべて `ai_jobs` テーブルに残ります。
+
+**検索キーワードの正規化（AI）**：`GET /api/items?q=...` のキーワードは、まず辞書（色名・素材名・カテゴリ名・「170cm」など）で読み取り、わからない言葉（「ボルドー」「ライダース」など）が残ったときだけ Gemini に聞きます（2 秒で打ち切り。結果は `search_keyword_normalizations` に覚えるので、同じキーワードで Gemini を呼ぶのは 1 回だけ）。`GOOGLE_CLOUD_PROJECT` がなくても、辞書とキャッシュだけで検索は動きます。
+
+**需要の集計（手元）**：本番は Cloud Scheduler が 15 分ごとに `POST /api/internal/jobs/refresh-demand` を呼びます。手元では（`JOB_AUDIENCE` などを設定していなければ）誰でも呼べるので、`curl -X POST http://localhost:8080/api/internal/jobs/refresh-demand` で「いま」の集計回を足せます。サンプルデータを入れ直すと、集計回は「7 日前・1 日前・いま」の 3 回分に戻ります（急上昇が見えるように）。
 
 **写真について（手元）**：何も設定しなければ `local` で動き、出品した写真は `backend/.local-media/` に保存されます（Git には載りません。消せば写真も消えます）。アップロード用の URL は起動のたびに変わる鍵で署名しているので、サーバーを再起動すると、それまでに発行した「まだ使っていない URL」は使えなくなります（もう一度選び直せば大丈夫）。
 `gcs` はまだ本物の Cloud Storage で試していません（バケット・CORS・権限の準備が必要。`backend/internal/platform/storage/gcs.go` の注意を参照）。
@@ -117,11 +122,11 @@ cd backend
 go vet ./... && go test ./...
 ```
 
-本物の DB を使うテスト（同時に 10 人が同じ商品を買っても 1 人だけ成功する・当事者以外は評価できない・DM を同時に始めてもスレッドは 1 つ）は、環境変数 `TEST_DATABASE_URL` があるときだけ動きます（ないと飛ばします。作った行は最後に消します）：
+本物の DB を使うテスト（同時に 10 人が同じ商品を買っても 1 人だけ成功する・当事者以外は評価できない・DM を同時に始めてもスレッドは 1 つ・2 色の検索は色ごとに 1 人で重みは半分・並び替えを 2 件ずつ読んでも抜けや重複がない）は、環境変数 `TEST_DATABASE_URL` があるときだけ動きます（ないと飛ばします。作った行は最後に消します）：
 
 ```sh
 cd backend
-TEST_DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" go test ./internal/transaction/ ./internal/dm/
+TEST_DATABASE_URL="postgres://app:app@localhost:5432/fleamarket?sslmode=disable" go test -p 2 ./internal/transaction/ ./internal/dm/ ./internal/demand/ ./internal/item/
 ```
 
 **SQL を変えたとき**は、`backend/` で sqlc を動かして Go コードを作り直します（`docs/architecture.md` の「sqlc の動かし方」）。

@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-29（DM の PR） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-30（需要の PR：需要ログ・キーワードの正規化・いいね・保存・並び替え・急上昇） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -51,8 +51,10 @@
 ```json
 { "id": "i-1", "title": "黒のテーラードジャケット", "price": 4800, "status": "listed",
   "thumbnailUrl": "https://storage.googleapis.com/<bucket>/media/u-1/m-1.jpg",
-  "hasVideo": true, "likeCount": 3, "listedAt": "2026-10-26T03:00:00Z" }
+  "hasVideo": true, "likeCount": 3, "likedByMe": false, "savedByMe": false, "listedAt": "2026-10-26T03:00:00Z" }
 ```
+
+`likedByMe`・`savedByMe` は見ている人がいいね・保存しているか（未ログインなら false。需要の PR で追加）。
 
 **ItemDetail**（詳細用。ItemSummary に足したもの）
 
@@ -69,7 +71,7 @@
     { "id": "m-9", "type": "video", "url": "https://...", "thumbnailUrl": "https://...", "durationSec": 42, "position": 1 }
   ],
   "seller": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "reviewSummary": { "good": 12, "normal": 1, "bad": 0 } },
-  "likeCount": 3, "likedByMe": false, "isMine": false, "transactionId": null,
+  "likeCount": 3, "likedByMe": false, "savedByMe": false, "isMine": false, "transactionId": null,
   "listedAt": "2026-10-26T03:00:00Z" }
 ```
 
@@ -149,6 +151,9 @@
 | いいね | `PUT /items/{itemId}/like` | ○ | ★ like |
 | | `DELETE /items/{itemId}/like` | ○ | |
 | | `GET /users/me/likes` | ○ | |
+| 商品の保存（需要の PR で追加） | `PUT /items/{itemId}/save` | ○ | ★ item_save |
+| | `DELETE /items/{itemId}/save` | ○ | |
+| | `GET /users/me/saved-items` | ○ | |
 | 保存した検索 | `GET /users/me/saved-searches` | ○ | |
 | | `POST /users/me/saved-searches` | ○ | ★ save |
 | | `PATCH /users/me/saved-searches/{id}` | ○ | |
@@ -188,12 +193,16 @@
 | `GET /items` | `zero_result`（重み 3） | ログイン中 ＋ 何か条件（キーワードか絞り込み）がある ＋ 結果 0 件 | 未ログイン、条件なし（ただの新着一覧）、2 ページ目以降（`cursor` あり） |
 | `GET /items` | `filtered_search`（重み 2） | 同上で結果 1 件以上 | 同上 |
 | `POST /users/me/saved-searches` | `save`（重み 3） | 保存に成功したとき | |
-| `PUT /items/{id}/like` | `like`（重み 2） | 新しくいいねしたとき | すでにいいね済み、自分の商品 |
-| `GET /items/{id}` | `view`（重み 1） | ログイン中、他人の商品 | 自分の商品、未ログイン |
+| `PUT /items/{id}/like` | `like`（重み 2） | 新しくいいねしたとき | すでにいいね済み、自分の商品、フィードからの 1 回きりのいいね（下） |
+| `PUT /items/{id}/save` | `item_save`（重み 3） | 新しく保存したとき（需要の PR で追加） | すでに保存済み、自分の商品、フィードからの 1 回きりの保存 |
+| `GET /items/{id}` | `view`（重み 1） | ログイン中、他人の商品、**同じ人・同じ商品で 1 日（日本時間）1 回** | 自分の商品、未ログイン、その日 2 回目以降 |
 
-- 1 回の検索で記録するのは 1 行だけ（0 件なら `zero_result`、それ以外なら `filtered_search`）。
-- カテゴリ・色・対象は「絞り込み ＋ キーワードの正規化結果」から、身長は「絞り込み、なければ本人のプロフィール」から埋めます（db-design.md 1.8）。
-- 記録に失敗しても検索そのものは成功として返します（需要ログは「あると良い」もので、検索を止める理由にしない）。
+- どの行動も「需要に含めない」（`users.demand_opt_out`）の人は記録しない。
+- 1 回の検索で記録するのは 1 行だけ（0 件なら `zero_result`、それ以外なら `filtered_search`）。**色・素材を複数選んだ検索も 1 行**で、`search_events.color_codes`・`material_codes`（配列）に全部入れる。集計のときに色ごとのジャンルに 1 人ずつ数え、順位用の重みは「選んだ色の数」で割る（db-design.md 追記 2026-10-30）。
+- カテゴリ・色・素材・対象・身長は「絞り込み ＋ キーワードの正規化結果」から埋める（キーワードから読み取った分は、画面で選んでいない項目だけ）。身長が絞り込みにもキーワードにもなければ本人のプロフィール（`height_source = profile`）、対象がなければ本人の性別（男性→`mens`、女性→`womens`、それ以外は空）から補う。
+- いいね・保存・閲覧は、その商品のカテゴリ・色・素材・対象で記録する。身長は「本人の身長が商品の合う身長の幅に入る（または幅がない）なら本人の身長（`profile`）、入らないなら幅のまん中（`item`）」。
+- **フィードからのいいね・保存**（`source: "feed"`）は、同じ人が過去 30 日に**同じカテゴリ・同じ色の別の商品**にもいいね・保存・詳細の閲覧をしていたときだけ数える（requirements.md 5 章「いいねの扱い」の簡単な版。画像の近さで見る「見た目の需要」は段階3）。いいね自体は成功する。
+- 記録は**応答を返したあと**に別の処理で行い（3 秒で打ち切り）、失敗してもログに出すだけ。検索・いいねを遅くしたり失敗させたりしない。
 
 ---
 
@@ -394,38 +403,57 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 
 | パラメータ | 例 | 意味 |
 | --- | --- | --- |
-| `q` | `黒 ジャケット` | キーワード（Gemini で正規化してから使う） |
+| `q` | `黒 ジャケット 170cm` | キーワード（正規化してから使う。下） |
 | `category` | `jacket` | カテゴリ（親コードなら子も含む） |
-| `color` | `black` | 色 |
+| `color` | `black,navy` | 色（`colors` マスタのコード）。カンマ区切りで複数選べて、どれか 1 つに当てはまる商品が出る。知らないコードは `invalid`（需要の PR で複数選択に） |
 | `size` | `M` | サイズ表記 |
 | `height` | `170` | 身長（`fit_height_min <= 170 <= fit_height_max` の商品） |
 | `gender` | `mens` | 対象（`mens` を選ぶと `unisex` も出る） |
 | `material` | `leather,suede` | 素材（`materials` マスタのコード）。カンマ区切りで複数選べて、どれか 1 つに当てはまる商品が出る。最大 13 個、同じものはまとめる。素材が未登録の商品は、素材を選ぶと出ない |
 | `conditionMin` | `3` | 状態が 3 以上に良い（`condition <= 3`） |
 | `priceMin` / `priceMax` | `3000` / `6000` | 価格帯 |
-| `sort` | `new`（既定）/ `price_asc` / `price_desc` / `likes` | 並び替え |
+| `sort` | `new`（既定）/ `price_asc` / `price_desc` / `likes` / `views` / `demand` / `rec` | 並び替え（下の表） |
 | `includeSold` | `false`（既定） | 売り切れも出すか |
 | `limit` / `cursor` | | 続き |
+
+| `sort` | 並び順 | keyset のカーソルに入る値 |
+| --- | --- | --- |
+| `new` | 新着順（**API の既定のまま**。いまの画面を変えないため。さがす画面は最初に `rec` を送る） | 出品時刻・ID |
+| `price_asc` / `price_desc` | 安い順・高い順 | 価格・ID |
+| `likes` | いいねの多い順 | いいね数・ID |
+| `views` | 閲覧数の多い順（見た人の数。**同じ人は 1 回**。`item_views` の行の数） | 閲覧数・ID |
+| `demand` | 探している人が多い順（最新の需要の集計回で、その商品に合うジャンル（カテゴリ・色・対象・合う身長 ±2cm。指定なしのジャンルも合う）の人数のいちばん大きい値） | 人数・ID・`asOf` |
+| `rec` | おすすめ順。点数 =「体に合う 1.0（見ている人の身長が合う身長の幅に入る）」＋「対象が合う 0.5」＋「需要 0〜1.5（20 人で頭打ち）」＋「新しさ 0〜1.0（14 日で半分）」。需要の重みを新しさより大きくして、**需要がある古い商品を埋もれさせない**（requirements.md「並び替え」）。未ログインなら体の分はなし | 点数（小数 6 桁の文字列）・ID・`asOf` |
+
+- `demand`・`rec` の点数は計算で出す値なので、1 ページ目を読んだ時刻（`asOf`）をカーソルに入れ、2 ページ目以降も同じ時刻・同じ集計回（`asOf` 以前でいちばん新しい回）で計算する。こうすると、途中で集計が更新されても・時間がたっても、ページの間で点数が変わらず、抜けや重複が出ない。いいね数・閲覧数は（いままでの `likes` と同じく）ページの間で変わることがあり、そのときは多少ずれる。
+- 人数そのものは一覧に出さない（3 人未満を「少数」にする決まりは demand usecase の 1 か所だけにするため）。
 
 ```json
 // レスポンス 200
 { "items": [ { "...": "ItemSummary" } ],
   "nextCursor": "eyJ...",
-  "interpretedAs": {                       // キーワードをどう解釈したか（画面で消せるチップとして出す）
-    "categoryCode": "jacket", "colorCode": "black", "genderTarget": null, "brand": null,
-    "remainingKeyword": "" },
+  "normalized": {                          // キーワードをどう読み取ったか（q がなければ null）
+    "categoryCode": "knit", "colorCodes": ["red"], "materialCodes": [], "heightCm": null, "genderTarget": null,
+    "remainingKeyword": "",                // 絞り込みにできなかった残りの言葉（タイトル・ブランドの部分一致に使う）
+    "from": "ai",                          // rule（辞書）/ cache（前に AI が読み取った結果）/ ai（いま Gemini が読み取った）/ none（読み取れなかった）
+    "applied": ["category", "color"] },    // 実際に絞り込みに足した項目（画面で選んでいた項目は足さない）
   "totalApprox": 23 }
 ```
 
-- キーワードは、まずキャッシュ（`search_keyword_normalizations`）を見て、なければ Gemini で正規化（2 秒で打ち切り、だめなら色名の辞書だけで簡易変換）。変換できたカテゴリ・色は絞り込みとして使い、残りの言葉でタイトル・ブランドを部分一致検索します。
-- ★ 需要ログ：3 章のとおり。素材を複数選んだ検索の記録のしかた（`search_events.material_code` は 1 つだけ）は、需要ログを作るときに決める。
-- `cursor` には並び順の値だけが入り、絞り込みの条件は入らない。続きを読むときも、画面は同じ絞り込み（`material` など）を毎回つけて送る。
+- キーワードの正規化（ai モジュールの `Normalizer`）：
+  1. **ルール**：全角半角・大文字小文字・ひらがな/カタカナをそろえ、マスタの名前と少しの言いかえ（黒・くろ・ブラック・black、革・レザー、ダウン、メンズ、「170cm」「170センチ」など）で読み取る。全部わかれば Gemini は呼ばない（`from: "rule"`）
+  2. **キャッシュ**：わからない言葉が残ったら、`search_keyword_normalizations` に同じキーワード（整えた形）があればそれを使う（`from: "cache"`）。**同じキーワードで Gemini を 2 回呼ばない**
+  3. **Gemini**：なければ Gemini（考える量を最小にして）に聞く。**2 秒で打ち切り**、失敗・時間切れならルールで読めた分だけで続ける（残りの言葉は部分一致）。呼んだ記録は `ai_jobs`（`search_normalize`）、結果はキャッシュへ。Gemini を呼ぶのは**ログインしている人だけ**（1 人 1 時間 60 回まで。未ログインはルールとキャッシュだけ）
+  - ボルドー→レッド、キャメル→ブラウンのような「近い色」は、あえて辞書に入れず Gemini にまとめてもらう（requirements.md「色の選択肢」）
+- 読み取った項目は、**画面で選んでいない項目だけ**絞り込みに足す（画面の選択が優先）。画面は `applied` が空でなければ「AIが表記をそろえて検索しました」と、読み取った項目のチップを出せる（チップを外したときの動き（例：その言葉を `q` から消して検索し直す）は画面の PR で決める）。
+- ★ 需要ログ：3 章のとおり（画面の条件 ＋ キーワードから読み取った条件で 1 行）。
+- `cursor` には並び順の値だけが入り、絞り込みの条件は入らない。続きを読むときも、画面は同じ絞り込み（`material` など）を毎回つけて送る。以前の `interpretedAs`（案）は `normalized` に置きかえた。
 
-エラー：400（`priceMin > priceMax`、`material` に知らないコードがある → `fields.material = "invalid"` など）
+エラー：400（`priceMin > priceMax`、`material`・`color` に知らないコードがある → `fields.material = "invalid"` など）
 
 #### `GET /items/{itemId}` — 商品詳細
 
-レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ `view` を記録（いまは TODO）。
+レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ ログイン中・他人の商品なら、応答のあとに閲覧数（`item_views`。同じ人は 1 回）を数え、その日はじめてなら `view` を記録する（3 章）。
 
 ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`createdAt` も入る。スタンバイ品は `price`・`shippingMethod`・`listedAt` が null のことがある。`seller.reviewSummary` は reviews の数。
 
@@ -483,20 +511,35 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
   "nextCursor": null }
 ```
 
-### 4.5 いいね
+### 4.5 いいね・商品の保存
 
 #### `PUT /items/{itemId}/like` — いいねする（何度呼んでも 1 回分）
 
-レスポンス 200：`{ "liked": true, "likeCount": 4 }`。★ 新しくいいねしたとき `like` を記録。
-エラー：404、409 `CANNOT_LIKE_OWN_ITEM`
+```json
+// リクエスト（ボディは省略してよい）
+{ "source": "search" }   // どの画面から押したか：search（検索結果）/ feed（動画フィード）/ detail（商品詳細）
+```
+
+レスポンス 200：`{ "liked": true, "likeCount": 4 }`。★ 新しくいいねしたとき `like` を記録（`feed` は条件つき。3 章）。
+エラー：400（`source` が選択肢にない）、404（ない・見えない商品）、409 `CANNOT_LIKE_OWN_ITEM`、403 `USER_NOT_REGISTERED`
 
 #### `DELETE /items/{itemId}/like` — いいねを外す
 
-レスポンス 200：`{ "liked": false, "likeCount": 3 }`
+レスポンス 200：`{ "liked": false, "likeCount": 3 }`（いいねしていなくても 200。需要ログは消さない）
 
 #### `GET /users/me/likes` — いいねした商品
 
-レスポンス：`{ "items": [ItemSummary], "nextCursor": null }`
+レスポンス：`{ "items": [ItemSummary], "nextCursor": null }`（いいねした順。出品中・売り切れだけ。`limit`（既定 20・最大 50）・`cursor`）
+
+#### `PUT /items/{itemId}/save`・`DELETE /items/{itemId}/save` — 商品の保存（ブックマーク。需要の PR で追加）
+
+いいね（出品者に数が見える）と違い、**本人にしか見えない**（requirements.md「保存（商品のブックマーク）」）。数は出さない。
+リクエストはいいねと同じ（`source` は省略可）。レスポンス 200：`{ "saved": true }` / `{ "saved": false }`。★ 新しく保存したとき `item_save`（重み 3）を記録。
+エラー：いいねと同じ（自分の商品は 409 `CANNOT_SAVE_OWN_ITEM`）
+
+#### `GET /users/me/saved-items` — 保存した商品（マイページ「保存した商品」）
+
+レスポンス：`{ "items": [ItemSummary], "nextCursor": null }`（保存した順。出品中・売り切れだけ。`limit`・`cursor`）。値下げ・売り切れ間近の通知はまだ（TODO）。
 
 ### 4.6 保存した検索
 
@@ -532,35 +575,52 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 ### 4.7 需要（近日ホットなジャンル）
 
-#### `GET /demand/rankings?gender=mens&category=jacket&limit=20`
+#### `GET /demand/rankings?gender=mens&category=jacket&limit=20&sort=people|growth&growthBase=7d|24h&forMe=true`
 
-最新のスナップショットを順位順に返す（`gender`・`category` で絞り込める）。
+最新のスナップショットを返す（`gender`・`category` で絞り込める。メンズ・レディースを選んでも男女兼用は一緒に出す）。
+
+| クエリ | 意味 |
+| --- | --- |
+| `sort` | `people`（既定。人気順＝スナップショットの順位）/ `growth`（急上昇：比べる前の回からの人数の伸び率が大きい順。**3 人以上のジャンルだけ**） |
+| `growthBase` | 急上昇で比べる前の回：`7d`（既定。7 日前 ±2 日でいちばん近い回）/ `24h`（24 時間前 ±6 時間） |
+| `forMe` | `true` なら自分に合う行（下の `matchesMe`）だけ。ログインが必要（未ログインは 401） |
+| `limit` | 1〜50（既定 20） |
 
 ```json
 // レスポンス 200
-{ "snapshotAt": "2026-10-26T03:00:00Z",
+{ "snapshotAt": "2026-10-30T02:12:16Z", "sort": "people", "growthBase": "7d",
+  "baseSnapshotAt": "2026-10-23T02:12:16Z",            // 急上昇で比べた前の回（なければ null）
   "items": [
-    { "rank": 1, "previousRank": 3, "label": "ブラック／ジャケット／170cm前後／メンズ",
+    { "rank": 1, "previousRank": 1, "label": "ブラック／ジャケット／170cm前後／メンズ",
       "category": { "code": "jacket", "nameJa": "ジャケット" }, "color": { "code": "black", "nameJa": "ブラック" },
       "heightBucket": 170, "genderTarget": "mens",
-      "peopleCount": 12, "peopleLabel": "12人", "budgetCenter": 5000, "conditionMin": 3 },
-    { "rank": 2, "previousRank": null, "label": "ベージュ・コート・160cm前後・レディース",
-      "peopleCount": null, "peopleLabel": "少数", "budgetCenter": null, "...": "..." } ] }
+      "peopleCount": 8, "peopleLabel": "8人", "budgetCenter": 6500, "conditionMin": 3,
+      "materialBreakdown": [ { "code": "leather", "nameJa": "レザー", "peopleCount": 3 }, "..." ],
+      "matchesMe": true,                                 // ログインしているときだけ
+      "growth": { "percent": 60, "isNew": false } },     // sort=growth なら "growthRank": 1 もつく
+    { "rank": 3, "label": "レッド／ニット・セーター／155cm前後／レディース", "peopleLabel": "5人",
+      "growth": { "percent": null, "isNew": true }, "...": "..." },
+    { "rank": 5, "label": "ブラック／ワンピース／160cm前後／レディース",
+      "peopleCount": null, "peopleLabel": "少数", "budgetCenter": null, "growth": null, "...": "..." } ] }
 ```
 
-ログインしていれば各行に `"matchesMe": true/false`（自分の身長・性別に合うか）がつく。
+- `matchesMe`：自分の身長のまとまり **±5cm**（170 の人なら 165・170・175）で、対象が自分の好みに合う（男性→メンズ・男女兼用・指定なし、女性→レディース・男女兼用・指定なし、**その他・回答しない＝「どちらも」→すべて**）。ジャンルに身長がない・自分の身長が未登録なら身長では外さない。
+- `growth`（k-匿名性のため demand usecase の 1 か所で判断）：今 3 人未満 → `null`。前の回が 3 人未満・なかった → `{ "percent": null, "isNew": true }`（% を出すと前の人数が逆算できるため）。どちらも 3 人以上 → `percent`（人数の伸び %）。
+- 並べ替え・絞り込み（`matchesMe`・急上昇）は Go で行うので、スナップショット 1 回分のジャンルをまとめて読む（最大 2,000 行）。
 
 #### `GET /users/me/likely-items` — あなたが持っていそうな物
 
 ```json
 // レスポンス 200
 { "heightBucket": 170, "genderTarget": "mens",
-  "items": [ { "genre": { "...": "DemandGenre" },
-               "message": "あなたと同じ170cm前後・男性向けの黒ジャケットが今週1位です",
+  "items": [ { "genre": { "...": "DemandGenre（matchesMe: true）" },
+               "message": "あなたと同じ170cm前後・メンズ向けの「ブラック／ジャケット」が人気1位です",
                "myStandbyItems": [ { "id": "i-5", "title": "黒ジャケット" } ] } ] }
 ```
 
-身長が未登録なら `{ "heightBucket": null, "items": [], "reason": "HEIGHT_NOT_SET" }`。
+- 最新のスナップショットの**上位 50 位まで**から、身長のまとまりがあり `matchesMe` になるジャンルを順位順に **5 件**。`myStandbyItems` は自分のスタンバイ品のうちカテゴリ・色が合うもの（3 件まで）。
+- 自分の過去の検索から生まれたジャンルも外さない（requirements.md の決定）。性別が「その他・回答しない」なら `genderTarget` は null（すべてが対象）。
+- 身長が未登録なら `{ "heightBucket": null, "items": [], "reason": "HEIGHT_NOT_SET" }`。未登録のユーザーは 403 `USER_NOT_REGISTERED`。
 
 ### 4.8 通知
 
@@ -809,12 +869,12 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 ```json
 // リクエスト
 { "keyword": "くろ じゃけっと 170くらい" }
-// レスポンス 200
-{ "categoryCode": "jacket", "colorCode": "black", "genderTarget": null, "brand": null,
-  "heightCm": 170, "remainingKeyword": "", "cached": false }
+// レスポンス 200（GET /items の normalized と同じ形。applied はいつも []）
+{ "categoryCode": "jacket", "colorCodes": ["black"], "materialCodes": [], "heightCm": 170, "genderTarget": null,
+  "remainingKeyword": "", "from": "rule", "applied": [] }
 ```
 
-エラー：400（空・100 文字超）、502（Gemini が失敗。その場合も検索側は辞書で続ける）
+エラー：400（`fields.keyword = "invalid"`：空・100 文字超）、403 `USER_NOT_REGISTERED`。Gemini の失敗・時間切れ・使いすぎ（1 人 1 時間 60 回）は**エラーにせず**、ルールで読み取れた分を返す（`from: "rule"`。需要の PR で 502 をやめた）。ブランドは項目にせず `remainingKeyword` に残す。
 
 ### 4.12 内部ジョブ（Cloud Scheduler から呼ぶ）
 

@@ -151,3 +151,14 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - **dm モジュール**（`internal/dm`）：`dm_threads`・`dm_messages` の持ち主。DM を始める・一覧・1 件・メッセージの読み書き・既読の API。依存の向きは **dm → notification**（item は呼ばない。DM を始める前の商品の確認は dm の SQL が `items`・`transactions` を読み取り専用で見る）。
 - **notification**：`Writer.MarkReadByLink`（同じ人・同じ種類・同じ `link_path` の未読の通知をまとめて既読にする）を足した。DM のスレッドを開いたら、そのスレッドの DM 通知を既読にするのに使う。
 - **リアルタイム**：いまはチャット画面が 5 秒ごとに `after` で新着を読む（ポーリング）。段階2 で WebSocket（api-design.md 5 章）に置きかえる。
+
+## 追記（2026-10-30）：需要の PR で決めたこと
+
+- **需要ログを書く**：demand の `Recorder`（`RecordSearch`・`RecordItemEvent`）。item は小さなインターフェース `item.DemandRecorder` で呼ぶ（きまり 1・2）。「需要に含めない」・身長と対象の補い方・フィードからのいいねの判定は Recorder（demand）の中、「ログイン中・何か条件がある・1 ページ目か」は item の usecase が決める。
+- **検索を遅くしない**：需要ログ・閲覧数の記録は、item の usecase が**応答のあとに別の goroutine で**行う（`context.WithoutCancel` ＋ 3 秒の打ち切り。失敗はログだけ）。テストでは `runAsync` を差し替えてその場で実行する。
+- **キーワードの正規化**：ai モジュールの `Normalizer`（ルール → キャッシュ → Gemini 2 秒）。Gemini を呼ぶので ai に置いた。**依存の向きは ai → item のまま**にするため、item は `item.KeywordNormalizer` インターフェースだけを知り、main.go が作ったあとに `itemUsecase.UseDemand(...)` で渡す（NewUsecase の引数は増やさない）。正規化の結果の型（`item.Normalization`）は item に置く（ai が item を import してよい向きなので）。マスタ（カテゴリ・色・素材）は ai の SQL が読む（読み取り専用の共通の表）。
+- **`platform/gemini`**：`Request.Fast`（考える量を最小 `MINIMAL` にする）を足した。正規化のように検索の途中で待たせたくない短い仕事に使う。手元の計測で 1 回 0.8〜1.7 秒・入力約 1,000 トークン・出力約 30 トークン。
+- **demand → user**：demand は `user.User`（身長・性別・オプトアウト）を `demand.Users` インターフェースで読む（user の usecase に `UserByID`・`UserByFirebaseUID` を足した）。性別 → 対象の変換は `user.TargetForGender` 1 か所（その他・回答しない → nil ＝「どちらも」）。
+- **k-匿名性（3 人未満は少数）は demand usecase の `toPublic`・`growthOf` だけ**。item の一覧は「探している人数」で並べ替えはするが、人数そのものは出さない。
+- **並び替えの点数とカーソル**：「探している人が多い順」「おすすめ順」は SQL で計算する値なので、1 ページ目の時刻（`asOf`）をカーソルに入れ、続きのページも同じ時刻・同じ集計回で計算する（点数がページの間で変わらず、keyset が正しく動く）。点数は小数 6 桁の文字列のままカーソルに入れる（浮動小数の誤差でずれないように）。
+- **いいね・保存・閲覧**は item の持ち物（`likes`・`item_saves`・`item_views`）。

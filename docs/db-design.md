@@ -1,6 +1,6 @@
 # DB 設計書：需要が見えるフリマ
 
-最終更新：2026-10-29 ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`
+最終更新：2026-10-30（需要の PR） ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`007_demand_multicolor_likes_saves.up.sql`
 
 この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
 
@@ -194,9 +194,10 @@
 | user_id | uuid | NOT NULL, FK → users (CASCADE) | 行動した人（人数を数えるため。外には出さない） |
 | event_type | text | NOT NULL, FK → demand_event_weights | 行動の種類 |
 | category_code | text | FK → categories | 正規化済みカテゴリ |
-| color_code | text | FK → colors | 正規化済みの色 |
+| color_codes | text[] | NOT NULL, 既定 `{}`、17 個まで、マスタにあるコードだけ・重複なし（トリガー） | 正規化済みの色（**複数選択**。007 で `color_code` から変更）。空 = 色の指定なし |
+| material_codes | text[] | NOT NULL, 既定 `{}`、13 個まで、同上 | 素材（複数選択。内訳だけに使う。007 で `material_code` から変更） |
 | height_bucket | smallint | 100〜230 かつ 5 の倍数 | 身長のまとまり（170 = 168〜172cm） |
-| height_source | text | `filter` / `profile` | 身長が「絞り込みで指定された」のか「本人のプロフィールから補った」のか |
+| height_source | text | `filter` / `profile` / `item` | 身長が「絞り込みで指定された」のか「本人のプロフィールから補った」のか「商品の合う身長の幅のまん中から補った」（`item`。007 で追加）のか |
 | gender_target | text | `mens` / `womens` / `unisex` | 対象 |
 | condition_min | smallint | 1〜6 | 最低限ほしい状態 |
 | price_min / price_max | integer | ≥ 0、min ≤ max | 価格帯（予算の目安に使う） |
@@ -204,6 +205,7 @@
 | result_count | integer | ≥ 0 | 検索結果の件数（検索のときだけ） |
 | item_id | uuid | FK → items (SET NULL) | いいね・閲覧のときの商品 |
 | saved_search_id | uuid | FK → saved_searches (SET NULL) | 保存のときの条件 |
+| source | text | `search` / `feed` / `detail` | いいね・保存・閲覧をどの画面から押したか（007 で追加） |
 | created_at | timestamptz | NOT NULL | 行動した時刻 |
 
 **各項目の埋め方**（Go の usecase で行う）：
@@ -225,7 +227,8 @@
 | --- | --- | --- | --- |
 | keyword_key | text | PK | 入力を整えた文字列（全角半角をそろえ（NFKC）、小文字化、空白を 1 つに） |
 | category_code | text | FK → categories | 正規化結果のカテゴリ |
-| color_code | text | FK → colors | 正規化結果の色 |
+| color_codes | text[] | NOT NULL, 既定 `{}` | 正規化結果の色（複数。007 で `color_code` から変更） |
+| material_codes | text[] | NOT NULL, 既定 `{}` | 正規化結果の素材（複数。007 で `material_code` から変更） |
 | gender_target | text | CHECK | 正規化結果の対象 |
 | height_cm | smallint | 100〜230 | キーワードに身長が入っていた場合（「170くらい」→ 170） |
 | brand | text | 50 文字まで | 見つかったブランド名 |
@@ -637,6 +640,8 @@ PostgreSQL は**外部キーに自動でインデックスを作りません**�
 
 ### 4.3 SQL（`demand_scores_live` ビューの中身）
 
+> **007 で変更**：色が配列（`color_codes`）になったので、ビューは検索 1 行を「選んだ色ごと」に展開し（色なしは NULL の 1 行）、重みを `÷ 選んだ色の数` にする。下の SQL は 001 の形。正確な定義は `007_demand_multicolor_likes_saves.up.sql` と、この文書の最後の追記を見てください。
+
 読みやすさのため型の変換（`::integer` など）を省いて載せています。正確な定義は DDL を見てください。
 
 ```sql
@@ -736,7 +741,7 @@ ORDER BY s.rank
 LIMIT 5;
 ```
 
-- 性別が「回答しない」「その他」の人は `me.target` が null になり、**男女兼用と指定なしのジャンルだけ**が合います。
+- 性別が「回答しない」「その他」の人は `me.target` が null になります。**需要の PR（2026-10-30）から、null の人は「どちらも」としてメンズ・レディース・男女兼用のすべてが合う**ように直しました（requirements.md「よく着る服「どちらも」の人」の決定。上の SQL の形は古い）。身長も、画面の「持っていそうな物」・`matchesMe` では同じまとまりだけでなく **±5cm**（170 の人なら 165〜175）を合うとみなします（demand usecase で判定）。
 - 身長が未設定なら `me.bucket` が null になり、何も返りません（画面で「身長を登録すると表示されます」と出す）。
 - 画面の文：「あなたと同じ 170cm 前後・男性向けの黒ジャケットが今週 1 位です」。
 
@@ -873,3 +878,20 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - **読み取りの例外**：DM を始める前に `items`（出品者・状態・`hidden_at`）と `transactions`（自分が買い手か）を、一覧で `items` / `item_media` / `users` を読む（読み取り専用の JOIN。architecture.md）。
 - **notifications**：新しいメッセージで相手に `dm_message` を 1 行。`dedupe_key` は `dm:{スレッドID}:{相手の *_last_read_at（なければ never）}` なので、相手が読むまでは何通送っても 1 件だけ。スレッドを既読にすると、そのスレッドの `dm_message` 通知（`link_path = /dm/{スレッドID}`）も既読にする（notification モジュールの `MarkReadByLink`）。
 - **商品の削除との関係**：DM のスレッドがある商品は、これまでどおり行ごとは消さず非表示にする（005。`has_dm`）。
+
+## 追記（2026-10-30）：需要の PR で足したもの（007_demand_multicolor_likes_saves）
+
+- **色・素材の複数選択（オーナー決定）**：「色を複数選んだ人は、選んだ色それぞれのジャンルで 1 人に数え、順位用の重みは選んだ色の数で割る」「素材は内訳だけ」。
+  - **採った形：`search_events` は「1 回の検索 = 1 行」のまま、`color_code`・`material_code`（1 つ）を `color_codes`・`material_codes`（配列）に置きかえる。**
+  - もう 1 つの案「色ごとに 1 行ずつ入れて `weight_factor` を持つ」は、①api-design 3 章の「1 回の検索で 1 行」が崩れる、②素材も複数のとき「色 × 素材」の行が増えて人数の数え方が複雑になる、③割り算の決まりが Go と SQL の 2 か所に分かれる、ので採らなかった。配列なら、割り算も展開もビュー 1 か所で済み、生のログも「その人が実際に何を選んだか」のまま残る。
+  - 配列の中身には外部キーを付けられないので、トリガー `search_events_check_codes` で「マスタにあるコードか」「重複がないか」を確かめる。長さは CHECK（色 17・素材 13 まで）。
+  - `demand_scores_live`：`CROSS JOIN LATERAL unnest(色の配列（空なら [NULL]））` で色ごとに展開し、`重み × 減衰 ÷ max(色の数, 1)`。人数は従来どおり distinct な人（同じ人の繰り返しは 1 人）。例：A が「黒・紺」で 1 回、B が「黒」で検索 → 黒は 2 人・スコア ≈ 1 + 2 = 3、紺は 1 人・スコア ≈ 1（実 DB のテストで確認：`internal/demand/db_test.go`）。
+  - `demand_material_breakdown_live`：色と素材の両方を展開し、ジャンル × 素材ごとに distinct な人数（素材なしは NULL）。素材はジャンルの行を分けない。
+  - `demand_snapshots` の形は変えていない（定期ジョブ `RefreshDemandSnapshot` の SQL もそのまま動く）。
+- **`search_events.height_source` に `item`**：いいね・保存・閲覧で、本人の身長が商品の合う身長の幅に入らない（贈り物など）とき、幅のまん中のまとまりで記録する。**`search_events.source`**（`search` / `feed` / `detail`）：いいね・保存をどの画面から押したか。
+- **`search_keyword_normalizations`**：色・素材も配列に（`color_codes`・`material_codes`）。中身は Gemini が読み取った結果だけ（ルールで全部わかるキーワードは入れない）。キーは NFKC・小文字・空白 1 つにそろえた形。
+- **`item_saves`（新）**：商品の保存（ブックマーク）。`PRIMARY KEY (user_id, item_id)`（何度押しても 1 回分）、`item_saves_user_created_idx (user_id, created_at DESC)`（「保存した商品」一覧）。いいねと違い、本人以外には数も見せない。
+- **`item_views`（新）**：商品を見た人。`PRIMARY KEY (item_id, user_id)` なので**閲覧数 = 行の数（同じ人は 1 回）**。`last_viewed_at` は「同じ人・同じ商品で 1 日（日本時間）1 回だけ `view` の需要ログを書く」判定に使う（`INSERT ... ON CONFLICT DO UPDATE ... WHERE last_viewed_at < 今日の 0 時 RETURNING`）。需要ログ（`search_events`）は「需要に含めない」の人・90 日より古い行を持たないので、閲覧数の数え方には使わない。
+- **持ち主**：`item_saves`・`item_views`・`likes` は item モジュール。`search_events` は demand。demand の SQL は、フィードからのいいねの判定（同じ人が同じカテゴリ・色の別の商品にいいね・保存・閲覧したか）で `likes`・`item_saves`・`item_views`・`items` を、「持っていそうな物」で本人のスタンバイ品（`items`）を**読み取り専用で**見る（architecture.md の例外）。item の検索 SQL は、並び替え「探している人が多い順」「おすすめ順」のために `demand_snapshots` を読み取り専用で見る。
+- **インデックスを足さなかった理由**：閲覧数・保存の数は商品ごとに `(item_id, …)` の主キーで数えられる。フィードの判定は `likes_user_created_idx`・`item_saves_user_created_idx` と `item_views` の主キーで足りる（ハッカソンの規模）。
+- **dev_seed.sql**：ユーザー 14 人・商品 19 件。30 日に散らばった需要ログ（2 色の検索・素材・いいね・保存・閲覧を含む）と、`demand_snapshots` を「7 日前・1 日前・いま」の 3 回分（ビューと同じ計算を `pg_temp` の関数で時刻をずらして実行）作るので、急上昇（+60%・+133%・新しく入った）と前回の順位が手元で見える。**手元専用**：`demand_snapshots` は全部消してから作り直す。
