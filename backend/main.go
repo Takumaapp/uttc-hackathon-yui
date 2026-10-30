@@ -98,6 +98,8 @@ func run() error {
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
 	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
 	notifier := notification.NewWriter(pool)
+	// 出品中の商品を値下げしたら、いいね・保存した人に知らせる（item → notification）
+	itemUsecase.UseNotifier(notifier)
 	txHandler := transaction.NewHandler(transaction.NewUsecase(
 		transaction.NewRepository(pool), itemRepo, userUsecase, notifier, store))
 	// DM：スレッドとメッセージは dm の持ち物。相手への通知は notification の Writer に頼む（依存の向きは dm → notification）

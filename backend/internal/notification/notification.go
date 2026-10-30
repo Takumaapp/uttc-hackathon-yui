@@ -19,6 +19,9 @@ const (
 	TypeTransaction = "transaction" // 取引の進み
 	TypeReview      = "review"      // 評価が届いた
 	TypeDMMessage   = "dm_message"  // DM が届いた
+	TypePriceDrop   = "price_drop"  // いいね・保存した商品が値下げされた（008）
+	// TypeDMEscalation は DM で買い手が「出品者本人にも聞く」を押した（AI の自動回答のあと。008）
+	TypeDMEscalation = "dm_escalation"
 )
 
 // New は入れる通知 1 件。

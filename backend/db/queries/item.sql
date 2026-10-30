@@ -238,14 +238,16 @@ ORDER BY position;
 INSERT INTO items (
     seller_id, status, title, description, category_code, color_code, material_code,
     brand, size_label, condition, price, shipping_method, gender_target,
-    fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at)
+    fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at,
+    price_negotiation, price_negotiation_min)
 VALUES (
     sqlc.arg(seller_id), sqlc.arg(status), sqlc.arg(title), sqlc.arg(description),
     sqlc.arg(category_code), sqlc.narg(color_code), sqlc.narg(material_code),
     sqlc.narg(brand), sqlc.narg(size_label), sqlc.arg(condition), sqlc.narg(price),
     sqlc.narg(shipping_method), sqlc.arg(gender_target),
     sqlc.narg(fit_height_min), sqlc.narg(fit_height_max), sqlc.narg(fit_height_source), sqlc.narg(source_ai_job_id),
-    CASE WHEN sqlc.arg(status)::text = 'listed' THEN now() END)
+    CASE WHEN sqlc.arg(status)::text = 'listed' THEN now() END,
+    sqlc.arg(price_negotiation), sqlc.narg(price_negotiation_min))
 RETURNING id;
 
 -- name: GetItemDetail :one
@@ -258,7 +260,7 @@ SELECT
     i.material_code, mat.name_ja AS material_name,
     i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
     i.fit_height_min, i.fit_height_max, i.fit_height_source,
-    i.listed_at, i.created_at, i.hidden_at,
+    i.listed_at, i.created_at, i.hidden_at, i.price_negotiation, i.price_negotiation_min,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'normal')::integer AS seller_normal,
@@ -301,8 +303,21 @@ SET title             = COALESCE(sqlc.narg(title), title),
                             WHEN sqlc.narg(status)::text = 'listed' AND status <> 'listed' THEN now()
                             ELSE listed_at
                         END,
-    status            = COALESCE(sqlc.narg(status), status)
+    status            = COALESCE(sqlc.narg(status), status),
+    -- 値下げ交渉の設定（008）。usecase がいつも「いまの値 ＋ 送られた値」をそろえて渡すので、そのまま書く
+    price_negotiation     = sqlc.arg(price_negotiation),
+    price_negotiation_min = sqlc.narg(price_negotiation_min)
 WHERE id = sqlc.arg(id);
+
+-- name: ListPriceDropRecipients :many
+-- 値下げの通知を送る人：この商品をいいね・保存した人（出品者本人は除く）。saved は保存した人か（通知の文面を変える）。
+-- users を読むのは「読み取り専用」の例外（architecture.md）。likes・item_saves は item の持ち物。
+SELECT us.id AS user_id,
+       EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = sqlc.arg(item_id) AND s.user_id = us.id) AS saved
+FROM users us
+WHERE us.id <> sqlc.arg(seller_id)
+  AND (EXISTS (SELECT 1 FROM likes l WHERE l.item_id = sqlc.arg(item_id) AND l.user_id = us.id)
+       OR EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = sqlc.arg(item_id) AND s.user_id = us.id));
 
 -- name: GetItemHistory :one
 -- 削除の前に、取引・DM が残っていないかを見る（読み取り専用の EXISTS の例外。architecture.md）。

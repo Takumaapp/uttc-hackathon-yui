@@ -161,7 +161,7 @@ SELECT
     i.material_code, mat.name_ja AS material_name,
     i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
     i.fit_height_min, i.fit_height_max, i.fit_height_source,
-    i.listed_at, i.created_at, i.hidden_at,
+    i.listed_at, i.created_at, i.hidden_at, i.price_negotiation, i.price_negotiation_min,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'normal')::integer AS seller_normal,
@@ -188,39 +188,41 @@ type GetItemDetailParams struct {
 }
 
 type GetItemDetailRow struct {
-	ID                uuid.UUID
-	SellerID          uuid.UUID
-	Status            string
-	Title             string
-	Description       string
-	CategoryCode      string
-	CategoryName      string
-	ColorCode         *string
-	ColorName         *string
-	ColorHex          *string
-	MaterialCode      *string
-	MaterialName      *string
-	Brand             *string
-	SizeLabel         *string
-	Condition         int16
-	Price             *int32
-	ShippingMethod    *string
-	GenderTarget      string
-	FitHeightMin      *int16
-	FitHeightMax      *int16
-	FitHeightSource   *string
-	ListedAt          *time.Time
-	CreatedAt         time.Time
-	HiddenAt          *time.Time
-	SellerDisplayName string
-	SellerAvatarUrl   *string
-	SellerGood        int32
-	SellerNormal      int32
-	SellerBad         int32
-	MyTransactionID   uuid.UUID
-	LikeCount         int32
-	LikedByMe         bool
-	SavedByMe         bool
+	ID                  uuid.UUID
+	SellerID            uuid.UUID
+	Status              string
+	Title               string
+	Description         string
+	CategoryCode        string
+	CategoryName        string
+	ColorCode           *string
+	ColorName           *string
+	ColorHex            *string
+	MaterialCode        *string
+	MaterialName        *string
+	Brand               *string
+	SizeLabel           *string
+	Condition           int16
+	Price               *int32
+	ShippingMethod      *string
+	GenderTarget        string
+	FitHeightMin        *int16
+	FitHeightMax        *int16
+	FitHeightSource     *string
+	ListedAt            *time.Time
+	CreatedAt           time.Time
+	HiddenAt            *time.Time
+	PriceNegotiation    string
+	PriceNegotiationMin *int32
+	SellerDisplayName   string
+	SellerAvatarUrl     *string
+	SellerGood          int32
+	SellerNormal        int32
+	SellerBad           int32
+	MyTransactionID     uuid.UUID
+	LikeCount           int32
+	LikedByMe           bool
+	SavedByMe           bool
 }
 
 // 商品詳細。名前のついたマスタ・出品者の公開プロフィール・いいねの数を 1 本で取る。
@@ -253,6 +255,8 @@ func (q *Queries) GetItemDetail(ctx context.Context, arg GetItemDetailParams) (G
 		&i.ListedAt,
 		&i.CreatedAt,
 		&i.HiddenAt,
+		&i.PriceNegotiation,
+		&i.PriceNegotiationMin,
 		&i.SellerDisplayName,
 		&i.SellerAvatarUrl,
 		&i.SellerGood,
@@ -418,35 +422,39 @@ const insertItem = `-- name: InsertItem :one
 INSERT INTO items (
     seller_id, status, title, description, category_code, color_code, material_code,
     brand, size_label, condition, price, shipping_method, gender_target,
-    fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at)
+    fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at,
+    price_negotiation, price_negotiation_min)
 VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
     $8, $9, $10, $11,
     $12, $13,
     $14, $15, $16, $17,
-    CASE WHEN $2::text = 'listed' THEN now() END)
+    CASE WHEN $2::text = 'listed' THEN now() END,
+    $18, $19)
 RETURNING id
 `
 
 type InsertItemParams struct {
-	SellerID        uuid.UUID
-	Status          string
-	Title           string
-	Description     string
-	CategoryCode    string
-	ColorCode       *string
-	MaterialCode    *string
-	Brand           *string
-	SizeLabel       *string
-	Condition       int16
-	Price           *int32
-	ShippingMethod  *string
-	GenderTarget    string
-	FitHeightMin    *int16
-	FitHeightMax    *int16
-	FitHeightSource *string
-	SourceAiJobID   *uuid.UUID
+	SellerID            uuid.UUID
+	Status              string
+	Title               string
+	Description         string
+	CategoryCode        string
+	ColorCode           *string
+	MaterialCode        *string
+	Brand               *string
+	SizeLabel           *string
+	Condition           int16
+	Price               *int32
+	ShippingMethod      *string
+	GenderTarget        string
+	FitHeightMin        *int16
+	FitHeightMax        *int16
+	FitHeightSource     *string
+	SourceAiJobID       *uuid.UUID
+	PriceNegotiation    string
+	PriceNegotiationMin *int32
 }
 
 // =========================================================
@@ -473,6 +481,8 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (uuid.UU
 		arg.FitHeightMax,
 		arg.FitHeightSource,
 		arg.SourceAiJobID,
+		arg.PriceNegotiation,
+		arg.PriceNegotiationMin,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -613,6 +623,47 @@ func (q *Queries) ListMaterials(ctx context.Context) ([]ListMaterialsRow, error)
 	for rows.Next() {
 		var i ListMaterialsRow
 		if err := rows.Scan(&i.Code, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPriceDropRecipients = `-- name: ListPriceDropRecipients :many
+SELECT us.id AS user_id,
+       EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = $1 AND s.user_id = us.id) AS saved
+FROM users us
+WHERE us.id <> $2
+  AND (EXISTS (SELECT 1 FROM likes l WHERE l.item_id = $1 AND l.user_id = us.id)
+       OR EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = $1 AND s.user_id = us.id))
+`
+
+type ListPriceDropRecipientsParams struct {
+	ItemID   uuid.UUID
+	SellerID uuid.UUID
+}
+
+type ListPriceDropRecipientsRow struct {
+	UserID uuid.UUID
+	Saved  bool
+}
+
+// 値下げの通知を送る人：この商品をいいね・保存した人（出品者本人は除く）。saved は保存した人か（通知の文面を変える）。
+// users を読むのは「読み取り専用」の例外（architecture.md）。likes・item_saves は item の持ち物。
+func (q *Queries) ListPriceDropRecipients(ctx context.Context, arg ListPriceDropRecipientsParams) ([]ListPriceDropRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, listPriceDropRecipients, arg.ItemID, arg.SellerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPriceDropRecipientsRow
+	for rows.Next() {
+		var i ListPriceDropRecipientsRow
+		if err := rows.Scan(&i.UserID, &i.Saved); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1206,30 +1257,35 @@ SET title             = COALESCE($1, title),
                             WHEN $18::text = 'listed' AND status <> 'listed' THEN now()
                             ELSE listed_at
                         END,
-    status            = COALESCE($18, status)
-WHERE id = $19
+    status            = COALESCE($18, status),
+    -- 値下げ交渉の設定（008）。usecase がいつも「いまの値 ＋ 送られた値」をそろえて渡すので、そのまま書く
+    price_negotiation     = $19,
+    price_negotiation_min = $20
+WHERE id = $21
 `
 
 type UpdateItemParams struct {
-	Title           *string
-	Description     *string
-	CategoryCode    *string
-	ColorCode       *string
-	MaterialCode    *string
-	SetBrand        bool
-	Brand           *string
-	SetSizeLabel    bool
-	SizeLabel       *string
-	Condition       *int16
-	Price           *int32
-	ShippingMethod  *string
-	GenderTarget    *string
-	SetFitHeight    bool
-	FitHeightMin    *int16
-	FitHeightMax    *int16
-	FitHeightSource *string
-	Status          *string
-	ID              uuid.UUID
+	Title               *string
+	Description         *string
+	CategoryCode        *string
+	ColorCode           *string
+	MaterialCode        *string
+	SetBrand            bool
+	Brand               *string
+	SetSizeLabel        bool
+	SizeLabel           *string
+	Condition           *int16
+	Price               *int32
+	ShippingMethod      *string
+	GenderTarget        *string
+	SetFitHeight        bool
+	FitHeightMin        *int16
+	FitHeightMax        *int16
+	FitHeightSource     *string
+	Status              *string
+	PriceNegotiation    string
+	PriceNegotiationMin *int32
+	ID                  uuid.UUID
 }
 
 // 編集・出品・出品の取りやめ（PATCH /api/items/{itemId}）。NULL の項目は「変えない」。
@@ -1255,6 +1311,8 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) error {
 		arg.FitHeightMax,
 		arg.FitHeightSource,
 		arg.Status,
+		arg.PriceNegotiation,
+		arg.PriceNegotiationMin,
 		arg.ID,
 	)
 	return err

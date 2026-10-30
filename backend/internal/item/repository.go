@@ -189,20 +189,22 @@ func (r *PostgresRepository) CreateItem(ctx context.Context, sellerID uuid.UUID,
 	var itemID uuid.UUID
 	err := r.inTx(ctx, func(q *itemdb.Queries) error {
 		arg := itemdb.InsertItemParams{
-			SellerID:       sellerID,
-			Status:         f.Status,
-			Title:          f.Title,
-			Description:    f.Description,
-			CategoryCode:   f.CategoryCode,
-			ColorCode:      f.ColorCode,
-			MaterialCode:   f.MaterialCode,
-			Brand:          f.Brand,
-			SizeLabel:      f.SizeLabel,
-			Condition:      int16(f.Condition),
-			Price:          toInt32(f.Price),
-			ShippingMethod: f.ShippingMethod,
-			GenderTarget:   f.GenderTarget,
-			SourceAiJobID:  f.SourceAIJobID,
+			SellerID:            sellerID,
+			Status:              f.Status,
+			Title:               f.Title,
+			Description:         f.Description,
+			CategoryCode:        f.CategoryCode,
+			ColorCode:           f.ColorCode,
+			MaterialCode:        f.MaterialCode,
+			Brand:               f.Brand,
+			SizeLabel:           f.SizeLabel,
+			Condition:           int16(f.Condition),
+			Price:               toInt32(f.Price),
+			ShippingMethod:      f.ShippingMethod,
+			GenderTarget:        f.GenderTarget,
+			SourceAiJobID:       f.SourceAIJobID,
+			PriceNegotiation:    f.PriceNegotiation,
+			PriceNegotiationMin: toInt32(f.PriceNegotiationMin),
 		}
 		if fh := f.FitHeight; fh != nil {
 			arg.FitHeightMin, arg.FitHeightMax, arg.FitHeightSource = toInt16(&fh.Min), toInt16(&fh.Max), &fh.Source
@@ -221,22 +223,24 @@ func (r *PostgresRepository) UpdateItem(ctx context.Context, id, sellerID uuid.U
 	return r.inTx(ctx, func(q *itemdb.Queries) error {
 		// usecase が「いまの値 ＋ 送られた値」を全部そろえて渡すので、すべての列を書く（set_* も true）
 		arg := itemdb.UpdateItemParams{
-			ID:             id,
-			Title:          &f.Title,
-			Description:    &f.Description,
-			CategoryCode:   &f.CategoryCode,
-			ColorCode:      f.ColorCode,
-			MaterialCode:   f.MaterialCode,
-			SetBrand:       true,
-			Brand:          f.Brand,
-			SetSizeLabel:   true,
-			SizeLabel:      f.SizeLabel,
-			Condition:      toInt16(&f.Condition),
-			Price:          toInt32(f.Price),
-			ShippingMethod: f.ShippingMethod,
-			GenderTarget:   &f.GenderTarget,
-			SetFitHeight:   true,
-			Status:         &f.Status,
+			ID:                  id,
+			Title:               &f.Title,
+			Description:         &f.Description,
+			CategoryCode:        &f.CategoryCode,
+			ColorCode:           f.ColorCode,
+			MaterialCode:        f.MaterialCode,
+			SetBrand:            true,
+			Brand:               f.Brand,
+			SetSizeLabel:        true,
+			SizeLabel:           f.SizeLabel,
+			Condition:           toInt16(&f.Condition),
+			Price:               toInt32(f.Price),
+			ShippingMethod:      f.ShippingMethod,
+			GenderTarget:        &f.GenderTarget,
+			SetFitHeight:        true,
+			Status:              &f.Status,
+			PriceNegotiation:    f.PriceNegotiation,
+			PriceNegotiationMin: toInt32(f.PriceNegotiationMin),
 		}
 		if fh := f.FitHeight; fh != nil {
 			arg.FitHeightMin, arg.FitHeightMax, arg.FitHeightSource = toInt16(&fh.Min), toInt16(&fh.Max), &fh.Source
@@ -285,17 +289,19 @@ func (r *PostgresRepository) GetItem(ctx context.Context, id uuid.UUID, viewerID
 	}
 
 	d := Detail{
-		ID:             row.ID,
-		Title:          row.Title,
-		Description:    row.Description,
-		Status:         row.Status,
-		Price:          fromInt32(row.Price),
-		Category:       CodeName{Code: row.CategoryCode, NameJa: row.CategoryName},
-		Brand:          row.Brand,
-		SizeLabel:      row.SizeLabel,
-		Condition:      int(row.Condition),
-		GenderTarget:   row.GenderTarget,
-		ShippingMethod: row.ShippingMethod,
+		ID:                  row.ID,
+		Title:               row.Title,
+		Description:         row.Description,
+		Status:              row.Status,
+		Price:               fromInt32(row.Price),
+		Category:            CodeName{Code: row.CategoryCode, NameJa: row.CategoryName},
+		Brand:               row.Brand,
+		SizeLabel:           row.SizeLabel,
+		Condition:           int(row.Condition),
+		GenderTarget:        row.GenderTarget,
+		ShippingMethod:      row.ShippingMethod,
+		PriceNegotiation:    row.PriceNegotiation,
+		PriceNegotiationMin: fromInt32(row.PriceNegotiationMin),
 		Seller: Seller{
 			ID:            row.SellerID,
 			DisplayName:   row.SellerDisplayName,
@@ -525,4 +531,17 @@ func (r *PostgresRepository) ListReacted(ctx context.Context, kind string, userI
 		})
 	}
 	return items, nil
+}
+
+// PriceDropRecipients は値下げを知らせる人（この商品をいいね・保存した人。出品者本人は除く）。
+func (r *PostgresRepository) PriceDropRecipients(ctx context.Context, itemID, sellerID uuid.UUID) ([]PriceDropRecipient, error) {
+	rows, err := r.q.ListPriceDropRecipients(ctx, itemdb.ListPriceDropRecipientsParams{ItemID: itemID, SellerID: sellerID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PriceDropRecipient, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, PriceDropRecipient{UserID: row.UserID, Saved: row.Saved})
+	}
+	return out, nil
 }
