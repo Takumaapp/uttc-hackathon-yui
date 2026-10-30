@@ -8,6 +8,8 @@ package demanddb
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const deleteSnapshotsBefore = `-- name: DeleteSnapshotsBefore :execrows
@@ -22,6 +24,108 @@ func (q *Queries) DeleteSnapshotsBefore(ctx context.Context, before time.Time) (
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const hasGenreAffinity = `-- name: HasGenreAffinity :one
+SELECT (
+    EXISTS (SELECT 1 FROM likes l JOIN items i ON i.id = l.item_id
+            WHERE l.user_id = $1 AND l.item_id <> $2
+              AND l.created_at >= $3::timestamptz
+              AND i.category_code = $4
+              AND i.color_code IS NOT DISTINCT FROM $5::text)
+    OR EXISTS (SELECT 1 FROM item_saves s JOIN items i ON i.id = s.item_id
+               WHERE s.user_id = $1 AND s.item_id <> $2
+                 AND s.created_at >= $3::timestamptz
+                 AND i.category_code = $4
+                 AND i.color_code IS NOT DISTINCT FROM $5::text)
+    OR EXISTS (SELECT 1 FROM item_views v JOIN items i ON i.id = v.item_id
+               WHERE v.user_id = $1 AND v.item_id <> $2
+                 AND v.last_viewed_at >= $3::timestamptz
+                 AND i.category_code = $4
+                 AND i.color_code IS NOT DISTINCT FROM $5::text)
+)::boolean AS has_affinity
+`
+
+type HasGenreAffinityParams struct {
+	UserID       uuid.UUID
+	ItemID       uuid.UUID
+	Since        time.Time
+	CategoryCode string
+	ColorCode    *string
+}
+
+// フィードからのいいねを需要に数えてよいか（requirements.md 5 章「いいねの扱い」の簡単な版）：
+// 同じ人が since 以降に、同じカテゴリ・同じ色の「別の」商品に、いいね・保存・詳細の閲覧をしていれば true。
+// likes / item_saves / item_views は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
+func (q *Queries) HasGenreAffinity(ctx context.Context, arg HasGenreAffinityParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasGenreAffinity,
+		arg.UserID,
+		arg.ItemID,
+		arg.Since,
+		arg.CategoryCode,
+		arg.ColorCode,
+	)
+	var has_affinity bool
+	err := row.Scan(&has_affinity)
+	return has_affinity, err
+}
+
+const insertSearchEvent = `-- name: InsertSearchEvent :exec
+
+INSERT INTO search_events (
+    user_id, event_type, category_code, color_codes, material_codes,
+    height_bucket, height_source, gender_target, condition_min, price_min, price_max,
+    raw_keyword, result_count, item_id, source
+) VALUES (
+    $1, $2, $3,
+    $4::text[], $5::text[],
+    $6, $7, $8,
+    $9, $10, $11,
+    $12, $13, $14, $15
+)
+`
+
+type InsertSearchEventParams struct {
+	UserID        uuid.UUID
+	EventType     string
+	CategoryCode  *string
+	ColorCodes    []string
+	MaterialCodes []string
+	HeightBucket  *int16
+	HeightSource  *string
+	GenderTarget  *string
+	ConditionMin  *int16
+	PriceMin      *int32
+	PriceMax      *int32
+	RawKeyword    *string
+	ResultCount   *int32
+	ItemID        *uuid.UUID
+	Source        *string
+}
+
+// =========================================================
+// 需要ログの記録（search_events。api-design.md 3 章）
+// =========================================================
+// 需要ログを 1 行入れる。色・素材は配列（複数選択。重みを色の数で割るのはビュー demand_scores_live）。
+func (q *Queries) InsertSearchEvent(ctx context.Context, arg InsertSearchEventParams) error {
+	_, err := q.db.Exec(ctx, insertSearchEvent,
+		arg.UserID,
+		arg.EventType,
+		arg.CategoryCode,
+		arg.ColorCodes,
+		arg.MaterialCodes,
+		arg.HeightBucket,
+		arg.HeightSource,
+		arg.GenderTarget,
+		arg.ConditionMin,
+		arg.PriceMin,
+		arg.PriceMax,
+		arg.RawKeyword,
+		arg.ResultCount,
+		arg.ItemID,
+		arg.Source,
+	)
+	return err
 }
 
 const latestSnapshotAt = `-- name: LatestSnapshotAt :one
@@ -272,6 +376,51 @@ func (q *Queries) ListSnapshotGenres(ctx context.Context, arg ListSnapshotGenres
 	return items, nil
 }
 
+const listStandbyItemsForGenre = `-- name: ListStandbyItemsForGenre :many
+SELECT id, title
+FROM items
+WHERE seller_id = $1
+  AND status = 'standby'
+  AND hidden_at IS NULL
+  AND category_code = $2
+  AND ($3::text IS NULL OR color_code = $3::text)
+ORDER BY created_at DESC
+LIMIT 3
+`
+
+type ListStandbyItemsForGenreParams struct {
+	SellerID     uuid.UUID
+	CategoryCode string
+	ColorCode    *string
+}
+
+type ListStandbyItemsForGenreRow struct {
+	ID    uuid.UUID
+	Title string
+}
+
+// 「持っていそうな物」に添える、本人のスタンバイ品（同じカテゴリ・色。色の指定がないジャンルなら色は問わない）。
+// items は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
+func (q *Queries) ListStandbyItemsForGenre(ctx context.Context, arg ListStandbyItemsForGenreParams) ([]ListStandbyItemsForGenreRow, error) {
+	rows, err := q.db.Query(ctx, listStandbyItemsForGenre, arg.SellerID, arg.CategoryCode, arg.ColorCode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStandbyItemsForGenreRow
+	for rows.Next() {
+		var i ListStandbyItemsForGenreRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const refreshDemandSnapshot = `-- name: RefreshDemandSnapshot :execrows
 WITH breakdown AS (
     SELECT
@@ -306,4 +455,30 @@ func (q *Queries) RefreshDemandSnapshot(ctx context.Context, snapshotAt time.Tim
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const snapshotNear = `-- name: SnapshotNear :one
+
+SELECT s.snapshot_at
+FROM (SELECT DISTINCT snapshot_at FROM demand_snapshots
+      WHERE snapshot_at BETWEEN $1::timestamptz AND $2::timestamptz) s
+ORDER BY abs(EXTRACT(EPOCH FROM (s.snapshot_at - $3::timestamptz)))
+LIMIT 1
+`
+
+type SnapshotNearParams struct {
+	FromAt time.Time
+	ToAt   time.Time
+	Target time.Time
+}
+
+// =========================================================
+// 急上昇・持っていそうな物（api-design.md 4.7）
+// =========================================================
+// target にいちばん近い集計回（from〜to の範囲の中だけ）。急上昇の「比べる前の回」を探す。なければ行なし。
+func (q *Queries) SnapshotNear(ctx context.Context, arg SnapshotNearParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, snapshotNear, arg.FromAt, arg.ToAt, arg.Target)
+	var snapshot_at time.Time
+	err := row.Scan(&snapshot_at)
+	return snapshot_at, err
 }

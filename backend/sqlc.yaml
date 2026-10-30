@@ -27,6 +27,10 @@ overrides:
         go_type:
           type: int32
           pointer: true
+      - column: demand_scores_live.color_code
+        go_type:
+          type: string
+          pointer: true
       - column: demand_scores_live.condition_min_mode
         go_type:
           type: int16

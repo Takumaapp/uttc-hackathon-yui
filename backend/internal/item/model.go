@@ -20,14 +20,21 @@ const (
 	SortPriceAsc  Sort = "price_asc"  // 安い順
 	SortPriceDesc Sort = "price_desc" // 高い順
 	SortLikes     Sort = "likes"      // いいねの多い順
+	SortViews     Sort = "views"      // 閲覧数の多い順（同じ人は 1 回）
+	SortDemand    Sort = "demand"     // 探している人が多い順（最新の需要の集計回から）
+	SortRec       Sort = "rec"        // おすすめ順（体に合うか・ジャンルの需要・新しさ）
 )
+
+// sorts は GET /api/items の sort で選べる並び順。
+var sorts = []string{string(SortNew), string(SortPriceAsc), string(SortPriceDesc), string(SortLikes),
+	string(SortViews), string(SortDemand), string(SortRec)}
 
 // SearchParams は GET /api/items の検索条件（handler が入力を確かめたあとの形）。
 // ポインタ・スライスの項目は nil なら「その条件で絞り込まない」。
 type SearchParams struct {
 	Keyword      *string
 	Category     *string
-	Color        *string
+	Colors       []string // 色の複数選択（どれか 1 つに当てはまれば出す）。重複はまとめ済み
 	Size         *string
 	Height       *int
 	Gender       *string
@@ -39,6 +46,13 @@ type SearchParams struct {
 	Sort         Sort
 	Limit        int
 	Cursor       *Cursor // 2 ページ目以降だけ
+
+	// ここから下は usecase が埋める（画面からは送られない）
+	Keywords     []string   // キーワードのうち、正規化で絞り込みにできなかった残りの言葉（タイトル・ブランドの部分一致）
+	ViewerID     *uuid.UUID // 見ている人（likedByMe・savedByMe のため。未ログインなら nil）
+	ViewerHeight *int       // おすすめ順：見ている人の身長
+	ViewerTarget *string    // おすすめ順：見ている人の好み（mens / womens。nil なら「どちらも」）
+	AsOf         time.Time  // おすすめ順・需要順の基準の時刻（1 ページ目の時刻。続きはカーソルから）
 }
 
 // Summary は一覧の 1 行（api-design.md の ItemSummary）。
@@ -50,9 +64,16 @@ type Summary struct {
 	ThumbnailURL *string   `json:"thumbnailUrl"`
 	HasVideo     bool      `json:"hasVideo"`
 	LikeCount    int       `json:"likeCount"`
+	LikedByMe    bool      `json:"likedByMe"`
+	SavedByMe    bool      `json:"savedByMe"`
 	ListedAt     time.Time `json:"listedAt"`
 
 	ThumbnailPath string `json:"-"` // 1 枚目の写真の保存場所（なければ ""）。usecase が ThumbnailURL にする
+	// 並び替えの値（カーソルを作るためだけに使う。外には出さない）
+	ViewCount    int       `json:"-"`
+	DemandPeople int       `json:"-"` // 探している人数（正確な値なので出さない。3 人未満の扱いは demand usecase だけが決める）
+	RecScore     string    `json:"-"` // おすすめ順の点数（小数の文字列のまま。丸めの誤差でカーソルがずれないように）
+	ReactedAt    time.Time `json:"-"` // いいね・保存した時刻（いいね・保存の一覧のカーソル用）
 }
 
 // SearchResult は GET /api/items のレスポンス。
@@ -60,22 +81,51 @@ type SearchResult struct {
 	Items       []Summary `json:"items"`
 	NextCursor  *string   `json:"nextCursor"` // 最後のページなら null
 	TotalApprox int       `json:"totalApprox"`
+	// Normalized はキーワード（q）をどう読み取ったか。キーワードがなければ null。
+	// 画面は applied が空でなければ「AIが表記をそろえて検索しました」などを出し、チップで外せるようにする
+	Normalized *Normalization `json:"normalized"`
+}
+
+// Normalization はキーワードの正規化の結果（GET /api/items の normalized、POST /api/ai/normalize-search）。
+// コードはすべてマスタにあるもの。読み取れなかった項目は null・空の配列。
+type Normalization struct {
+	CategoryCode     *string  `json:"categoryCode"`
+	ColorCodes       []string `json:"colorCodes"`
+	MaterialCodes    []string `json:"materialCodes"`
+	HeightCm         *int     `json:"heightCm"`
+	GenderTarget     *string  `json:"genderTarget"`
+	RemainingKeyword string   `json:"remainingKeyword"` // 絞り込みにできなかった残りの言葉（タイトル・ブランドで探す）
+	// From はどこで読み取ったか：rule（辞書）/ cache（前に AI が読み取った結果）/ ai（いま Gemini が読み取った）
+	From string `json:"from"`
+	// Applied は、読み取った項目のうち実際に絞り込みに足したもの（画面で選んだ絞り込みがある項目は足さない）。
+	// 例：["category", "color", "height"]
+	Applied []string `json:"applied"`
+}
+
+// HasHints は、絞り込みにできる項目を 1 つでも読み取れたか。
+func (n Normalization) HasHints() bool {
+	return n.CategoryCode != nil || len(n.ColorCodes) > 0 || len(n.MaterialCodes) > 0 || n.HeightCm != nil || n.GenderTarget != nil
 }
 
 // Cursor は「前のページの最後の行」の並び替えの値。
 // 画面には base64 の文字列として渡し、画面側は中身を気にせずそのまま送り返す。
 // 並び順ごとに使う値が違う（新着順なら出品時刻、価格順なら価格）。
 type Cursor struct {
-	Sort     Sort      `json:"s"`
-	ListedAt time.Time `json:"t"`
-	Price    int       `json:"p"`
-	Likes    int       `json:"l"`
-	ID       uuid.UUID `json:"id"`
+	Sort     Sort       `json:"s"`
+	ListedAt time.Time  `json:"t"`
+	Price    int        `json:"p"`
+	Likes    int        `json:"l"`
+	Views    int        `json:"v,omitempty"`
+	Demand   int        `json:"d,omitempty"`
+	Score    string     `json:"r,omitempty"` // おすすめ順の点数（小数の文字列）
+	AsOf     *time.Time `json:"a,omitempty"` // 1 ページ目を読んだ時刻（おすすめ順・需要順の点数をページの間で変えないため）
+	ID       uuid.UUID  `json:"id"`
 }
 
 // cursorAfter は、その行の次から読むためのカーソルを作る。
-func cursorAfter(sort Sort, last Summary) Cursor {
-	return Cursor{Sort: sort, ListedAt: last.ListedAt, Price: last.Price, Likes: last.LikeCount, ID: last.ID}
+func cursorAfter(sort Sort, last Summary, asOf time.Time) Cursor {
+	return Cursor{Sort: sort, ListedAt: last.ListedAt, Price: last.Price, Likes: last.LikeCount,
+		Views: last.ViewCount, Demand: last.DemandPeople, Score: last.RecScore, AsOf: &asOf, ID: last.ID}
 }
 
 // EncodeCursor はカーソルを URL にそのまま入れられる文字列にする。
@@ -197,6 +247,7 @@ type Detail struct {
 	Seller         Seller        `json:"seller"`
 	LikeCount      int           `json:"likeCount"`
 	LikedByMe      bool          `json:"likedByMe"`
+	SavedByMe      bool          `json:"savedByMe"` // 保存（ブックマーク）は本人にしか見えないので数は出さない
 	IsMine         bool          `json:"isMine"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
 	TransactionID *uuid.UUID `json:"transactionId"`
@@ -423,3 +474,56 @@ type ConflictError struct {
 }
 
 func (e *ConflictError) Error() string { return e.Code }
+
+// =========================================================
+// いいね・保存（PUT/DELETE /api/items/{itemId}/like・/save。api-design.md 4.5）
+// =========================================================
+
+// いいね・保存の一覧の種類（ListReacted の kind）。
+const (
+	reactionLike = "like"
+	reactionSave = "save"
+)
+
+// sortReacted は「いいね・保存した商品」一覧のカーソルに入れる印（押した順。Cursor.ListedAt に押した時刻を入れる）。
+const sortReacted Sort = "reacted"
+
+// reactionSources は、いいね・保存をどの画面から押したか（需要ログの search_events.source）。
+var reactionSources = []string{"search", "feed", "detail"}
+
+// ReactionInput は PUT /api/items/{itemId}/like・/save の入力（ボディは省略してよい）。
+type ReactionInput struct {
+	// Source はどの画面から押したか：search（検索結果）/ feed（動画フィード）/ detail（商品詳細）。省略可。
+	// feed のいいねは、同じジャンルへの繰り返しがあるときだけ需要に数える（demand の Recorder）
+	Source *string `json:"source"`
+}
+
+// ReactionTarget は、いいね・保存の前に読む商品の情報（見せてよいか・需要ログのジャンル）。
+type ReactionTarget struct {
+	SellerID     uuid.UUID
+	Status       string
+	Hidden       bool
+	CategoryCode string
+	ColorCode    *string
+	MaterialCode *string
+	GenderTarget string
+	FitHeightMin *int
+	FitHeightMax *int
+}
+
+// LikeResult は PUT/DELETE /api/items/{itemId}/like のレスポンス。
+type LikeResult struct {
+	Liked     bool `json:"liked"`
+	LikeCount int  `json:"likeCount"`
+}
+
+// SaveResult は PUT/DELETE /api/items/{itemId}/save のレスポンス（保存の数は本人にしか関係ないので出さない）。
+type SaveResult struct {
+	Saved bool `json:"saved"`
+}
+
+// ReactedItemsResult は GET /api/users/me/likes・/saved-items のレスポンス。
+type ReactedItemsResult struct {
+	Items      []Summary `json:"items"`
+	NextCursor *string   `json:"nextCursor"`
+}

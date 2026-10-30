@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -46,6 +47,19 @@ type Repository interface {
 	HideItem(ctx context.Context, id uuid.UUID) error
 	// ListSellerItems は出品者の商品（非表示を除く）を作った順に最大 limit 件返す。status が nil なら全部。
 	ListSellerItems(ctx context.Context, sellerID uuid.UUID, status *string, cursor *Cursor, limit int) ([]MySummary, error)
+
+	// ReactionTarget は、いいね・保存の前に商品の持ち主・状態・ジャンルを読む。なければ ErrNotFound。
+	ReactionTarget(ctx context.Context, id uuid.UUID) (ReactionTarget, error)
+	// AddLike・AddSave は、新しく入れたら true（すでにあれば false。何度呼んでも 1 回分）。
+	AddLike(ctx context.Context, userID, itemID uuid.UUID) (bool, error)
+	RemoveLike(ctx context.Context, userID, itemID uuid.UUID) error
+	CountLikes(ctx context.Context, itemID uuid.UUID) (int, error)
+	AddSave(ctx context.Context, userID, itemID uuid.UUID) (bool, error)
+	RemoveSave(ctx context.Context, userID, itemID uuid.UUID) error
+	// TouchView は「この人がこの商品を見た」を記録し、今日（日本時間）はじめてなら true。
+	TouchView(ctx context.Context, itemID, userID uuid.UUID) (newToday bool, err error)
+	// ListReacted は、いいね（kind = like）・保存（kind = save）した商品を押した順に最大 limit 件返す。
+	ListReacted(ctx context.Context, kind string, userID uuid.UUID, cursor *Cursor, limit int) ([]Summary, error)
 }
 
 // UserDirectory は「Firebase の uid → アプリのユーザー ID（users.id）」を調べるもの。
@@ -69,13 +83,20 @@ type Usecase struct {
 	store  storage.Storage
 	aiJobs AIJobs
 
+	// 需要まわり（UseDemand で渡す。nil なら使わない：需要ログを書かない・キーワードはそのまま部分一致）
+	demand DemandDeps
+	// runAsync は需要ログの記録を応答のあとに回すためのもの（テストではその場で実行する）
+	runAsync func(func())
+	now      func() time.Time
+
 	// マスタはマイグレーションでしか変わらないので、最初に 1 回読んだら覚えておく（変えたらサーバーを再起動する）
 	mastersMu sync.Mutex
 	masters   *Masters
 }
 
 func NewUsecase(repo Repository, users UserDirectory, store storage.Storage, aiJobs AIJobs) *Usecase {
-	return &Usecase{repo: repo, users: users, store: store, aiJobs: aiJobs}
+	return &Usecase{repo: repo, users: users, store: store, aiJobs: aiJobs,
+		runAsync: func(f func()) { go f() }, now: time.Now}
 }
 
 // MediaByIDs は写真・動画の行をそのまま返す（ない ID は結果に入らない）。
@@ -85,10 +106,33 @@ func (u *Usecase) MediaByIDs(ctx context.Context, ids []uuid.UUID) ([]Media, err
 	return u.repo.MediaByIDs(ctx, ids)
 }
 
-// Search は商品を検索する（GET /api/items）。
-func (u *Usecase) Search(ctx context.Context, p SearchParams) (SearchResult, error) {
-	// TODO(Gemini): キーワードはいまタイトル・ブランドの部分一致だけ。あとで Gemini で正規化し
-	// （「黒 ジャケット」→ カテゴリ jacket・色 black）、変換できた分は絞り込みとして使う（api-design.md 4.4）。
+// Search は商品を検索する（GET /api/items）。uid は未ログインなら ""。
+//
+//  1. キーワード（q）を正規化し、読み取れたカテゴリ・色・素材・身長・対象を、画面で選んでいない項目だけ絞り込みに足す
+//     （残りの言葉はタイトル・ブランドの部分一致）。正規化に失敗しても、キーワードの部分一致で検索を続ける
+//  2. おすすめ順なら、見ている人の身長・好みを使う
+//  3. 1 ページ目で何か条件があれば、応答のあとに需要ログ（filtered_search / zero_result）を 1 行記録する
+func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (SearchResult, error) {
+	viewerID, err := u.optionalUserID(ctx, uid)
+	if err != nil {
+		return SearchResult{}, err
+	}
+	p.ViewerID = viewerID
+	if p.Cursor != nil && p.Cursor.AsOf != nil {
+		p.AsOf = *p.Cursor.AsOf
+	} else {
+		p.AsOf = u.now().UTC()
+	}
+
+	// 需要ログには「画面で選んだ条件 ＋ キーワードから読み取った条件」を書くので、正規化の前の条件も残しておく
+	hasCondition := p.hasCondition()
+	normalized := u.applyKeyword(ctx, viewerID, &p)
+
+	if p.Sort == SortRec && viewerID != nil {
+		if err := u.fillViewerBody(ctx, *viewerID, &p); err != nil {
+			return SearchResult{}, err
+		}
+	}
 
 	// 1 件だけ多く取り、それがあれば「次のページがある」とわかる
 	fetch := p
@@ -101,18 +145,15 @@ func (u *Usecase) Search(ctx context.Context, p SearchParams) (SearchResult, err
 	var nextCursor *string
 	if len(items) > p.Limit {
 		items = items[:p.Limit]
-		c := EncodeCursor(cursorAfter(p.Sort, items[len(items)-1]))
+		c := EncodeCursor(cursorAfter(p.Sort, items[len(items)-1], p.AsOf))
 		nextCursor = &c
 	}
 
-	// TODO(需要ログ): ここで demand の Recorder（RecordSearch）を呼び、
-	// search_events に filtered_search（0 件なら zero_result）を 1 行記録する。
-	// 記録するのは「ログイン中・何か条件がある・1 ページ目（p.Cursor == nil）」のときだけ（api-design.md 3 章）。
-	// 選んだ素材（p.Materials）も記録する。ただし search_events.material_code は 1 つしか入らないので、
-	// 素材を複数選んだ検索は「素材ごとに 1 行ずつ記録する」か「列を配列にする」かを、そのときに決める（いまは表を変えない）。
-	// 1 行ずつにするなら、3 章の「1 回の検索で 1 行だけ」のきまりも直す必要がある。
-	// ログイン中かは auth.UID(ctx) でわかる（GET /api/items は OptionalAuth の後ろ）。uid → users.id への変換
-	// （UserDirectory）と、「需要に含めない」（users.demand_opt_out）の人を記録しないことも忘れずに。
+	// 需要ログ（api-design.md 3 章）：ログイン中・何か条件がある・1 ページ目（cursor なし）のときだけ。
+	// 検索を遅くしないよう、応答のあとに記録する（失敗してもログに出すだけ）
+	if viewerID != nil && hasCondition && p.Cursor == nil {
+		u.recordSearch(ctx, searchEventOf(*viewerID, p, total))
+	}
 
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
@@ -120,7 +161,7 @@ func (u *Usecase) Search(ctx context.Context, p SearchParams) (SearchResult, err
 	if items == nil {
 		items = []Summary{} // JSON で null ではなく [] を返すため
 	}
-	return SearchResult{Items: items, NextCursor: nextCursor, TotalApprox: total}, nil
+	return SearchResult{Items: items, NextCursor: nextCursor, TotalApprox: total, Normalized: normalized}, nil
 }
 
 // publicURL は保存場所を表示用の URL にする。空なら nil（写真がない）。
@@ -416,8 +457,11 @@ func (u *Usecase) GetItem(ctx context.Context, uid, itemID string) (Detail, erro
 		return Detail{}, err
 	}
 
-	// TODO(需要ログ): ログイン中・他人の商品・需要に含めない設定でない人なら、search_events に view（重み 1）を記録する
-	// （api-design.md 3 章）。demand の Recorder を呼ぶ。
+	// 閲覧（api-design.md 3 章）：ログイン中で他人の商品なら、閲覧数（同じ人は 1 回）を数え、
+	// その日はじめてなら需要ログに view（重み 1）を書く。どちらも応答のあとに行う
+	if viewerID != nil && !d.IsMine {
+		u.recordView(ctx, *viewerID, id)
+	}
 
 	return d, nil
 }

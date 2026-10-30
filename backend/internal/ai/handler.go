@@ -59,3 +59,48 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteInternalError(w, r, err)
 	}
 }
+
+// NormalizeHandler は POST /api/ai/normalize-search（キーワードの正規化の確認・デモ用。api-design.md 4.11）。
+// 検索（GET /api/items）の中でも同じ Normalizer を使う。
+type NormalizeHandler struct {
+	n     *Normalizer
+	users UserDirectory
+}
+
+func NewNormalizeHandler(n *Normalizer, users UserDirectory) *NormalizeHandler {
+	return &NormalizeHandler{n: n, users: users}
+}
+
+func (h *NormalizeHandler) Normalize(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+		return
+	}
+	var body struct {
+		Keyword string `json:"keyword"`
+	}
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	userID, found, err := h.users.UserIDByFirebaseUID(r.Context(), uid)
+	if err != nil {
+		httpx.WriteInternalError(w, r, err)
+		return
+	}
+	if !found {
+		writeError(w, r, ErrNotRegistered)
+		return
+	}
+	res, err := h.n.NormalizeForUser(r.Context(), userID, body.Keyword)
+	if errors.Is(err, ErrInvalidKeyword) {
+		httpx.WriteValidationError(w, httpx.FieldErrors{"keyword": "invalid"})
+		return
+	}
+	if err != nil {
+		httpx.WriteInternalError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}

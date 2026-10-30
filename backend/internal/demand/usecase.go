@@ -7,16 +7,28 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/uttc-hackathon/backend/internal/user"
 )
 
 const (
-	// k-匿名性（k = 3）：3 人未満のジャンルは人数・予算・素材の内訳を出さない。
+	// k-匿名性（k = 3）：3 人未満のジャンルは人数・予算・素材の内訳・伸び率を出さない。
 	// 少ない人数だと「誰が探しているか」を推測されうるため（requirements.md 5 章）。
 	minPeopleToShow = 3
 	// 予算の中心は 500 円単位に丸めて出す（db-design.md 4.5）
 	budgetUnit = 500
 	// 集計回は 35 日分だけ残す（db-design.md 5 章）
 	snapshotRetention = 35 * 24 * time.Hour
+	// 1 回の集計のジャンルを最大いくつまで読むか。matchesMe・急上昇の並べ替えは Go で行うので、
+	// 絞り込む前のジャンルをまとめて読む（ハッカソンの規模では数百行）
+	maxGenresPerSnapshot = 2000
+	// 自分に合う身長の幅（自分のまとまり ±5cm。170 の人なら 165・170・175）
+	matchHeightRange = 5
+	// 「持っていそうな物」：上位何位までのジャンルから、何件まで出すか
+	likelyMaxRank  = 50
+	likelyMaxItems = 5
 
 	noMaterialCode  = "none"
 	noMaterialLabel = "素材の指定なし"
@@ -28,57 +40,306 @@ var genderLabels = map[string]string{
 	"unisex": "ユニセックス",
 }
 
+// growthBases は急上昇で「どれくらい前の回と比べるか」と、その前後どこまでの回なら使ってよいか。
+var growthBases = map[string]struct{ ago, tolerance time.Duration }{
+	GrowthBaseDay:  {ago: 24 * time.Hour, tolerance: 6 * time.Hour},
+	GrowthBaseWeek: {ago: 7 * 24 * time.Hour, tolerance: 2 * 24 * time.Hour},
+}
+
 // Repository は usecase が DB に頼むこと。テストでは偽物（fake）に差し替える。
 type Repository interface {
 	// LatestSnapshotAt はいちばん新しい集計回の時刻。1 回も集計していなければ found = false。
 	LatestSnapshotAt(ctx context.Context) (at time.Time, found bool, err error)
 	SnapshotGenres(ctx context.Context, at time.Time, f RankingFilter) ([]Genre, error)
+	// SnapshotNear は target にいちばん近い集計回（from〜to の中だけ）。なければ found = false。
+	SnapshotNear(ctx context.Context, target, from, to time.Time) (at time.Time, found bool, err error)
 	// LiveGenres はビューからその場で計算する（重い）。
 	LiveGenres(ctx context.Context, f RankingFilter) ([]Genre, error)
 	// MaterialNames は素材コード → 日本語名。
 	MaterialNames(ctx context.Context) (map[string]string, error)
 	SaveSnapshot(ctx context.Context, at time.Time) (rows int64, err error)
 	DeleteSnapshotsBefore(ctx context.Context, before time.Time) (rows int64, err error)
+	// StandbyItemsForGenre は sellerID の人のスタンバイ品のうち、カテゴリ・色が合うもの（色が nil なら色は問わない）。
+	StandbyItemsForGenre(ctx context.Context, sellerID uuid.UUID, category string, color *string) ([]StandbyItem, error)
 }
 
 type Usecase struct {
-	repo Repository
-	now  func() time.Time // テストで時刻を固定できるように
+	repo  Repository
+	users Users            // nil ならログイン中の人の情報を使わない（matchesMe なし）
+	now   func() time.Time // テストで時刻を固定できるように
 }
 
-func NewUsecase(repo Repository) *Usecase {
-	return &Usecase{repo: repo, now: time.Now}
+func NewUsecase(repo Repository, users Users) *Usecase {
+	return &Usecase{repo: repo, users: users, now: time.Now}
 }
 
-// Rankings は「近日ホットなジャンル」を返す（GET /api/demand/rankings）。
-func (u *Usecase) Rankings(ctx context.Context, f RankingFilter) (Rankings, error) {
-	at, found, err := u.repo.LatestSnapshotAt(ctx)
+// genreKey はジャンル（カテゴリ × 色 × 身長 × 対象）を比べるためのキー。null は "-"。
+func genreKey(g Genre) string {
+	s := func(p *string) string {
+		if p == nil {
+			return "-"
+		}
+		return *p
+	}
+	h := "-"
+	if g.HeightBucket != nil {
+		h = fmt.Sprint(*g.HeightBucket)
+	}
+	return g.CategoryCode + "|" + s(g.ColorCode) + "|" + h + "|" + s(g.GenderTarget)
+}
+
+// Rankings は「近日ホットなジャンル」を返す（GET /api/demand/rankings）。uid は未ログインなら ""。
+//   - ログイン中なら各行に matchesMe（自分の身長 ±5cm・好みに合うか）をつける。forMe=true なら合う行だけ
+//   - 比べる前の回（24 時間前か 7 日前に近い集計回）があれば、各行に growth（伸び率・新しく入った）をつける
+//   - sort=growth なら、3 人以上のジャンルだけを伸び率の高い順に並べる（急上昇）
+func (u *Usecase) Rankings(ctx context.Context, uid string, f RankingFilter) (Rankings, error) {
+	f = withDefaults(f)
+	viewer, err := u.viewer(ctx, uid)
 	if err != nil {
-		return Rankings{}, fmt.Errorf("latest snapshot: %w", err)
+		return Rankings{}, err
+	}
+	if f.ForMe && viewer == nil {
+		return Rankings{}, ErrLoginRequired
 	}
 
-	var genres []Genre
-	if found {
-		genres, err = u.repo.SnapshotGenres(ctx, at, f)
-	} else {
-		// まだ 1 回も集計していない（立ち上げ直後など）。重いが、ビューから直接計算して空の画面を避ける
-		at = u.now().UTC().Truncate(time.Second)
-		genres, err = u.repo.LiveGenres(ctx, f)
-	}
+	at, fromSnapshot, genres, err := u.loadGenres(ctx, f)
 	if err != nil {
-		return Rankings{}, fmt.Errorf("load genres: %w", err)
+		return Rankings{}, err
 	}
-
 	materialNames, err := u.repo.MaterialNames(ctx)
 	if err != nil {
 		return Rankings{}, fmt.Errorf("material names: %w", err)
 	}
 
-	items := make([]DemandGenre, 0, len(genres))
-	for _, g := range genres {
-		items = append(items, toPublic(g, materialNames))
+	// 急上昇：比べる前の回の人数（ジャンルごと）
+	var before map[string]int
+	var baseAt *time.Time
+	if fromSnapshot {
+		before, baseAt, err = u.baseline(ctx, at, f)
+		if err != nil {
+			return Rankings{}, err
+		}
 	}
-	return Rankings{SnapshotAt: at, Items: items}, nil
+
+	type row struct {
+		pub   DemandGenre
+		g     Genre
+		ratio float64 // 伸び率（並べ替えにだけ使う。外には出さない）
+	}
+	rows := make([]row, 0, len(genres))
+	for _, g := range genres {
+		pub := toPublic(g, materialNames)
+		if viewer != nil {
+			m := viewer.matches(g)
+			if f.ForMe && !m {
+				continue
+			}
+			pub.MatchesMe = &m
+		}
+		var ratio float64
+		if before != nil {
+			pub.Growth, ratio = growthOf(g.PeopleCount, before[genreKey(g)])
+		}
+		if f.Sort == SortGrowth && pub.Growth == nil {
+			continue // 急上昇には 3 人以上のジャンルだけを並べる（伸び率から少ない人数を推測されないように）
+		}
+		rows = append(rows, row{pub: pub, g: g, ratio: ratio})
+	}
+
+	if f.Sort == SortGrowth {
+		slices.SortStableFunc(rows, func(a, b row) int {
+			return cmp.Or(cmp.Compare(b.ratio, a.ratio), cmp.Compare(a.g.Rank, b.g.Rank))
+		})
+		for i := range rows {
+			r := i + 1
+			rows[i].pub.GrowthRank = &r
+		}
+	}
+
+	items := make([]DemandGenre, 0, min(len(rows), f.Limit))
+	for _, r := range rows[:min(len(rows), f.Limit)] {
+		items = append(items, r.pub)
+	}
+	return Rankings{SnapshotAt: at, Sort: f.Sort, GrowthBase: f.GrowthBase, BaseSnapshotAt: baseAt, Items: items}, nil
+}
+
+func withDefaults(f RankingFilter) RankingFilter {
+	if f.Sort == "" {
+		f.Sort = SortPeople
+	}
+	if f.GrowthBase == "" {
+		f.GrowthBase = GrowthBaseWeek
+	}
+	if f.Limit <= 0 {
+		f.Limit = 20
+	}
+	return f
+}
+
+// loadGenres は最新の集計回のジャンルを読む。まだ 1 回も集計していなければ、ビューからその場で計算する。
+func (u *Usecase) loadGenres(ctx context.Context, f RankingFilter) (time.Time, bool, []Genre, error) {
+	at, found, err := u.repo.LatestSnapshotAt(ctx)
+	if err != nil {
+		return time.Time{}, false, nil, fmt.Errorf("latest snapshot: %w", err)
+	}
+	all := f
+	all.Limit = maxGenresPerSnapshot
+
+	var genres []Genre
+	if found {
+		genres, err = u.repo.SnapshotGenres(ctx, at, all)
+	} else {
+		// まだ 1 回も集計していない（立ち上げ直後など）。重いが、ビューから直接計算して空の画面を避ける
+		at = u.now().UTC().Truncate(time.Second)
+		genres, err = u.repo.LiveGenres(ctx, all)
+	}
+	if err != nil {
+		return time.Time{}, false, nil, fmt.Errorf("load genres: %w", err)
+	}
+	return at, found, genres, nil
+}
+
+// baseline は急上昇で比べる前の回を探し、ジャンルごとの人数を返す。なければ nil。
+func (u *Usecase) baseline(ctx context.Context, at time.Time, f RankingFilter) (map[string]int, *time.Time, error) {
+	b := growthBases[f.GrowthBase]
+	target := at.Add(-b.ago)
+	baseAt, found, err := u.repo.SnapshotNear(ctx, target, target.Add(-b.tolerance), target.Add(b.tolerance))
+	if err != nil {
+		return nil, nil, fmt.Errorf("baseline snapshot: %w", err)
+	}
+	if !found {
+		return nil, nil, nil
+	}
+	all := f
+	all.Limit = maxGenresPerSnapshot
+	genres, err := u.repo.SnapshotGenres(ctx, baseAt, all)
+	if err != nil {
+		return nil, nil, fmt.Errorf("baseline genres: %w", err)
+	}
+	before := make(map[string]int, len(genres))
+	for _, g := range genres {
+		before[genreKey(g)] = g.PeopleCount
+	}
+	return before, &baseAt, nil
+}
+
+// growthOf は伸び率を出す。k-匿名性のため（このファイルの 1 か所で判断する）：
+//   - 今 3 人未満 → 出さない（nil）
+//   - 前の回が 3 人未満・なかった → 「新しく入ってきた」（isNew）だけ。% は出さない（前の人数が逆算できるため）
+//   - どちらも 3 人以上 → 伸び（%）
+//
+// 2 つ目の返り値は並べ替え用の伸び率（外には出さない）。
+func growthOf(now, before int) (*Growth, float64) {
+	if now < minPeopleToShow {
+		return nil, 0
+	}
+	ratio := float64(now-before) / float64(max(before, 1))
+	if before < minPeopleToShow {
+		return &Growth{IsNew: true}, ratio
+	}
+	p := (now - before) * 100 / before
+	return &Growth{Percent: &p}, ratio
+}
+
+// viewer はログイン中の人の身長のまとまりと好み（対象）を返す。未ログイン・未登録なら nil。
+func (u *Usecase) viewer(ctx context.Context, uid string) (*Viewer, error) {
+	if uid == "" || u.users == nil {
+		return nil, nil
+	}
+	me, found, err := u.users.UserByFirebaseUID(ctx, uid)
+	if err != nil {
+		return nil, fmt.Errorf("find viewer: %w", err)
+	}
+	if !found {
+		return nil, nil
+	}
+	v := &Viewer{UserID: me.ID, Target: user.TargetForGender(me.Gender)}
+	if me.HeightCm != nil {
+		v.HeightBucket = heightBucket(*me.HeightCm)
+	}
+	return v, nil
+}
+
+// matches はジャンルがこの人の体（身長のまとまり ±5cm）と好みに合うか。
+//   - 身長：ジャンルに身長がない・本人の身長が未登録なら、身長では外さない
+//   - 対象：本人が「どちらも」（nil）ならすべて。メンズの人には メンズ・男女兼用・指定なし
+func (v Viewer) matches(g Genre) bool {
+	if v.HeightBucket != nil && g.HeightBucket != nil {
+		d := *g.HeightBucket - *v.HeightBucket
+		if d < -matchHeightRange || d > matchHeightRange {
+			return false
+		}
+	}
+	if v.Target != nil && g.GenderTarget != nil && *g.GenderTarget != "unisex" && *g.GenderTarget != *v.Target {
+		return false
+	}
+	return true
+}
+
+// LikelyItems は「あなたが持っていそうな物」を返す（GET /api/users/me/likely-items）。
+// ホットなジャンル（上位 50 位まで）のうち、身長のまとまりが本人と ±5cm・好みに合うものを、順位の高い順に 5 件。
+// 本人の過去の検索から生まれたジャンルも外さない（requirements.md「自分の過去の検索」の決定）。
+func (u *Usecase) LikelyItems(ctx context.Context, uid string) (LikelyItems, error) {
+	v, err := u.viewer(ctx, uid)
+	if err != nil {
+		return LikelyItems{}, err
+	}
+	if v == nil {
+		return LikelyItems{}, ErrNotRegistered
+	}
+	out := LikelyItems{HeightBucket: v.HeightBucket, GenderTarget: v.Target, Items: []LikelyItem{}}
+	if v.HeightBucket == nil {
+		reason := "HEIGHT_NOT_SET"
+		out.Reason = &reason
+		return out, nil
+	}
+
+	_, _, genres, err := u.loadGenres(ctx, RankingFilter{})
+	if err != nil {
+		return LikelyItems{}, err
+	}
+	materialNames, err := u.repo.MaterialNames(ctx)
+	if err != nil {
+		return LikelyItems{}, fmt.Errorf("material names: %w", err)
+	}
+
+	for _, g := range genres {
+		if len(out.Items) >= likelyMaxItems || g.Rank > likelyMaxRank {
+			break // genres は順位順
+		}
+		if g.HeightBucket == nil || !v.matches(g) {
+			continue // 「あなたと同じ○cm前後」と言えるジャンルだけ
+		}
+		standby, err := u.repo.StandbyItemsForGenre(ctx, v.UserID, g.CategoryCode, g.ColorCode)
+		if err != nil {
+			return LikelyItems{}, fmt.Errorf("standby items: %w", err)
+		}
+		pub := toPublic(g, materialNames)
+		m := true
+		pub.MatchesMe = &m
+		out.Items = append(out.Items, LikelyItem{Genre: pub, Message: likelyMessage(g), MyStandbyItems: nonNilItems(standby)})
+	}
+	return out, nil
+}
+
+// likelyMessage は「あなたと同じ170cm前後・メンズ向けの ブラック／ジャケット が人気1位です」のような文を作る。
+func likelyMessage(g Genre) string {
+	var who string
+	if g.GenderTarget != nil && *g.GenderTarget != "unisex" {
+		who = "・" + genderLabels[*g.GenderTarget] + "向け"
+	}
+	what := g.CategoryName
+	if g.ColorName != nil {
+		what = *g.ColorName + "／" + what
+	}
+	return fmt.Sprintf("あなたと同じ%dcm前後%sの「%s」が人気%d位です", *g.HeightBucket, who, what, g.Rank)
+}
+
+func nonNilItems(s []StandbyItem) []StandbyItem {
+	if s == nil {
+		return []StandbyItem{}
+	}
+	return s
 }
 
 // RefreshSnapshot は今の需要に順位をつけて保存する（POST /api/internal/jobs/refresh-demand）。

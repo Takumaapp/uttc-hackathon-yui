@@ -37,6 +37,8 @@ type Request struct {
 	Prompt string         // ユーザーとしての指示
 	Images []Image        // 画像（指示の前に並べる）
 	Schema map[string]any // 返してほしい JSON の形（JSON Schema）。enum で選択肢を絞れる
+	// Fast は「ほとんど考えさせず、すぐ答えてもらう」（キーワードの正規化のように、検索の途中で待たせたくない短い仕事用）
+	Fast bool
 }
 
 // Result は Gemini の答え。
@@ -133,6 +135,9 @@ func buildCall(req Request) ([]*genai.Content, *genai.GenerateContentConfig) {
 		ResponseJsonSchema: req.Schema,
 		// 写真を見て項目を埋めるだけなので、深く考えさせず速さを優先する
 		ThinkingConfig: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow},
+	}
+	if req.Fast {
+		config.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelMinimal}
 	}
 	if req.System != "" {
 		config.SystemInstruction = genai.NewContentFromText(req.System, genai.RoleUser)

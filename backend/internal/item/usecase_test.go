@@ -55,7 +55,7 @@ func TestSearchReturnsNextCursorWhenMoreItemsExist(t *testing.T) {
 	repo := &fakeRepository{items: makeItems(5), total: 5}
 	uc := newSearchUsecase(repo)
 
-	got, err := uc.Search(context.Background(), SearchParams{Sort: SortNew, Limit: 2})
+	got, err := uc.Search(context.Background(), "", SearchParams{Sort: SortNew, Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestSearchReturnsNextCursorWhenMoreItemsExist(t *testing.T) {
 func TestSearchLastPageHasNoCursor(t *testing.T) {
 	uc := newSearchUsecase(&fakeRepository{items: makeItems(2), total: 2})
 
-	got, err := uc.Search(context.Background(), SearchParams{Sort: SortNew, Limit: 2})
+	got, err := uc.Search(context.Background(), "", SearchParams{Sort: SortNew, Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestSearchLastPageHasNoCursor(t *testing.T) {
 func TestSearchEmptyResultIsEmptyListNotNull(t *testing.T) {
 	uc := newSearchUsecase(&fakeRepository{})
 
-	got, err := uc.Search(context.Background(), SearchParams{Sort: SortNew, Limit: 20})
+	got, err := uc.Search(context.Background(), "", SearchParams{Sort: SortNew, Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestSearchPassesMaterialsToRepository(t *testing.T) {
 	uc := newSearchUsecase(repo)
 
 	materials := []string{"leather", "suede"}
-	if _, err := uc.Search(context.Background(), SearchParams{Materials: materials, Sort: SortNew, Limit: 20}); err != nil {
+	if _, err := uc.Search(context.Background(), "", SearchParams{Materials: materials, Sort: SortNew, Limit: 20}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(repo.gotParams.Materials, materials) {
@@ -126,7 +126,7 @@ func newSearchUsecase(repo *fakeRepository) *Usecase {
 func TestSearchTurnsThumbnailPathIntoURL(t *testing.T) {
 	items := makeItems(2)
 	items[0].ThumbnailPath = "media/u/m.jpg"
-	got, err := newSearchUsecase(&fakeRepository{items: items}).Search(context.Background(), SearchParams{Sort: SortNew, Limit: 20})
+	got, err := newSearchUsecase(&fakeRepository{items: items}).Search(context.Background(), "", SearchParams{Sort: SortNew, Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}

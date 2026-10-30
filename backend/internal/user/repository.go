@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/uttc-hackathon/backend/internal/user/userdb"
@@ -93,4 +94,12 @@ func fromRow(row userdb.User) User {
 		u.HeightCm = &h
 	}
 	return u
+}
+
+func (r *PostgresRepository) FindByID(ctx context.Context, id uuid.UUID) (User, error) {
+	row, err := r.q.GetUserByID(ctx, id)
+	if err != nil {
+		return User{}, notRegisteredIfNoRows(err)
+	}
+	return fromRow(row), nil
 }

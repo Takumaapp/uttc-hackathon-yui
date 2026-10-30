@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // fakeRepository は DB の代わりに、決めておいたジャンルを返す偽物。
@@ -12,6 +14,9 @@ type fakeRepository struct {
 	latestAt    time.Time
 	hasSnapshot bool
 	snapshot    []Genre
+	baseAt      time.Time // 急上昇で比べる前の回（ゼロなら「ない」）
+	base        []Genre
+	standby     []StandbyItem
 	live        []Genre
 
 	liveCalled   bool
@@ -23,7 +28,10 @@ func (f *fakeRepository) LatestSnapshotAt(context.Context) (time.Time, bool, err
 	return f.latestAt, f.hasSnapshot, nil
 }
 
-func (f *fakeRepository) SnapshotGenres(context.Context, time.Time, RankingFilter) ([]Genre, error) {
+func (f *fakeRepository) SnapshotGenres(_ context.Context, at time.Time, _ RankingFilter) ([]Genre, error) {
+	if !f.baseAt.IsZero() && at.Equal(f.baseAt) {
+		return f.base, nil
+	}
 	return f.snapshot, nil
 }
 
@@ -45,8 +53,6 @@ func (f *fakeRepository) DeleteSnapshotsBefore(_ context.Context, before time.Ti
 	f.deleteBefore = before
 	return 0, nil
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func blackJacket(people int) Genre {
 	return Genre{
@@ -137,7 +143,7 @@ func TestRankingsUsesLatestSnapshot(t *testing.T) {
 	at := time.Date(2026, 10, 26, 3, 0, 0, 0, time.UTC)
 	repo := &fakeRepository{latestAt: at, hasSnapshot: true, snapshot: []Genre{blackJacket(12)}}
 
-	got, err := NewUsecase(repo).Rankings(context.Background(), RankingFilter{Limit: 20})
+	got, err := NewUsecase(repo, nil).Rankings(context.Background(), "", RankingFilter{Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,10 +158,10 @@ func TestRankingsUsesLatestSnapshot(t *testing.T) {
 func TestRankingsFallsBackToLiveWhenNoSnapshot(t *testing.T) {
 	now := time.Date(2026, 10, 26, 3, 0, 0, 0, time.UTC)
 	repo := &fakeRepository{live: []Genre{blackJacket(2)}}
-	uc := NewUsecase(repo)
+	uc := NewUsecase(repo, nil)
 	uc.now = func() time.Time { return now }
 
-	got, err := uc.Rankings(context.Background(), RankingFilter{Limit: 20})
+	got, err := uc.Rankings(context.Background(), "", RankingFilter{Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +177,7 @@ func TestRankingsFallsBackToLiveWhenNoSnapshot(t *testing.T) {
 func TestRefreshSnapshotDeletesOldSnapshots(t *testing.T) {
 	now := time.Date(2026, 10, 26, 3, 0, 0, 999, time.UTC)
 	repo := &fakeRepository{}
-	uc := NewUsecase(repo)
+	uc := NewUsecase(repo, nil)
 	uc.now = func() time.Time { return now }
 
 	got, err := uc.RefreshSnapshot(context.Background())
@@ -185,4 +191,15 @@ func TestRefreshSnapshotDeletesOldSnapshots(t *testing.T) {
 	if want := wantAt.AddDate(0, 0, -35); !repo.deleteBefore.Equal(want) {
 		t.Errorf("deleteBefore = %v, want %v", repo.deleteBefore, want)
 	}
+}
+
+func (f *fakeRepository) SnapshotNear(_ context.Context, target, from, to time.Time) (time.Time, bool, error) {
+	if f.baseAt.IsZero() || f.baseAt.Before(from) || f.baseAt.After(to) {
+		return time.Time{}, false, nil
+	}
+	return f.baseAt, true, nil
+}
+
+func (f *fakeRepository) StandbyItemsForGenre(context.Context, uuid.UUID, string, *string) ([]StandbyItem, error) {
+	return f.standby, nil
 }

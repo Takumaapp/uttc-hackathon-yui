@@ -36,3 +36,9 @@ SET notification_frequency = COALESCE(sqlc.narg(notification_frequency), notific
     demand_opt_out         = COALESCE(sqlc.narg(demand_opt_out), demand_opt_out)
 WHERE firebase_uid = sqlc.arg(firebase_uid)
 RETURNING *;
+
+-- name: GetUserByID :one
+-- ほかのモジュール（demand・item）が、需要の記録・おすすめ順のために本人の身長・性別・オプトアウトを読む。
+SELECT *
+FROM users
+WHERE id = $1;
