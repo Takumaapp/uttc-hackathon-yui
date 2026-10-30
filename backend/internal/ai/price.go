@@ -149,7 +149,9 @@ func decidePrice(f PriceFacts, now time.Time) decision {
 	staleLowInterest := days >= minDaysForLower && f.Views >= minViewsForRate && float64(reactions)/float64(f.Views) < lowInterestRate
 	staleWatched := days >= minDaysForLower && reactions >= 3
 	staleUnseen := days >= minDaysForLowViews && f.Views < minViewsForRate
-	if !rising && (staleLowInterest || staleWatched || staleUnseen) {
+	// 探している人が増えていても、価格が参考の価格（予算の中心など）より 15% 以上高ければ、下げる提案をする
+	aboveRef := ref > 0 && float64(f.Price) > float64(ref)*(1+maxLowerToReference)
+	if (!rising || aboveRef) && (staleLowInterest || staleWatched || staleUnseen) {
 		switch {
 		case ref > 0 && float64(f.Price) <= float64(ref)*1.02:
 			// すでに相場（予算の中心）と同じくらいか安い：下げずに、写真や説明の見直しをすすめる
@@ -163,6 +165,8 @@ func decidePrice(f PriceFacts, now time.Time) decision {
 			if p, ok := clampPrice(f, target); ok {
 				d.Action, d.Suggested = ActionLower, p
 				switch {
+				case rising:
+					d.Why = "rising_but_above_budget"
 				case staleWatched:
 					d.Why = "watched_not_bought"
 				case staleLowInterest:

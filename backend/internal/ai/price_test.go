@@ -255,3 +255,15 @@ func TestPriceAdvisorOwnerOnlyAndListedOnly(t *testing.T) {
 		t.Errorf("sold: %v", err)
 	}
 }
+
+func TestDecidePriceRisingButFarAboveBudgetLowers(t *testing.T) {
+	f := baseFacts(15)
+	f.Views, f.Saves = 2, 1
+	f.PeopleNow, f.PeoplePrev = 6, 3 // 増えている
+	f.BudgetPeople, f.BudgetMedian = 6, 6250
+	d := decidePrice(f, priceNow)
+	// 予算の中心 ¥6,250 は 15% より下なので、一度に下げるのは 15%（8,330 → 8,400）まで
+	if d.Action != ActionLower || d.Suggested != 8400 || d.Why != "rising_but_above_budget" {
+		t.Errorf("rising but above budget: %+v", d)
+	}
+}

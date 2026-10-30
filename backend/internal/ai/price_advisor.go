@@ -114,14 +114,15 @@ func priceFactsForAI(f PriceFacts, d decision) map[string]any {
 
 // whyText はルールが選んだ理由を、Gemini に渡す日本語にしたもの。
 var whyText = map[string]string{
-	"thin":               "データがまだ少なく、判断できない",
-	"rising":             "このジャンルを探している人が先週より増えている",
-	"hot":                "出品してすぐに、いいね・保存が多く集まっている",
-	"watched_not_bought": "いいね・保存をした人はいるが、まだ買われていない",
-	"low_interest":       "見られているが、いいね・保存が少ない",
-	"unseen":             "出品から日がたったが、あまり見られていない",
-	"already_cheap":      "価格はすでに探している人の予算や相場と同じくらいか安い。値下げより写真や説明の見直しが向いている",
-	"fine":               "いまの価格で問題なさそう",
+	"thin":                    "データがまだ少なく、判断できない",
+	"rising":                  "このジャンルを探している人が先週より増えている",
+	"hot":                     "出品してすぐに、いいね・保存が多く集まっている",
+	"watched_not_bought":      "いいね・保存をした人はいるが、まだ買われていない",
+	"low_interest":            "見られているが、いいね・保存が少ない",
+	"unseen":                  "出品から日がたったが、あまり見られていない",
+	"rising_but_above_budget": "このジャンルを探している人は増えているが、価格が探している人の予算の中心や相場より高い",
+	"already_cheap":           "価格はすでに探している人の予算や相場と同じくらいか安い。値下げより写真や説明の見直しが向いている",
+	"fine":                    "いまの価格で問題なさそう",
 }
 
 func priceSystemPrompt() string {
@@ -274,9 +275,10 @@ func templateMessage(f PriceFacts, d decision) string {
 		return fmt.Sprintf("探している人が増えています。¥%s に上げても売れる見込みです。急がない場合は、いまの価格のままでもかまいません。", yen(d.Suggested))
 	case ActionLower:
 		lead := map[string]string{
-			"watched_not_bought": "いいねや保存をした人はいますが、まだ購入にはつながっていません。",
-			"low_interest":       "見られてはいますが、いいねや保存が少なめです。",
-			"unseen":             "出品から日がたちましたが、あまり見られていません。",
+			"watched_not_bought":      "いいねや保存をした人はいますが、まだ購入にはつながっていません。",
+			"low_interest":            "見られてはいますが、いいねや保存が少なめです。",
+			"unseen":                  "出品から日がたちましたが、あまり見られていません。",
+			"rising_but_above_budget": "探している人は増えていますが、予算の中心より高めです。",
 		}[d.Why]
 		return fmt.Sprintf("%s¥%s にすると、探している人の予算に近づきます。このままの価格で様子を見るのも大丈夫です。", lead, yen(d.Suggested))
 	default:
