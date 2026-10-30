@@ -5,15 +5,17 @@ import { AppLayout } from './components/AppLayout'
 import type { Me } from './lib/types'
 import { DmChatScreen } from './screens/DmChatScreen'
 import { DmListScreen } from './screens/DmListScreen'
+import { GenreScreen } from './screens/GenreScreen'
 import { HomeScreen } from './screens/HomeScreen'
+import { HotScreen } from './screens/HotScreen'
 import { ItemDetailScreen } from './screens/ItemDetailScreen'
 import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
-import { PlaceholderScreen } from './screens/PlaceholderScreen'
 import { PurchaseDoneScreen } from './screens/PurchaseDoneScreen'
 import { PurchaseScreen } from './screens/PurchaseScreen'
+import { SearchScreen } from './screens/SearchScreen'
 import { SellDoneScreen } from './screens/SellDoneScreen'
 import { SellMenuScreen } from './screens/SellMenuScreen'
 import { SellPhotoScreen } from './screens/SellPhotoScreen'
@@ -61,11 +63,12 @@ function AppRoutes({ me }: { me: Me }) {
     <Routes>
       <Route element={<AppLayout />}>
         <Route index element={<HomeScreen />} />
-        <Route path="search" element={<PlaceholderScreen title="さがす" note="キーワード検索と絞り込みは次の PR で作ります。" />} />
+        <Route path="search" element={<SearchScreen me={me} />} />
         <Route path="sell" element={<SellMenuScreen />} />
         <Route path="sell/photo" element={<SellPhotoScreen />} />
         <Route path="sell/done/:itemId" element={<SellDoneScreen />} />
-        <Route path="hot" element={<PlaceholderScreen title="ホット" note="近日ホットなジャンルのランキングは次の PR で作ります。" />} />
+        <Route path="hot" element={<HotScreen />} />
+        <Route path="hot/genre" element={<GenreScreen />} />
         <Route path="mypage" element={<MyPageScreen me={me} />} />
         <Route path="items/:itemId" element={<ItemDetailScreen />} />
         <Route path="items/:itemId/edit" element={<ItemEditScreen />} />

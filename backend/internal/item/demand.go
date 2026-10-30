@@ -358,3 +358,14 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// addDemandLabels は「探している人が多い順」の一覧に「探している人 8人／少数」の言葉を付ける
+// （正確な人数は出さない。3 人未満の扱いは demand.PeopleLabel の 1 か所だけ）。探している人がいない商品には付けない。
+func addDemandLabels(items []Summary) {
+	for i := range items {
+		if items[i].DemandPeople > 0 {
+			label := demand.PeopleLabel(items[i].DemandPeople)
+			items[i].DemandPeopleLabel = &label
+		}
+	}
+}

@@ -1,4 +1,4 @@
-// ホーム：新着の商品を 2 列で並べる（GET /api/items）。「もっと見る」で続きを読む。
+// ホーム：新着の商品を 2 列で並べる（GET /api/items）。「もっと見る」で続きを読む。カードからいいね・保存できる。
 import { useEffect, useState } from 'react'
 import { ItemCard } from '../components/ItemCard'
 import { api } from '../lib/api'
@@ -67,7 +67,15 @@ export function HomeScreen() {
         {items.length === 0 && !loading && !error && <p className="muted">まだ商品がありません。</p>}
         <div className="grid">
           {items.map((it) => (
-            <ItemCard key={it.id} id={it.id} title={it.title} price={it.price} thumbnailUrl={it.thumbnailUrl} status={it.status} />
+            <ItemCard
+              key={it.id}
+              id={it.id}
+              title={it.title}
+              price={it.price}
+              thumbnailUrl={it.thumbnailUrl}
+              status={it.status}
+              reactions={{ source: 'search', likeCount: it.likeCount, likedByMe: it.likedByMe, savedByMe: it.savedByMe }}
+            />
           ))}
         </div>
         {error && (

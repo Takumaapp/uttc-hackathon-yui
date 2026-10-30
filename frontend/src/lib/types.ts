@@ -39,11 +39,16 @@ export type ItemSummary = {
   thumbnailUrl: string | null
   hasVideo: boolean
   likeCount: number
+  /** 見ている人がいいね・保存しているか（自分の出品の一覧では入らない） */
+  likedByMe?: boolean
+  savedByMe?: boolean
+  /** 「探している人が多い順」のときだけ入る（「8人」か「少数」） */
+  demandPeopleLabel?: string
   listedAt: string
 }
 
 /** 自分の出品の 1 件（GET /api/users/me/items）。スタンバイ品は価格・出品時刻が null のことがある */
-export type MyItemSummary = Omit<ItemSummary, 'price' | 'listedAt'> & {
+export type MyItemSummary = Omit<ItemSummary, 'price' | 'listedAt' | 'demandPeopleLabel'> & {
   price: number | null
   listedAt: string | null
   createdAt: string
@@ -83,6 +88,7 @@ export type ItemDetail = {
   seller: { id: string; displayName: string; avatarUrl: string | null; reviewSummary: { good: number; normal: number; bad: number } }
   likeCount: number
   likedByMe: boolean
+  savedByMe: boolean
   isMine: boolean
   // 見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る
   transactionId: string | null
@@ -206,3 +212,67 @@ export type DmMessage = { id: string; senderId: string; body: string; createdAt:
 export type DmThreadResponse = { thread: DmThread }
 export type DmStartResponse = { thread: DmThread; message: DmMessage }
 export type DmMessageResponse = { message: DmMessage }
+
+// ---------- 検索（api-design.md 4.4 GET /items） ----------
+
+export type SortKey = 'rec' | 'new' | 'price_asc' | 'price_desc' | 'likes' | 'views' | 'demand'
+
+/** キーワードをどう読み取ったか（q がなければ null） */
+export type Normalized = {
+  categoryCode: string | null
+  colorCodes: string[]
+  materialCodes: string[]
+  heightCm: number | null
+  genderTarget: GenderTarget | null
+  remainingKeyword: string
+  from: 'rule' | 'cache' | 'ai' | 'none'
+  /** 実際に絞り込みに足した項目（category / color / material / height / gender） */
+  applied: string[]
+}
+
+export type SearchResponse = Page<ItemSummary> & { totalApprox: number; normalized: Normalized | null }
+
+// ---------- いいね・保存（api-design.md 4.5） ----------
+
+/** どの画面から押したか */
+export type ReactionSource = 'search' | 'feed' | 'detail'
+
+// ---------- 需要（api-design.md 4.7） ----------
+
+export type MaterialCount = { code: string; nameJa: string; peopleCount: number }
+
+/** 需要の 1 行。3 人未満なら peopleCount・budgetCenter・growth は null（「少数」） */
+export type DemandGenre = {
+  rank: number
+  previousRank: number | null
+  label: string
+  category: CodeName
+  color: CodeName | null
+  heightBucket: number | null
+  genderTarget: GenderTarget | null
+  peopleCount: number | null
+  peopleLabel: string
+  budgetCenter: number | null
+  conditionMin: number | null
+  materialBreakdown: MaterialCount[]
+  matchesMe?: boolean
+  growth: { percent: number | null; isNew: boolean } | null
+  growthRank?: number
+}
+
+export type RankingsResponse = {
+  snapshotAt: string | null
+  sort: 'people' | 'growth'
+  growthBase: '7d' | '24h'
+  baseSnapshotAt: string | null
+  items: DemandGenre[]
+}
+
+export type LikelyItem = { genre: DemandGenre; message: string; myStandbyItems: { id: string; title: string }[] }
+
+export type LikelyItemsResponse = {
+  heightBucket: number | null
+  genderTarget: GenderTarget | null
+  items: LikelyItem[]
+  reason?: 'HEIGHT_NOT_SET'
+}

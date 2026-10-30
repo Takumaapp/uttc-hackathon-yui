@@ -102,3 +102,19 @@ export function shortDateTime(iso: string | null): string {
     minute: '2-digit',
   })
 }
+
+/** 色見本の塗り。マルチカラーは 1 色で塗れないので、虹色の円にする */
+export function swatch(code: string, hex: string): string {
+  return code === 'multi' ? 'conic-gradient(#d0312d, #f2c94c, #2e8b57, #2f6fd6, #7e57c2, #d0312d)' : hex
+}
+
+/** 「3分前に更新」のような言い方 */
+export function agoLabel(iso: string | null, now = Date.now()): string {
+  if (!iso) return ''
+  const min = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000))
+  if (min < 1) return 'たったいま更新'
+  if (min < 60) return `${min}分前に更新`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `${h}時間前に更新`
+  return `${Math.floor(h / 24)}日前に更新`
+}

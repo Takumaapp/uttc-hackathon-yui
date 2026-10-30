@@ -360,6 +360,15 @@ func (u *Usecase) RefreshSnapshot(ctx context.Context) (RefreshResult, error) {
 	return RefreshResult{OK: true, SnapshotAt: at, Rows: rows, DeletedRows: deleted}, nil
 }
 
+// PeopleLabel は探している人数を画面に出す言葉にする（3 人未満は「少数」。正確な人数は出さない）。
+// ランキング（toPublic）と、商品一覧の「探している人が多い順」（item）の両方がこれを使う。
+func PeopleLabel(people int) string {
+	if people < minPeopleToShow {
+		return "少数"
+	}
+	return fmt.Sprintf("%d人", people)
+}
+
 // toPublic は DB の正確な値を、外に出してよい形に変える。
 // 3 人未満を「少数」に置きかえるのは、アプリ全体でここ 1 か所だけ（ほかの経路から正確な人数が漏れないように）。
 func toPublic(g Genre, materialNames map[string]string) DemandGenre {
@@ -376,15 +385,14 @@ func toPublic(g Genre, materialNames map[string]string) DemandGenre {
 		out.Color = &CodeName{Code: *g.ColorCode, NameJa: *g.ColorName}
 	}
 
+	out.PeopleLabel = PeopleLabel(g.PeopleCount)
 	if g.PeopleCount < minPeopleToShow {
-		out.PeopleLabel = "少数"
 		out.MaterialBreakdown = []MaterialCount{}
 		return out
 	}
 
 	people := g.PeopleCount
 	out.PeopleCount = &people
-	out.PeopleLabel = fmt.Sprintf("%d人", people)
 	out.BudgetCenter = roundBudget(g.BudgetMedian)
 	out.MaterialBreakdown = buildMaterialBreakdown(g.MaterialCounts, materialNames)
 	return out
