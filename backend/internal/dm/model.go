@@ -159,6 +159,8 @@ var (
 	ErrCursorNotFound = errors.New("cursor message not found")
 	// ErrOnlyBuyerCanEscalate は「出品者本人にも聞く」を買い手以外が押した（403）。
 	ErrOnlyBuyerCanEscalate = errors.New("only the buyer can escalate")
+	// ErrOnlyBuyerCanAsk は AI の自動回答を買い手以外が頼んだ（403）。
+	ErrOnlyBuyerCanAsk = errors.New("only the buyer can ask the AI")
 )
 
 // ValidationError は入力の間違い（400）。Fields は「項目名 → 理由」。

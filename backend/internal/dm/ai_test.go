@@ -73,50 +73,83 @@ func newAIWorld() (*world, *fakeAnswerer) {
 	w := newWorld()
 	a := &fakeAnswerer{}
 	w.uc.UseAutoAnswer(a)
-	w.uc.runAsync = func(f func()) { f() } // テストではその場で
 	return w, a
+}
+
+// startAndAsk は買い手の画面と同じく、DM を始めてから最初のメッセージに AI の回答を頼む。
+func startAndAsk(t *testing.T, w *world, first string) (Thread, Message) {
+	t.Helper()
+	ctx := context.Background()
+	th, msg, _, err := w.uc.Start(ctx, "buyer", w.itemID.String(), StartInput{FirstMessage: ptr(first)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.uc.AutoAnswer(ctx, "buyer", th.ID.String(), msg.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	return th, msg
 }
 
 func TestAutoAnswerPostsAIMessageForBuyerOnly(t *testing.T) {
 	ctx := context.Background()
 	w, a := newAIWorld()
-	th, _, _, err := w.uc.Start(ctx, "buyer", w.itemID.String(), StartInput{FirstMessage: ptr("肩幅は何cmですか？")})
+	th, first, _, err := w.uc.Start(ctx, "buyer", w.itemID.String(), StartInput{FirstMessage: ptr("肩幅は何cmですか？")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, _ := w.uc.Messages(ctx, "buyer", th.ID.String(), MessageQuery{Limit: 50})
-	if len(page.Items) != 2 || page.Items[1].SenderKind != SenderAI || page.Items[1].SenderID != w.sellerID ||
-		page.Items[1].Body != "説明文によると、肩幅は48cmです。" || page.Items[0].SenderKind != SenderUser {
-		t.Fatalf("messages: %+v", page.Items)
+	tid := th.ID.String()
+	// 送っただけでは AI は答えない（画面が auto-answer を呼んだときに答える）
+	if len(a.got) != 0 {
+		t.Fatalf("AI was called on send: %+v", a.got)
+	}
+	ai, answered, err := w.uc.AutoAnswer(ctx, "buyer", tid, first.ID.String())
+	if err != nil || !answered || ai.SenderKind != SenderAI || ai.SenderID != w.sellerID || ai.Body != "説明文によると、肩幅は48cmです。" {
+		t.Fatalf("auto answer: %+v %v %v", ai, answered, err)
 	}
 	if len(a.got) != 1 || a.got[0].BuyerID != w.buyerID || a.got[0].Item.Title != "黒のジャケット" {
 		t.Errorf("question: %+v", a.got)
 	}
+	// もう答えたあと（いちばん新しいメッセージではない）にまた頼んでも、AI は呼ばず何も増えない
+	if _, answered, err := w.uc.AutoAnswer(ctx, "buyer", tid, first.ID.String()); err != nil || answered || len(a.got) != 1 {
+		t.Errorf("second call: answered=%v err=%v calls=%d", answered, err, len(a.got))
+	}
 
 	// 答えられない質問には何も入れない
-	w.uc.Send(ctx, "buyer", th.ID.String(), SendInput{Body: ptr("いつ発送できますか？")})
-	page, _ = w.uc.Messages(ctx, "buyer", th.ID.String(), MessageQuery{Limit: 50})
+	q, _ := w.uc.Send(ctx, "buyer", tid, SendInput{Body: ptr("いつ発送できますか？")})
+	if _, answered, err := w.uc.AutoAnswer(ctx, "buyer", tid, q.ID.String()); err != nil || answered {
+		t.Errorf("not answerable: answered=%v err=%v", answered, err)
+	}
+	page, _ := w.uc.Messages(ctx, "buyer", tid, MessageQuery{Limit: 50})
 	if len(page.Items) != 3 {
 		t.Errorf("not answerable should add nothing: %+v", page.Items)
 	}
 
-	// 出品者のメッセージには AI は答えない
-	w.uc.Send(ctx, "seller", th.ID.String(), SendInput{Body: ptr("肩幅は48cmです")})
-	if len(a.got) != 2 {
-		t.Errorf("seller message went to AI: %d", len(a.got))
+	// 出品者は頼めない（403）。出品者のメッセージ・AI のメッセージ・ない ID・ほかの人は 404
+	sm, _ := w.uc.Send(ctx, "seller", tid, SendInput{Body: ptr("肩幅は48cmです")})
+	if _, _, err := w.uc.AutoAnswer(ctx, "seller", tid, sm.ID.String()); !errors.Is(err, ErrOnlyBuyerCanAsk) {
+		t.Errorf("seller: %v", err)
+	}
+	for name, id := range map[string]string{"seller message": sm.ID.String(), "ai message": ai.ID.String(), "bad id": "abc"} {
+		if _, _, err := w.uc.AutoAnswer(ctx, "buyer", tid, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := w.uc.AutoAnswer(ctx, "other", tid, q.ID.String()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other: %v", err)
 	}
 
-	// AI が失敗しても送信は成功する
+	// AI が失敗しても、エラーにせず「答えなかった」にする
 	a.err = errors.New("gemini down")
-	if _, err := w.uc.Send(ctx, "buyer", th.ID.String(), SendInput{Body: ptr("肩幅は？")}); err != nil {
-		t.Errorf("send with AI failure: %v", err)
+	q2, _ := w.uc.Send(ctx, "buyer", tid, SendInput{Body: ptr("肩幅は？")})
+	if _, answered, err := w.uc.AutoAnswer(ctx, "buyer", tid, q2.ID.String()); err != nil || answered {
+		t.Errorf("AI failure: answered=%v err=%v", answered, err)
 	}
 }
 
 func TestAIMessagesAreNotUnreadForSellerAndDoNotNotify(t *testing.T) {
 	ctx := context.Background()
 	w, _ := newAIWorld()
-	th, _, _, _ := w.uc.Start(ctx, "buyer", w.itemID.String(), StartInput{FirstMessage: ptr("肩幅は何cmですか？")})
+	th, _ := startAndAsk(t, w, "肩幅は何cmですか？")
 	// 出品者の未読は買い手の 1 件だけ（AI の回答は数えない）。通知も買い手のメッセージの 1 件だけ
 	got, _ := w.uc.Get(ctx, "seller", th.ID.String())
 	if got.UnreadCount != 1 {
@@ -138,7 +171,7 @@ func TestAIMessagesAreNotUnreadForSellerAndDoNotNotify(t *testing.T) {
 func TestEscalatePermissionsAndNotification(t *testing.T) {
 	ctx := context.Background()
 	w, _ := newAIWorld()
-	th, first, _, _ := w.uc.Start(ctx, "buyer", w.itemID.String(), StartInput{FirstMessage: ptr("肩幅は何cmですか？")})
+	th, first := startAndAsk(t, w, "肩幅は何cmですか？")
 	page, _ := w.uc.Messages(ctx, "buyer", th.ID.String(), MessageQuery{Limit: 50})
 	aiMsg := page.Items[1]
 	tid := th.ID.String()
