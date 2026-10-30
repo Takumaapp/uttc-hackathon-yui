@@ -1,9 +1,10 @@
-// マイページ（仮）：自分の名前・ログアウト・メッセージ（DM）・取引（購入した商品・売れた商品）・自分の出品（GET /api/users/me/items）。
+// マイページ（仮）：自分の名前・ログアウト・メッセージ（DM）・取引（購入した商品・売れた商品）・いいね・保存した商品・自分の出品（GET /api/users/me/items）。
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { DmThreadList } from '../components/DmThreadList'
 import { ItemCard } from '../components/ItemCard'
+import { MyReactedItems } from '../components/MyReactedItems'
 import { MyTransactions } from '../components/MyTransactions'
 import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
@@ -82,6 +83,8 @@ export function MyPageScreen({ me }: { me: Me }) {
       </section>
 
       <MyTransactions />
+
+      <MyReactedItems />
 
       <section className="stack">
         <h2 className="sec-h">自分の出品</h2>

@@ -1,0 +1,213 @@
+// ホット：近日ホットなジャンルのランキング（GET /api/demand/rankings）と、
+// 「あなたが持っていそうな物」（GET /api/users/me/likely-items）。
+// 「人気」「急上昇」の切り替えと「あなたに合うものだけ」は URL のクエリに入れる（戻ったときに同じ表示になる）。
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
+import { api } from '../lib/api'
+import { genreQuery, growthText, materialLine, rankMove, sellPath } from '../lib/demand'
+import { agoLabel, yen } from '../lib/labels'
+import type { DemandGenre, LikelyItemsResponse, RankingsResponse } from '../lib/types'
+
+export function HotScreen() {
+  const [sp, setSp] = useSearchParams()
+  const sort = sp.get('sort') === 'growth' ? 'growth' : 'people'
+  const forMe = sp.get('forMe') === 'true'
+  // 読んだ結果は「どの表示の結果か（key）」と一緒に持つ。切り替えたら、新しい結果が届くまで読み込み中にする
+  const key = `${sort}|${forMe}`
+  const [res, setRes] = useState<{ key: string; data?: RankingsResponse; error?: string } | null>(null)
+  const data = res?.key === key ? (res.data ?? null) : null
+  const error = res?.key === key ? (res.error ?? null) : null
+
+  useEffect(() => {
+    let alive = true
+    const q = new URLSearchParams({ limit: '30', sort })
+    if (forMe) q.set('forMe', 'true')
+    const k = `${sort}|${forMe}`
+    api<RankingsResponse>('GET', `/demand/rankings?${q}`).then(
+      (r) => alive && setRes({ key: k, data: r }),
+      (err: unknown) => alive && setRes({ key: k, error: err instanceof Error ? err.message : '読み込めませんでした。' }),
+    )
+    return () => {
+      alive = false
+    }
+  }, [sort, forMe])
+
+  function update(patch: { sort?: string; forMe?: boolean }) {
+    const q = new URLSearchParams(sp)
+    if (patch.sort !== undefined) {
+      if (patch.sort === 'growth') q.set('sort', 'growth')
+      else q.delete('sort')
+    }
+    if (patch.forMe !== undefined) {
+      if (patch.forMe) q.set('forMe', 'true')
+      else q.delete('forMe')
+    }
+    setSp(q, { replace: true })
+  }
+
+  return (
+    <main className="screen tabbed">
+      <PageHeader title="ホット" />
+
+      <LikelySection />
+
+      <section className="stack">
+        <div className="sec-row">
+          <h2 className="sec-h">近日ホットなジャンル</h2>
+          {data?.snapshotAt && <span className="note">{agoLabel(data.snapshotAt)}</span>}
+        </div>
+        <div className="seg" role="group" aria-label="ランキングの種類">
+          <button type="button" className="seg-btn" aria-pressed={sort === 'people'} onClick={() => update({ sort: 'people' })}>
+            人気
+          </button>
+          <button type="button" className="seg-btn" aria-pressed={sort === 'growth'} onClick={() => update({ sort: 'growth' })}>
+            急上昇
+          </button>
+        </div>
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={forMe} onChange={(e) => update({ forMe: e.target.checked })} />
+          <span className="switch-track" aria-hidden="true" />
+          あなたに合うものだけ
+        </label>
+        <p className="note">
+          {sort === 'growth'
+            ? '前の週より探している人が増えた順です（3人以上のジャンルだけ）。'
+            : '探している人が多い順です。'}
+        </p>
+
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {!data && !error && <p className="muted">読み込み中…</p>}
+        {data && data.items.length === 0 && (
+          <p className="muted">{forMe ? 'いまは、あなたに合うジャンルがランキングにありません。' : 'まだランキングがありません。'}</p>
+        )}
+        {data && data.items.length > 0 && (
+          <ol className="rank-list">
+            {data.items.map((g) => (
+              <li key={g.label}>
+                <RankRow genre={g} growthMode={sort === 'growth'} />
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="note">
+          人数は同じ条件を探した人の数です（同じ人の繰り返し検索は1人）。3人未満は「少数」と表示し、くわしい数字は出しません。
+        </p>
+      </section>
+    </main>
+  )
+}
+
+function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boolean }) {
+  const no = growthMode && g.growthRank ? g.growthRank : g.rank
+  const move = rankMove(g)
+  const growth = growthText(g)
+  const mat = materialLine(g)
+  return (
+    <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className={`rank-row${g.matchesMe ? ' mine' : ''}`}>
+      <span className={`rank-no${no <= 3 ? ' top' : ''}`}>
+        {no}
+        <small>位</small>
+        {!growthMode && (
+          <span className={`rank-move ${move.cls}`} aria-label={move.aria}>
+            {move.text}
+          </span>
+        )}
+      </span>
+      <span className="rank-body">
+        <span className="rank-label">
+          {g.label}
+          {g.matchesMe && <span className="you-chip">あなたに合う</span>}
+        </span>
+        <span className="rank-meta">
+          探している人 <b className={g.peopleCount == null ? 'few' : ''}>{g.peopleLabel}</b> ・ 予算の中心{' '}
+          {g.budgetCenter != null ? yen(g.budgetCenter) : '—'}
+          {growthMode && <> ・ 人気{g.rank}位</>}
+        </span>
+        {mat && <span className="rank-mat">{mat}</span>}
+      </span>
+      {growth && (
+        <span className={`trend ${growth.cls}`} aria-label={growth.aria}>
+          {growth.text}
+        </span>
+      )}
+    </Link>
+  )
+}
+
+/** あなたが持っていそうな物：身長・よく着る服が同じ人に人気のジャンル（上位 2 件を出す） */
+function LikelySection() {
+  const [data, setData] = useState<LikelyItemsResponse | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let alive = true
+    api<LikelyItemsResponse>('GET', '/users/me/likely-items').then(
+      (r) => alive && setData(r),
+      () => alive && setFailed(true),
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  if (failed) return null
+
+  return (
+    <section className="stack-s">
+      <h2 className="sec-h">あなたが持っていそうな物</h2>
+      {!data && <p className="muted">読み込み中…</p>}
+      {data?.reason === 'HEIGHT_NOT_SET' && (
+        <div className="act-card">
+          <p>身長を登録すると、あなたと同じ体型の人に人気のジャンルが出ます。</p>
+        </div>
+      )}
+      {data && !data.reason && data.items.length === 0 && (
+        <div className="act-card">
+          <p>いまは、あなたの身長・よく着る服に合う需要が少なめです。ランキングが変わったらお知らせします。</p>
+        </div>
+      )}
+      {data?.items.slice(0, 2).map(({ genre: g, message, myStandbyItems }) => (
+        <article key={g.label} className="mine-card">
+          <div className="mine-top">
+            <span className="rank-badge">人気{g.rank}位</span>
+            {growthText(g) && <span className={`trend ${growthText(g)!.cls}`}>{growthText(g)!.text}</span>}
+          </div>
+          <h3 className="mine-label">{g.label}</h3>
+          <p className="note">{message}</p>
+          <div className="mine-stats">
+            <div>
+              <span className="demand-n">{g.peopleLabel}</span>
+              <span className="lbl-s">探している人</span>
+            </div>
+            <div>
+              <span className="stat-n">{g.budgetCenter != null ? yen(g.budgetCenter) : '—'}</span>
+              <span className="lbl-s">予算の中心</span>
+            </div>
+          </div>
+          {myStandbyItems.length > 0 && (
+            <p className="note">
+              あなたのスタンバイ品：
+              {myStandbyItems.map((it, i) => (
+                <span key={it.id}>
+                  {i > 0 && '・'}
+                  <Link to={`/items/${it.id}`}>{it.title}</Link>
+                </span>
+              ))}
+            </p>
+          )}
+          <div className="btn-row">
+            <Link to={sellPath(g)} className="btn primary grow">
+              この条件で出品する
+            </Link>
+            <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="btn secondary">
+              くわしく
+            </Link>
+          </div>
+        </article>
+      ))}
+    </section>
+  )
+}

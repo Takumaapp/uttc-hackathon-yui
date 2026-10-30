@@ -1,6 +1,7 @@
-// ログイン後の画面の枠：上に中身、下にタブ。
+// ログイン後の画面の枠：上に中身、下にタブ。短いお知らせ（Toast）もここに置く。
 import { Outlet } from 'react-router-dom'
 import { TabBar } from './TabBar'
+import { Toast } from './Toast'
 
 export function AppLayout() {
   return (
@@ -8,6 +9,7 @@ export function AppLayout() {
       <div className="app-body">
         <Outlet />
       </div>
+      <Toast />
       <TabBar />
     </div>
   )

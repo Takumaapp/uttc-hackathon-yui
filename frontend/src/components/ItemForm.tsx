@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError } from '../lib/api'
 import { requestPhotoDraft } from '../lib/aiDraft'
-import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels } from '../lib/labels'
+import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, ShippingMethod } from '../lib/types'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
@@ -50,12 +50,21 @@ type Props = {
   /** AI の下書きを使うか（「写真で出品」だけ。編集では使わない） */
   enableAIDraft?: boolean
   onSubmit: (input: ItemInput) => Promise<void>
+  /** 新しく出品するときに先に入れておく値（ホットの「この条件で出品する」から）。AI の下書きはこれを上書きしない */
+  prefill?: ItemPrefill
+}
+
+export type ItemPrefill = {
+  categoryCode?: string
+  colorCode?: string
+  genderTarget?: GenderTarget
+  fitHeight?: { min: number; max: number }
 }
 
 let keySeq = 0
 const newKey = () => `p${++keySeq}`
 
-export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, onSubmit }: Props) {
+export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, onSubmit, prefill }: Props) {
   const { masters, error: mastersError } = useMasters()
 
   const [photos, setPhotos] = useState<Photo[]>(
@@ -70,17 +79,17 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
 
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
-  const [categoryCode, setCategoryCode] = useState(initial?.category.code ?? '')
-  const [colorCode, setColorCode] = useState(initial?.color?.code ?? '')
+  const [categoryCode, setCategoryCode] = useState(initial?.category.code ?? prefill?.categoryCode ?? '')
+  const [colorCode, setColorCode] = useState(initial?.color?.code ?? prefill?.colorCode ?? '')
   const [materialCode, setMaterialCode] = useState(initial?.material?.code ?? '')
   const [brand, setBrand] = useState(initial?.brand ?? '')
   const [sizeLabel, setSizeLabel] = useState(initial?.sizeLabel ?? '')
   const [condition, setCondition] = useState<number | null>(initial?.condition ?? null)
   const [price, setPrice] = useState(initial?.price != null ? String(initial.price) : '')
   const [shipping, setShipping] = useState<ShippingMethod>(initial?.shippingMethod ?? 'anonymous_small')
-  const [gender, setGender] = useState<GenderTarget>(initial?.genderTarget ?? 'unisex')
-  const [fitMin, setFitMin] = useState(initial?.fitHeight ? String(initial.fitHeight.min) : '')
-  const [fitMax, setFitMax] = useState(initial?.fitHeight ? String(initial.fitHeight.max) : '')
+  const [gender, setGender] = useState<GenderTarget>(initial?.genderTarget ?? prefill?.genderTarget ?? 'unisex')
+  const [fitMin, setFitMin] = useState(initial?.fitHeight ? String(initial.fitHeight.min) : prefill?.fitHeight ? String(prefill.fitHeight.min) : '')
+  const [fitMax, setFitMax] = useState(initial?.fitHeight ? String(initial.fitHeight.max) : prefill?.fitHeight ? String(prefill.fitHeight.max) : '')
   // 身長の幅を決めたのが AI か出品者か（AI の値をそのまま使ったときだけ ai を送る）
   const [fitSource, setFitSource] = useState<'ai' | 'seller'>(initial?.fitHeight?.source ?? 'seller')
 
@@ -112,19 +121,19 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
   const uploading = photos.some((p) => p.state === 'processing' || p.state === 'uploading')
   const donePhotoIds = photos.filter((p) => p.state === 'done' && p.mediaId).map((p) => p.mediaId!)
 
-  // 何も入力していない（AI が上書きしても困らない）か
+  // 何も入力していない（AI が上書きしても困らない）か。ホットから先に入れておいた値は、入力していないものとみなす
   const formEmpty =
     title === '' &&
     description === '' &&
-    categoryCode === '' &&
-    colorCode === '' &&
+    categoryCode === (prefill?.categoryCode ?? '') &&
+    colorCode === (prefill?.colorCode ?? '') &&
     materialCode === '' &&
     brand === '' &&
     sizeLabel === '' &&
     condition == null &&
     price === '' &&
-    fitMin === '' &&
-    fitMax === ''
+    fitMin === (prefill?.fitHeight ? String(prefill.fitHeight.min) : '') &&
+    fitMax === (prefill?.fitHeight ? String(prefill.fitHeight.max) : '')
 
   // 写真が 1 枚以上上がり、フォームがまだ空なら、1 回だけ自動で AI に下書きを頼む。
   // ボタンを押す手間を省くため。入力を始めたあと・2 回目以降は、ボタンを押したときだけ動く（勝手に書きかえない）。
@@ -693,7 +702,3 @@ function without<T>(s: Set<T>, v: T): Set<T> {
   return next
 }
 
-// マルチカラーは 1 色で塗れないので、虹色の円にする
-function swatch(code: string, hex: string): string {
-  return code === 'multi' ? 'conic-gradient(#d0312d, #f2c94c, #2e8b57, #2f6fd6, #7e57c2, #d0312d)' : hex
-}

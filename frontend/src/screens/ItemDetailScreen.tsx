@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
@@ -86,6 +87,7 @@ export function ItemDetailScreen() {
           {item.status !== 'listed' && <span className={`status-tag ${item.status}`}>{statusLabels[item.status]}</span>}
         </div>
         <h2 className="item-title">{item.title}</h2>
+        {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">
           {item.color && (
             <span className="tag">
@@ -96,7 +98,7 @@ export function ItemDetailScreen() {
           {item.material && <span className="tag">素材 {item.material.nameJa}</span>}
           {item.sizeLabel && <span className="tag">サイズ {item.sizeLabel}</span>}
           <span className="tag">{conditionLabels[item.condition]}</span>
-          <span className="tag">♡ {item.likeCount}</span>
+          {item.isMine && <span className="tag">♡ {item.likeCount}</span>}
         </div>
         {item.fitHeight && (
           <div className="fit">
