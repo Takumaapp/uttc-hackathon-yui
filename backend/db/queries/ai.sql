@@ -29,3 +29,27 @@ WHERE user_id = sqlc.arg(user_id)
 SELECT id, user_id, job_type, status
 FROM ai_jobs
 WHERE id = sqlc.arg(id);
+
+-- name: GetKeywordNormalization :one
+-- キーワードの正規化のキャッシュ（同じキーワードで Gemini を 2 回呼ばないため）。なければ行なし。
+SELECT category_code, color_codes, material_codes, gender_target, height_cm, remaining_keyword
+FROM search_keyword_normalizations
+WHERE keyword_key = sqlc.arg(keyword_key);
+
+-- name: SaveKeywordNormalization :exec
+-- 正規化の結果を覚える。同時に同じキーワードが来ても 1 行だけ（先に入れたほうを残す）。
+INSERT INTO search_keyword_normalizations
+    (keyword_key, category_code, color_codes, material_codes, gender_target, height_cm, remaining_keyword, ai_job_id)
+VALUES (sqlc.arg(keyword_key), sqlc.narg(category_code), sqlc.arg(color_codes)::text[], sqlc.arg(material_codes)::text[],
+        sqlc.narg(gender_target), sqlc.narg(height_cm), sqlc.arg(remaining_keyword), sqlc.narg(ai_job_id))
+ON CONFLICT (keyword_key) DO NOTHING;
+
+-- name: ListCategoryCodesForAI :many
+-- 正規化で Gemini に渡す選択肢（子カテゴリだけ）と、ルールの辞書に使う日本語名。マスタは読み取り専用の共通の表。
+SELECT code, name_ja FROM categories WHERE parent_code IS NOT NULL ORDER BY sort_order;
+
+-- name: ListColorCodesForAI :many
+SELECT code, name_ja FROM colors ORDER BY sort_order;
+
+-- name: ListMaterialCodesForAI :many
+SELECT code, name_ja FROM materials ORDER BY sort_order;

@@ -7,6 +7,8 @@ package userdb
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 const createUser = `-- name: CreateUser :one
@@ -54,6 +56,33 @@ WHERE firebase_uid = $1
 // 4 つの SQL とも列は users の全部（*）にして、sqlc が同じ Go の型（userdb.User）を使うようにしている。
 func (q *Queries) GetUserByFirebaseUID(ctx context.Context, firebaseUid string) (User, error) {
 	row := q.db.QueryRow(ctx, getUserByFirebaseUID, firebaseUid)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.FirebaseUid,
+		&i.DisplayName,
+		&i.AvatarUrl,
+		&i.Bio,
+		&i.HeightCm,
+		&i.Gender,
+		&i.NotificationFrequency,
+		&i.OnboardedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DemandOptOut,
+	)
+	return i, err
+}
+
+const getUserByID = `-- name: GetUserByID :one
+SELECT id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out
+FROM users
+WHERE id = $1
+`
+
+// ほかのモジュール（demand・item）が、需要の記録・おすすめ順のために本人の身長・性別・オプトアウトを読む。
+func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i User
 	err := row.Scan(
 		&i.ID,

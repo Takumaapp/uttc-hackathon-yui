@@ -288,3 +288,12 @@ func TestUserIDByFirebaseUID(t *testing.T) {
 		t.Errorf("after register: id=%v found=%v err=%v", id, found, err)
 	}
 }
+
+func (f *fakeRepository) FindByID(_ context.Context, id uuid.UUID) (User, error) {
+	for _, u := range f.users {
+		if u.ID == id {
+			return u, nil
+		}
+	}
+	return User{}, ErrNotRegistered
+}

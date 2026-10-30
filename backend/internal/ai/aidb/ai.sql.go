@@ -123,3 +123,155 @@ func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (GetJobRow, error) {
 	)
 	return i, err
 }
+
+const getKeywordNormalization = `-- name: GetKeywordNormalization :one
+SELECT category_code, color_codes, material_codes, gender_target, height_cm, remaining_keyword
+FROM search_keyword_normalizations
+WHERE keyword_key = $1
+`
+
+type GetKeywordNormalizationRow struct {
+	CategoryCode     *string
+	ColorCodes       []string
+	MaterialCodes    []string
+	GenderTarget     *string
+	HeightCm         *int16
+	RemainingKeyword string
+}
+
+// キーワードの正規化のキャッシュ（同じキーワードで Gemini を 2 回呼ばないため）。なければ行なし。
+func (q *Queries) GetKeywordNormalization(ctx context.Context, keywordKey string) (GetKeywordNormalizationRow, error) {
+	row := q.db.QueryRow(ctx, getKeywordNormalization, keywordKey)
+	var i GetKeywordNormalizationRow
+	err := row.Scan(
+		&i.CategoryCode,
+		&i.ColorCodes,
+		&i.MaterialCodes,
+		&i.GenderTarget,
+		&i.HeightCm,
+		&i.RemainingKeyword,
+	)
+	return i, err
+}
+
+const listCategoryCodesForAI = `-- name: ListCategoryCodesForAI :many
+SELECT code, name_ja FROM categories WHERE parent_code IS NOT NULL ORDER BY sort_order
+`
+
+type ListCategoryCodesForAIRow struct {
+	Code   string
+	NameJa string
+}
+
+// 正規化で Gemini に渡す選択肢（子カテゴリだけ）と、ルールの辞書に使う日本語名。マスタは読み取り専用の共通の表。
+func (q *Queries) ListCategoryCodesForAI(ctx context.Context) ([]ListCategoryCodesForAIRow, error) {
+	rows, err := q.db.Query(ctx, listCategoryCodesForAI)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCategoryCodesForAIRow
+	for rows.Next() {
+		var i ListCategoryCodesForAIRow
+		if err := rows.Scan(&i.Code, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listColorCodesForAI = `-- name: ListColorCodesForAI :many
+SELECT code, name_ja FROM colors ORDER BY sort_order
+`
+
+type ListColorCodesForAIRow struct {
+	Code   string
+	NameJa string
+}
+
+func (q *Queries) ListColorCodesForAI(ctx context.Context) ([]ListColorCodesForAIRow, error) {
+	rows, err := q.db.Query(ctx, listColorCodesForAI)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListColorCodesForAIRow
+	for rows.Next() {
+		var i ListColorCodesForAIRow
+		if err := rows.Scan(&i.Code, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMaterialCodesForAI = `-- name: ListMaterialCodesForAI :many
+SELECT code, name_ja FROM materials ORDER BY sort_order
+`
+
+type ListMaterialCodesForAIRow struct {
+	Code   string
+	NameJa string
+}
+
+func (q *Queries) ListMaterialCodesForAI(ctx context.Context) ([]ListMaterialCodesForAIRow, error) {
+	rows, err := q.db.Query(ctx, listMaterialCodesForAI)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMaterialCodesForAIRow
+	for rows.Next() {
+		var i ListMaterialCodesForAIRow
+		if err := rows.Scan(&i.Code, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const saveKeywordNormalization = `-- name: SaveKeywordNormalization :exec
+INSERT INTO search_keyword_normalizations
+    (keyword_key, category_code, color_codes, material_codes, gender_target, height_cm, remaining_keyword, ai_job_id)
+VALUES ($1, $2, $3::text[], $4::text[],
+        $5, $6, $7, $8)
+ON CONFLICT (keyword_key) DO NOTHING
+`
+
+type SaveKeywordNormalizationParams struct {
+	KeywordKey       string
+	CategoryCode     *string
+	ColorCodes       []string
+	MaterialCodes    []string
+	GenderTarget     *string
+	HeightCm         *int16
+	RemainingKeyword string
+	AiJobID          *uuid.UUID
+}
+
+// 正規化の結果を覚える。同時に同じキーワードが来ても 1 行だけ（先に入れたほうを残す）。
+func (q *Queries) SaveKeywordNormalization(ctx context.Context, arg SaveKeywordNormalizationParams) error {
+	_, err := q.db.Exec(ctx, saveKeywordNormalization,
+		arg.KeywordKey,
+		arg.CategoryCode,
+		arg.ColorCodes,
+		arg.MaterialCodes,
+		arg.GenderTarget,
+		arg.HeightCm,
+		arg.RemainingKeyword,
+		arg.AiJobID,
+	)
+	return err
+}

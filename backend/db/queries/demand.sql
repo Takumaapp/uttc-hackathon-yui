@@ -129,3 +129,68 @@ WHERE snapshot_at < sqlc.arg(before)::timestamptz;
 SELECT code, name_ja
 FROM materials
 ORDER BY sort_order;
+
+-- =========================================================
+-- 需要ログの記録（search_events。api-design.md 3 章）
+-- =========================================================
+
+-- name: InsertSearchEvent :exec
+-- 需要ログを 1 行入れる。色・素材は配列（複数選択。重みを色の数で割るのはビュー demand_scores_live）。
+INSERT INTO search_events (
+    user_id, event_type, category_code, color_codes, material_codes,
+    height_bucket, height_source, gender_target, condition_min, price_min, price_max,
+    raw_keyword, result_count, item_id, source
+) VALUES (
+    sqlc.arg(user_id), sqlc.arg(event_type), sqlc.narg(category_code),
+    sqlc.arg(color_codes)::text[], sqlc.arg(material_codes)::text[],
+    sqlc.narg(height_bucket), sqlc.narg(height_source), sqlc.narg(gender_target),
+    sqlc.narg(condition_min), sqlc.narg(price_min), sqlc.narg(price_max),
+    sqlc.narg(raw_keyword), sqlc.narg(result_count), sqlc.narg(item_id), sqlc.narg(source)
+);
+
+-- name: HasGenreAffinity :one
+-- フィードからのいいねを需要に数えてよいか（requirements.md 5 章「いいねの扱い」の簡単な版）：
+-- 同じ人が since 以降に、同じカテゴリ・同じ色の「別の」商品に、いいね・保存・詳細の閲覧をしていれば true。
+-- likes / item_saves / item_views は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
+SELECT (
+    EXISTS (SELECT 1 FROM likes l JOIN items i ON i.id = l.item_id
+            WHERE l.user_id = sqlc.arg(user_id) AND l.item_id <> sqlc.arg(item_id)
+              AND l.created_at >= sqlc.arg(since)::timestamptz
+              AND i.category_code = sqlc.arg(category_code)
+              AND i.color_code IS NOT DISTINCT FROM sqlc.narg(color_code)::text)
+    OR EXISTS (SELECT 1 FROM item_saves s JOIN items i ON i.id = s.item_id
+               WHERE s.user_id = sqlc.arg(user_id) AND s.item_id <> sqlc.arg(item_id)
+                 AND s.created_at >= sqlc.arg(since)::timestamptz
+                 AND i.category_code = sqlc.arg(category_code)
+                 AND i.color_code IS NOT DISTINCT FROM sqlc.narg(color_code)::text)
+    OR EXISTS (SELECT 1 FROM item_views v JOIN items i ON i.id = v.item_id
+               WHERE v.user_id = sqlc.arg(user_id) AND v.item_id <> sqlc.arg(item_id)
+                 AND v.last_viewed_at >= sqlc.arg(since)::timestamptz
+                 AND i.category_code = sqlc.arg(category_code)
+                 AND i.color_code IS NOT DISTINCT FROM sqlc.narg(color_code)::text)
+)::boolean AS has_affinity;
+
+-- =========================================================
+-- 急上昇・持っていそうな物（api-design.md 4.7）
+-- =========================================================
+
+-- name: SnapshotNear :one
+-- target にいちばん近い集計回（from〜to の範囲の中だけ）。急上昇の「比べる前の回」を探す。なければ行なし。
+SELECT s.snapshot_at
+FROM (SELECT DISTINCT snapshot_at FROM demand_snapshots
+      WHERE snapshot_at BETWEEN sqlc.arg(from_at)::timestamptz AND sqlc.arg(to_at)::timestamptz) s
+ORDER BY abs(EXTRACT(EPOCH FROM (s.snapshot_at - sqlc.arg(target)::timestamptz)))
+LIMIT 1;
+
+-- name: ListStandbyItemsForGenre :many
+-- 「持っていそうな物」に添える、本人のスタンバイ品（同じカテゴリ・色。色の指定がないジャンルなら色は問わない）。
+-- items は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
+SELECT id, title
+FROM items
+WHERE seller_id = sqlc.arg(seller_id)
+  AND status = 'standby'
+  AND hidden_at IS NULL
+  AND category_code = sqlc.arg(category_code)
+  AND (sqlc.narg(color_code)::text IS NULL OR color_code = sqlc.narg(color_code)::text)
+ORDER BY created_at DESC
+LIMIT 3;

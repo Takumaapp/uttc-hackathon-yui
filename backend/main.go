@@ -82,7 +82,17 @@ func run() error {
 	itemRepo := item.NewRepository(pool)
 	itemUsecase := item.NewUsecase(itemRepo, userUsecase, store, ai.NewJobChecker(aiRepo))
 	itemHandler := item.NewHandler(itemUsecase)
-	demandHandler := demand.NewHandler(demand.NewUsecase(demand.NewRepository(pool)))
+	demandRepo := demand.NewRepository(pool)
+	demandHandler := demand.NewHandler(demand.NewUsecase(demandRepo, userUsecase))
+	// 需要まわり：検索・いいね・保存・閲覧の需要ログは demand の Recorder に、キーワードの正規化は ai の Normalizer に頼む。
+	// ai は item を使う（依存の向き ai → item）ので、item には後から小さなインターフェースとして渡す（UseDemand）
+	normalizer := ai.NewNormalizer(aiRepo, gen)
+	itemUsecase.UseDemand(item.DemandDeps{
+		Recorder:   demand.NewRecorder(demandRepo, userUsecase),
+		Normalizer: normalizer,
+		Profiles:   userUsecase,
+	})
+	normalizeHandler := ai.NewNormalizeHandler(normalizer, userUsecase)
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
 	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
@@ -111,6 +121,12 @@ func run() error {
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
+	mux.Handle("PUT /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Like)))
+	mux.Handle("DELETE /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Unlike)))
+	mux.Handle("PUT /api/items/{itemId}/save", requireAuth(http.HandlerFunc(itemHandler.Save)))
+	mux.Handle("DELETE /api/items/{itemId}/save", requireAuth(http.HandlerFunc(itemHandler.Unsave)))
+	mux.Handle("GET /api/users/me/likes", requireAuth(http.HandlerFunc(itemHandler.ListLikes)))
+	mux.Handle("GET /api/users/me/saved-items", requireAuth(http.HandlerFunc(itemHandler.ListSaved)))
 	mux.Handle("POST /api/items/{itemId}/purchase", requireAuth(http.HandlerFunc(txHandler.Purchase)))
 	mux.Handle("GET /api/users/me/transactions", requireAuth(http.HandlerFunc(txHandler.ListMine)))
 	mux.Handle("GET /api/transactions/{txId}", requireAuth(http.HandlerFunc(txHandler.Get)))
@@ -125,6 +141,8 @@ func run() error {
 	mux.Handle("POST /api/dm-threads/{threadId}/read", requireAuth(http.HandlerFunc(dmHandler.MarkRead)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
+	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))
+	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))
 	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）
 	requireJob := auth.RequireJobCaller(auth.JobAuthConfig{Audience: cfg.JobAudience, InvokerEmail: cfg.JobInvokerEmail, OnCloudRun: cfg.OnCloudRun}, nil)
 	mux.Handle("POST /api/internal/jobs/refresh-demand", requireJob(http.HandlerFunc(demandHandler.RefreshSnapshot)))

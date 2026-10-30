@@ -33,7 +33,7 @@ func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summ
 	arg := itemdb.SearchItemsParams{
 		IncludeSold:  p.IncludeSold,
 		Category:     p.Category,
-		Color:        p.Color,
+		Colors:       p.Colors, // nil なら SQL では NULL になり、色で絞り込まない
 		Size:         p.Size,
 		Height:       toInt16(p.Height),
 		Gender:       p.Gender,
@@ -43,17 +43,27 @@ func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summ
 		PriceMax:     toInt32(p.PriceMax),
 		Sort:         string(p.Sort),
 		RowLimit:     int32(p.Limit),
+		ViewerID:     p.ViewerID,
+		ViewerHeight: toInt16(p.ViewerHeight),
+		ViewerTarget: p.ViewerTarget,
+		AsOf:         p.AsOf,
 	}
-	if p.Keyword != nil {
-		k := escapeLike(*p.Keyword)
-		arg.Keyword = &k
+	for _, k := range p.Keywords {
+		arg.Keywords = append(arg.Keywords, escapeLike(k))
 	}
 	if c := p.Cursor; c != nil {
-		price, likes := int32(c.Price), int32(c.Likes)
+		price, likes, views, demand := int32(c.Price), int32(c.Likes), int32(c.Views), int32(c.Demand)
 		arg.CursorID = &c.ID
 		arg.CursorListedAt = &c.ListedAt
 		arg.CursorPrice = &price
 		arg.CursorLikes = &likes
+		arg.CursorViews = &views
+		arg.CursorDemand = &demand
+		score := c.Score
+		if score == "" {
+			score = "0"
+		}
+		arg.CursorScore = &score
 	}
 
 	rows, err := r.q.SearchItems(ctx, arg)
@@ -75,7 +85,12 @@ func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summ
 			ListedAt:      row.ListedAt.UTC(),
 			HasVideo:      row.HasVideo,
 			LikeCount:     int(row.LikeCount),
+			LikedByMe:     row.LikedByMe,
+			SavedByMe:     row.SavedByMe,
 			ThumbnailPath: row.ThumbnailPath, // URL にするのは usecase（保存場所の種類を repository は知らない）
+			ViewCount:     int(row.ViewCount),
+			DemandPeople:  int(row.DemandPeople),
+			RecScore:      row.RecScore,
 		})
 	}
 	return items, total, nil
@@ -289,6 +304,7 @@ func (r *PostgresRepository) GetItem(ctx context.Context, id uuid.UUID, viewerID
 		},
 		LikeCount: int(row.LikeCount),
 		LikedByMe: row.LikedByMe,
+		SavedByMe: row.SavedByMe,
 		CreatedAt: row.CreatedAt.UTC(),
 	}
 	// 取引の当事者でなければ、SQL が「全部 0 の UUID」を返す（item.sql の GetItemDetail）
@@ -424,4 +440,89 @@ func fromInt32(p *int32) *int {
 	}
 	v := int(*p)
 	return &v
+}
+
+// =========================================================
+// いいね・保存・閲覧
+// =========================================================
+
+func (r *PostgresRepository) ReactionTarget(ctx context.Context, id uuid.UUID) (ReactionTarget, error) {
+	row, err := r.q.GetItemReactionTarget(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ReactionTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return ReactionTarget{}, err
+	}
+	return ReactionTarget{
+		SellerID:     row.SellerID,
+		Status:       row.Status,
+		Hidden:       row.HiddenAt != nil,
+		CategoryCode: row.CategoryCode,
+		ColorCode:    row.ColorCode,
+		MaterialCode: row.MaterialCode,
+		GenderTarget: row.GenderTarget,
+		FitHeightMin: fromInt16(row.FitHeightMin),
+		FitHeightMax: fromInt16(row.FitHeightMax),
+	}, nil
+}
+
+func (r *PostgresRepository) AddLike(ctx context.Context, userID, itemID uuid.UUID) (bool, error) {
+	n, err := r.q.AddLike(ctx, itemdb.AddLikeParams{UserID: userID, ItemID: itemID})
+	return n == 1, err
+}
+
+func (r *PostgresRepository) RemoveLike(ctx context.Context, userID, itemID uuid.UUID) error {
+	return r.q.RemoveLike(ctx, itemdb.RemoveLikeParams{UserID: userID, ItemID: itemID})
+}
+
+func (r *PostgresRepository) CountLikes(ctx context.Context, itemID uuid.UUID) (int, error) {
+	n, err := r.q.CountLikes(ctx, itemID)
+	return int(n), err
+}
+
+func (r *PostgresRepository) AddSave(ctx context.Context, userID, itemID uuid.UUID) (bool, error) {
+	n, err := r.q.AddSave(ctx, itemdb.AddSaveParams{UserID: userID, ItemID: itemID})
+	return n == 1, err
+}
+
+func (r *PostgresRepository) RemoveSave(ctx context.Context, userID, itemID uuid.UUID) error {
+	return r.q.RemoveSave(ctx, itemdb.RemoveSaveParams{UserID: userID, ItemID: itemID})
+}
+
+func (r *PostgresRepository) TouchView(ctx context.Context, itemID, userID uuid.UUID) (bool, error) {
+	newToday, err := r.q.TouchItemView(ctx, itemdb.TouchItemViewParams{ItemID: itemID, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // 今日すでに見ていた
+	}
+	return newToday, err
+}
+
+func (r *PostgresRepository) ListReacted(ctx context.Context, kind string, userID uuid.UUID, cursor *Cursor, limit int) ([]Summary, error) {
+	arg := itemdb.ListReactedItemsParams{Kind: kind, UserID: userID, RowLimit: int32(limit)}
+	if cursor != nil {
+		arg.CursorID = &cursor.ID
+		arg.CursorAt = &cursor.ListedAt
+	}
+	rows, err := r.q.ListReactedItems(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Summary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, Summary{
+			ID:            row.ID,
+			Title:         row.Title,
+			Status:        row.Status,
+			Price:         int(*row.Price),    // 出品中・売り切れだけなので必ずある（DB の CHECK 制約）
+			ListedAt:      row.ListedAt.UTC(), // 同上
+			HasVideo:      row.HasVideo,
+			LikeCount:     int(row.LikeCount),
+			LikedByMe:     row.LikedByMe,
+			SavedByMe:     row.SavedByMe,
+			ThumbnailPath: row.ThumbnailPath,
+			ReactedAt:     row.ReactedAt.UTC(),
+		})
+	}
+	return items, nil
 }

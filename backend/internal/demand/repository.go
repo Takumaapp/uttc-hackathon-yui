@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/uttc-hackathon/backend/internal/demand/demanddb"
@@ -140,5 +141,72 @@ func intPtr[T int16 | int32](p *T) *int {
 		return nil
 	}
 	v := int(*p)
+	return &v
+}
+
+func (r *PostgresRepository) InsertEvent(ctx context.Context, row EventRow) error {
+	return r.q.InsertSearchEvent(ctx, demanddb.InsertSearchEventParams{
+		UserID:        row.UserID,
+		EventType:     row.EventType,
+		CategoryCode:  row.CategoryCode,
+		ColorCodes:    row.ColorCodes,
+		MaterialCodes: row.MaterialCodes,
+		HeightBucket:  toInt16(row.HeightBucket),
+		HeightSource:  row.HeightSource,
+		GenderTarget:  row.GenderTarget,
+		ConditionMin:  toInt16(row.ConditionMin),
+		PriceMin:      toInt32(row.PriceMin),
+		PriceMax:      toInt32(row.PriceMax),
+		RawKeyword:    row.RawKeyword,
+		ResultCount:   toInt32(row.ResultCount),
+		ItemID:        row.ItemID,
+		Source:        row.Source,
+	})
+}
+
+func (r *PostgresRepository) HasGenreAffinity(ctx context.Context, userID, itemID uuid.UUID, category string, color *string, since time.Time) (bool, error) {
+	return r.q.HasGenreAffinity(ctx, demanddb.HasGenreAffinityParams{
+		UserID: userID, ItemID: itemID, Since: since, CategoryCode: category, ColorCode: color,
+	})
+}
+
+func (r *PostgresRepository) SnapshotNear(ctx context.Context, target, from, to time.Time) (time.Time, bool, error) {
+	at, err := r.q.SnapshotNear(ctx, demanddb.SnapshotNearParams{FromAt: from, ToAt: to, Target: target})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return at.UTC(), true, nil
+}
+
+func (r *PostgresRepository) StandbyItemsForGenre(ctx context.Context, sellerID uuid.UUID, category string, color *string) ([]StandbyItem, error) {
+	rows, err := r.q.ListStandbyItemsForGenre(ctx, demanddb.ListStandbyItemsForGenreParams{
+		SellerID: sellerID, CategoryCode: category, ColorCode: color,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StandbyItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, StandbyItem{ID: row.ID, Title: row.Title})
+	}
+	return out, nil
+}
+
+func toInt16(p *int) *int16 {
+	if p == nil {
+		return nil
+	}
+	v := int16(*p)
+	return &v
+}
+
+func toInt32(p *int) *int32 {
+	if p == nil {
+		return nil
+	}
+	v := int32(*p)
 	return &v
 }

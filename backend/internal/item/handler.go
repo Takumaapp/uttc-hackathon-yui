@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
@@ -23,6 +24,13 @@ const (
 var materialCodes = []string{
 	"cotton", "wool", "cashmere", "linen", "denim", "leather", "suede",
 	"nylon", "polyester", "fleece", "corduroy", "canvas", "other",
+}
+
+// colorCodes は色の選択肢。colors マスタ（001・002 のマイグレーション）と同じ中身にする（理由は materialCodes と同じ）。
+// 色は複数選べる（?color=black,navy）。どれか 1 つに当てはまる商品が出る。
+var colorCodes = []string{
+	"black", "white", "gray", "navy", "blue", "green", "khaki", "beige", "brown",
+	"red", "pink", "yellow", "purple", "orange", "silver", "gold", "multi",
 }
 
 type Handler struct {
@@ -45,7 +53,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.uc.Search(r.Context(), params)
+	uid, _ := auth.UID(r.Context()) // 未ログインなら ""（需要ログは記録しない）
+	result, err := h.uc.Search(r.Context(), uid, params)
 	if err != nil {
 		httpx.WriteInternalError(w, r, err)
 		return
@@ -253,7 +262,7 @@ func parseSearchParams(q url.Values) (SearchParams, httpx.FieldErrors) {
 	p := SearchParams{
 		Keyword:      httpx.QueryString(q, "q", errs),
 		Category:     httpx.QueryString(q, "category", errs),
-		Color:        httpx.QueryString(q, "color", errs),
+		Colors:       httpx.QueryEnumList(q, "color", colorCodes, errs),
 		Size:         httpx.QueryString(q, "size", errs),
 		Height:       httpx.QueryInt(q, "height", 100, 230, errs),
 		Gender:       httpx.QueryEnum(q, "gender", []string{"mens", "womens", "unisex"}, errs),
@@ -285,7 +294,7 @@ func parseSearchParams(q url.Values) (SearchParams, httpx.FieldErrors) {
 		errs["includeSold"] = "invalid"
 	}
 
-	if s := httpx.QueryEnum(q, "sort", []string{"new", "price_asc", "price_desc", "likes"}, errs); s != nil {
+	if s := httpx.QueryEnum(q, "sort", sorts, errs); s != nil {
 		p.Sort = Sort(*s)
 	}
 	if n := httpx.QueryInt(q, "limit", 1, maxLimit, errs); n != nil {
@@ -306,4 +315,99 @@ func parseSearchParams(q url.Values) (SearchParams, httpx.FieldErrors) {
 	}
 
 	return p, errs
+}
+
+// =========================================================
+// いいね・保存（api-design.md 4.5）
+// =========================================================
+
+// Like は PUT /api/items/{itemId}/like。ボディは省略可（{"source": "search" | "feed" | "detail"}）。
+func (h *Handler) Like(w http.ResponseWriter, r *http.Request) {
+	h.react(w, r, func(uid, itemID string, in ReactionInput) (any, error) {
+		return h.uc.Like(r.Context(), uid, itemID, in)
+	})
+}
+
+// Unlike は DELETE /api/items/{itemId}/like。
+func (h *Handler) Unlike(w http.ResponseWriter, r *http.Request) {
+	h.react(w, r, func(uid, itemID string, _ ReactionInput) (any, error) { return h.uc.Unlike(r.Context(), uid, itemID) })
+}
+
+// Save は PUT /api/items/{itemId}/save（商品の保存＝ブックマーク。本人にしか見えない）。
+func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
+	h.react(w, r, func(uid, itemID string, in ReactionInput) (any, error) {
+		return h.uc.Save(r.Context(), uid, itemID, in)
+	})
+}
+
+// Unsave は DELETE /api/items/{itemId}/save。
+func (h *Handler) Unsave(w http.ResponseWriter, r *http.Request) {
+	h.react(w, r, func(uid, itemID string, _ ReactionInput) (any, error) { return h.uc.Unsave(r.Context(), uid, itemID) })
+}
+
+// react はいいね・保存の 4 つの API に共通の手順（ログインの確認・ボディの読み取り・エラーの変換）。
+func (h *Handler) react(w http.ResponseWriter, r *http.Request, do func(uid, itemID string, in ReactionInput) (any, error)) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	var in ReactionInput
+	if errs := httpx.ReadJSON(w, r, &in); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	if in.Source != nil && !slices.Contains(reactionSources, *in.Source) {
+		httpx.WriteValidationError(w, httpx.FieldErrors{"source": "invalid"})
+		return
+	}
+	result, err := do(uid, r.PathValue("itemId"), in)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+// ListLikes は GET /api/users/me/likes（いいねした商品）。
+func (h *Handler) ListLikes(w http.ResponseWriter, r *http.Request) {
+	h.listReacted(w, r, reactionLike)
+}
+
+// ListSaved は GET /api/users/me/saved-items（保存した商品。本人だけ）。
+func (h *Handler) ListSaved(w http.ResponseWriter, r *http.Request) {
+	h.listReacted(w, r, reactionSave)
+}
+
+func (h *Handler) listReacted(w http.ResponseWriter, r *http.Request, kind string) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	q := r.URL.Query()
+	errs := httpx.FieldErrors{}
+	limit := defaultLimit
+	if n := httpx.QueryInt(q, "limit", 1, maxLimit, errs); n != nil {
+		limit = *n
+	}
+	var cursor *Cursor
+	if s := httpx.QueryString(q, "cursor", errs); s != nil {
+		c, err := DecodeCursor(*s)
+		if err != nil || c.Sort != sortReacted {
+			errs["cursor"] = "invalid"
+		} else {
+			cursor = &c
+		}
+	}
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	result, err := h.uc.ListReacted(r.Context(), uid, kind, cursor, limit)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
 }

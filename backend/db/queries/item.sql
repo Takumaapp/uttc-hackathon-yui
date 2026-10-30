@@ -1,7 +1,13 @@
 -- name: SearchItems :many
 -- 商品の検索・一覧（GET /api/items）。
 -- 絞り込みは「パラメータが NULL ならその条件は使わない」形にして、1 本の SQL にまとめている。
--- 並び替えも CASE で切り替える（並び替えごとに SQL を分けると、同じ絞り込みを 4 回書くことになるため）。
+-- 並び替えも CASE で切り替える（並び替えごとに SQL を分けると、同じ絞り込みを 7 回書くことになるため）。
+--
+-- 並び替えに使う「需要」（demand_people）は、as_of 以前でいちばん新しい需要の集計回（demand_snapshots）から、
+-- この商品に合うジャンルの「探している人数」のいちばん大きい値をとる（読み取り専用の JOIN の例外。architecture.md）。
+-- as_of は 1 ページ目を読んだ時刻（2 ページ目以降はカーソルに入れて同じ値を送る）。こうすると、途中で集計が
+-- 更新されても・時間がたっても、おすすめ順の点数がページの間で変わらず、keyset の続きが正しく読める。
+-- 人数そのものは返さない（3 人未満を「少数」にする決まりは demand usecase の 1 か所だけにするため）。
 WITH matched AS (
     SELECT
         i.id,
@@ -9,7 +15,16 @@ WITH matched AS (
         i.price,
         i.status,
         i.listed_at,
+        i.category_code,
+        i.color_code,
+        i.gender_target,
+        i.fit_height_min,
+        i.fit_height_max,
         (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+        -- 閲覧数：見た人の数（同じ人は 1 回。item_views は 1 人 1 行）
+        (SELECT count(*) FROM item_views v WHERE v.item_id = i.id)::integer AS view_count,
+        EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me,
+        EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = sqlc.narg(viewer_id)::uuid) AS saved_by_me,
         EXISTS (
             SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video'
         ) AS has_video,
@@ -26,7 +41,9 @@ WITH matched AS (
       AND (sqlc.narg(category)::text IS NULL
            OR i.category_code = sqlc.narg(category)::text
            OR i.category_code IN (SELECT c.code FROM categories c WHERE c.parent_code = sqlc.narg(category)::text))
-      AND (sqlc.narg(color)::text IS NULL OR i.color_code = sqlc.narg(color)::text)
+      -- 色は複数選べる（例: 黒か紺）。どれか 1 つに当てはまれば出す。
+      -- TODO(マルチカラー): 「その色を含むマルチカラーの商品」も出すには、商品が含まれている色を持つ必要がある（まだ列がない）
+      AND (sqlc.narg(colors)::text[] IS NULL OR i.color_code = ANY (sqlc.narg(colors)::text[]))
       AND (sqlc.narg(size)::text IS NULL OR lower(i.size_label) = lower(sqlc.narg(size)::text))
       AND (sqlc.narg(height)::smallint IS NULL
            OR sqlc.narg(height)::smallint BETWEEN i.fit_height_min AND i.fit_height_max)
@@ -39,10 +56,60 @@ WITH matched AS (
       AND (sqlc.narg(condition_min)::smallint IS NULL OR i.condition <= sqlc.narg(condition_min)::smallint)
       AND (sqlc.narg(price_min)::integer IS NULL OR i.price >= sqlc.narg(price_min)::integer)
       AND (sqlc.narg(price_max)::integer IS NULL OR i.price <= sqlc.narg(price_max)::integer)
-      -- keyword は Go 側で % と _ を無効化（エスケープ）してから渡す
-      AND (sqlc.narg(keyword)::text IS NULL
-           OR i.title ILIKE '%' || sqlc.narg(keyword)::text || '%'
-           OR i.brand ILIKE '%' || sqlc.narg(keyword)::text || '%')
+      -- キーワード（正規化で絞り込みにできなかった残りの言葉）。言葉ごとに、タイトルかブランドに含まれていれば OK。
+      -- 言葉は Go 側で % と _ を無効化（エスケープ）してから渡す
+      AND (sqlc.narg(keywords)::text[] IS NULL
+           OR NOT EXISTS (
+               SELECT 1 FROM unnest(sqlc.narg(keywords)::text[]) AS k(word)
+               WHERE NOT (i.title ILIKE '%' || k.word || '%' OR COALESCE(i.brand, '') ILIKE '%' || k.word || '%')))
+),
+latest_snapshot AS (
+    SELECT max(snapshot_at) AS at
+    FROM demand_snapshots
+    WHERE snapshot_at <= sqlc.arg(as_of)::timestamptz
+),
+with_demand AS (
+    SELECT
+        m.*,
+        -- 需要の人数は「需要の多い順」「おすすめ順」のときだけ数える（CASE なので、ほかの並び順では計算しない）
+        CASE WHEN sqlc.arg(sort)::text IN ('demand', 'rec') THEN
+            COALESCE((
+                SELECT max(s.people_count)
+                FROM demand_snapshots s
+                WHERE s.snapshot_at = (SELECT at FROM latest_snapshot)
+                  AND s.category_code = m.category_code
+                  -- 色・対象・身長を指定しなかった需要（NULL）は、どの商品にも合うとみなす
+                  AND (s.color_code IS NULL OR s.color_code = m.color_code)
+                  AND (s.gender_target IS NULL OR s.gender_target = 'unisex' OR m.gender_target = 'unisex'
+                       OR s.gender_target = m.gender_target)
+                  AND (s.height_bucket IS NULL OR m.fit_height_min IS NULL
+                       OR s.height_bucket BETWEEN m.fit_height_min - 2 AND m.fit_height_max + 2)
+            ), 0)
+        ELSE 0 END::integer AS demand_people
+    FROM matched m
+),
+scored AS (
+    SELECT
+        d.*,
+        -- おすすめ順の点数（大きいほど上）。小数 6 桁に丸めて、カーソルとの比べ方を毎回同じにする。
+        --   体に合う（見ている人の身長が合う身長の幅に入る）     1.0
+        --   対象が合う（男女兼用・本人向け。性別が未回答なら全部） 0.5
+        --   需要（探している人数。20 人で頭打ち）                 0〜1.5
+        --   新しさ（出品から 14 日で半分）                         0〜1.0
+        -- 需要の重みを新しさより大きくしているので、探している人が多い古い商品は埋もれない（requirements.md「並び替え」）
+        CASE WHEN sqlc.arg(sort)::text = 'rec' THEN
+            round((
+                CASE WHEN sqlc.narg(viewer_height)::smallint IS NOT NULL
+                          AND sqlc.narg(viewer_height)::smallint BETWEEN d.fit_height_min AND d.fit_height_max
+                     THEN 1.0 ELSE 0.0 END
+                + CASE WHEN sqlc.narg(viewer_target)::text IS NULL OR d.gender_target = 'unisex'
+                            OR d.gender_target = sqlc.narg(viewer_target)::text
+                       THEN 0.5 ELSE 0.0 END
+                + 1.5 * least(d.demand_people, 20) / 20.0
+                + power(0.5, GREATEST(EXTRACT(EPOCH FROM (sqlc.arg(as_of)::timestamptz - d.listed_at)), 0) / 86400.0 / 14.0)
+            )::numeric, 6)
+        ELSE 0 END::numeric AS rec_score
+    FROM with_demand d
 )
 SELECT
     m.id,
@@ -51,10 +118,15 @@ SELECT
     m.status,
     m.listed_at,
     m.like_count,
+    m.view_count,
+    m.liked_by_me,
+    m.saved_by_me,
     m.has_video,
     m.thumbnail_path,
+    m.demand_people,
+    m.rec_score::text AS rec_score,
     (SELECT count(*) FROM matched)::integer AS total_count
-FROM matched m
+FROM scored m
 -- 続きの読み込み（keyset 方式）：前のページの最後の行より「後ろ」の行だけを取る。
 -- OFFSET と違い、ページが深くなっても遅くならず、途中で新着が入っても行がずれない。
 WHERE sqlc.narg(cursor_id)::uuid IS NULL
@@ -66,6 +138,12 @@ WHERE sqlc.narg(cursor_id)::uuid IS NULL
        AND (m.price, m.id) < (sqlc.narg(cursor_price)::integer, sqlc.narg(cursor_id)::uuid))
    OR (sqlc.arg(sort)::text = 'likes'
        AND (m.like_count, m.id) < (sqlc.narg(cursor_likes)::integer, sqlc.narg(cursor_id)::uuid))
+   OR (sqlc.arg(sort)::text = 'views'
+       AND (m.view_count, m.id) < (sqlc.narg(cursor_views)::integer, sqlc.narg(cursor_id)::uuid))
+   OR (sqlc.arg(sort)::text = 'demand'
+       AND (m.demand_people, m.id) < (sqlc.narg(cursor_demand)::integer, sqlc.narg(cursor_id)::uuid))
+   OR (sqlc.arg(sort)::text = 'rec'
+       AND (m.rec_score, m.id) < ((sqlc.narg(cursor_score)::text)::numeric, sqlc.narg(cursor_id)::uuid))
 -- 選ばれていない並び替えの CASE は NULL になり、並び順に影響しない。
 -- 最後の id は「同じ価格・同じ時刻」の行の順番を毎回同じにするため（keyset 方式に必要）。
 ORDER BY
@@ -73,6 +151,9 @@ ORDER BY
     CASE WHEN sqlc.arg(sort)::text = 'price_asc'  THEN m.id END ASC,
     CASE WHEN sqlc.arg(sort)::text = 'price_desc' THEN m.price END DESC,
     CASE WHEN sqlc.arg(sort)::text = 'likes'      THEN m.like_count END DESC,
+    CASE WHEN sqlc.arg(sort)::text = 'views'      THEN m.view_count END DESC,
+    CASE WHEN sqlc.arg(sort)::text = 'demand'     THEN m.demand_people END DESC,
+    CASE WHEN sqlc.arg(sort)::text = 'rec'        THEN m.rec_score END DESC,
     CASE WHEN sqlc.arg(sort)::text = 'new'        THEN m.listed_at END DESC,
     m.id DESC
 LIMIT sqlc.arg(row_limit)::integer;
@@ -188,7 +269,8 @@ SELECT
               WHERE t.item_id = i.id AND sqlc.narg(viewer_id)::uuid IN (t.buyer_id, t.seller_id)),
              '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS my_transaction_id,
     (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
-    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = sqlc.narg(viewer_id)::uuid) AS saved_by_me
 FROM items i
 JOIN categories c       ON c.code = i.category_code
 LEFT JOIN colors col    ON col.code = i.color_code
@@ -278,3 +360,74 @@ RETURNING id, seller_id, price, shipping_method;
 SELECT seller_id, status, hidden_at
 FROM items
 WHERE id = sqlc.arg(id);
+
+-- =========================================================
+-- いいね・保存・閲覧（api-design.md 4.5、需要の PR）
+-- =========================================================
+
+-- name: GetItemReactionTarget :one
+-- いいね・保存の前に、商品の持ち主・状態と、需要ログに使うジャンル（カテゴリ・色・素材・対象・合う身長）を読む。
+SELECT id, seller_id, status, hidden_at, category_code, color_code, material_code, gender_target,
+       fit_height_min, fit_height_max
+FROM items
+WHERE id = sqlc.arg(id);
+
+-- name: AddLike :execrows
+-- いいねする。すでにいいね済みなら何もしない（0 行。何度呼んでも 1 回分）。
+INSERT INTO likes (user_id, item_id)
+VALUES (sqlc.arg(user_id), sqlc.arg(item_id))
+ON CONFLICT (user_id, item_id) DO NOTHING;
+
+-- name: RemoveLike :exec
+DELETE FROM likes WHERE user_id = sqlc.arg(user_id) AND item_id = sqlc.arg(item_id);
+
+-- name: CountLikes :one
+SELECT count(*)::integer FROM likes WHERE item_id = sqlc.arg(item_id);
+
+-- name: AddSave :execrows
+-- 商品を保存する（ブックマーク）。すでに保存済みなら何もしない（0 行）。
+INSERT INTO item_saves (user_id, item_id)
+VALUES (sqlc.arg(user_id), sqlc.arg(item_id))
+ON CONFLICT (user_id, item_id) DO NOTHING;
+
+-- name: RemoveSave :exec
+DELETE FROM item_saves WHERE user_id = sqlc.arg(user_id) AND item_id = sqlc.arg(item_id);
+
+-- name: TouchItemView :one
+-- 商品を見たことを記録する（同じ人は 1 行。閲覧数の並び替えに使う）。
+-- 返す new_today は「この人がこの商品を今日（日本時間）はじめて見た」か。true のときだけ view の需要ログを書く。
+-- 今日すでに見ていれば行を変えず、行なし（pgx.ErrNoRows）になる。
+INSERT INTO item_views AS v (item_id, user_id)
+VALUES (sqlc.arg(item_id), sqlc.arg(user_id))
+ON CONFLICT (item_id, user_id) DO UPDATE
+SET last_viewed_at = now()
+WHERE v.last_viewed_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')
+RETURNING true AS new_today;
+
+-- name: ListReactedItems :many
+-- いいねした商品（kind = 'like'）・保存した商品（kind = 'save'）の一覧。押した順（新しい順）。
+-- 出品中と売り切れだけを出す（スタンバイに戻った・非表示の商品は出さない）。
+WITH reacted AS (
+    SELECT l.item_id, l.created_at AS reacted_at FROM likes l
+    WHERE sqlc.arg(kind)::text = 'like' AND l.user_id = sqlc.arg(user_id)
+    UNION ALL
+    SELECT s.item_id, s.created_at AS reacted_at FROM item_saves s
+    WHERE sqlc.arg(kind)::text = 'save' AND s.user_id = sqlc.arg(user_id)
+)
+SELECT
+    i.id, i.title, i.price, i.status, i.listed_at, r.reacted_at,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.arg(user_id)) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = sqlc.arg(user_id)) AS saved_by_me,
+    EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video') AS has_video,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = i.id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
+FROM reacted r
+JOIN items i ON i.id = r.item_id
+WHERE i.hidden_at IS NULL
+  AND i.status IN ('listed', 'sold')
+  AND (sqlc.narg(cursor_id)::uuid IS NULL
+       OR (r.reacted_at, i.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY r.reacted_at DESC, i.id DESC
+LIMIT sqlc.arg(row_limit)::integer;

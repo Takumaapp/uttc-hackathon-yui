@@ -1,9 +1,11 @@
 package demand
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
+	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
 )
 
@@ -20,10 +22,8 @@ func NewHandler(uc *Usecase) *Handler {
 	return &Handler{uc: uc}
 }
 
-// Rankings は GET /api/demand/rankings（近日ホットなジャンル）。
-//
-// TODO(matchesMe): ログイン中（auth.UID(r.Context()) が取れる）なら、各行に「自分の身長・性別に合うか」
-// （matchesMe）をつける（api-design.md 4.7）。いまは OptionalAuth で uid が取れるようにしただけ。
+// Rankings は GET /api/demand/rankings（近日ホットなジャンル）。OptionalAuth の後ろで動く。
+// ログイン中なら各行に matchesMe（自分の身長 ±5cm・好みに合うか）がつく。
 func (h *Handler) Rankings(w http.ResponseWriter, r *http.Request) {
 	f, errs := parseRankingFilter(r.URL.Query())
 	if len(errs) > 0 {
@@ -31,9 +31,25 @@ func (h *Handler) Rankings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.uc.Rankings(r.Context(), f)
+	uid, _ := auth.UID(r.Context()) // 未ログインなら ""
+	result, err := h.uc.Rankings(r.Context(), uid, f)
 	if err != nil {
-		httpx.WriteInternalError(w, r, err)
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+// LikelyItems は GET /api/users/me/likely-items（あなたが持っていそうな物）。RequireAuth の後ろで動く。
+func (h *Handler) LikelyItems(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeError(w, r, ErrLoginRequired)
+		return
+	}
+	result, err := h.uc.LikelyItems(r.Context(), uid)
+	if err != nil {
+		writeError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
@@ -50,15 +66,42 @@ func (h *Handler) RefreshSnapshot(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, ErrLoginRequired):
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+	case errors.Is(err, ErrNotRegistered):
+		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
+	default:
+		httpx.WriteInternalError(w, r, err)
+	}
+}
+
+// parseRankingFilter は ?gender=&category=&limit=&sort=people|growth&growthBase=24h|7d&forMe=true を読む。
 func parseRankingFilter(q url.Values) (RankingFilter, httpx.FieldErrors) {
 	errs := httpx.FieldErrors{}
 	f := RankingFilter{
-		Gender:   httpx.QueryEnum(q, "gender", []string{"mens", "womens", "unisex"}, errs),
-		Category: httpx.QueryString(q, "category", errs),
-		Limit:    defaultLimit,
+		Gender:     httpx.QueryEnum(q, "gender", []string{"mens", "womens", "unisex"}, errs),
+		Category:   httpx.QueryString(q, "category", errs),
+		Limit:      defaultLimit,
+		Sort:       SortPeople,
+		GrowthBase: GrowthBaseWeek,
 	}
 	if n := httpx.QueryInt(q, "limit", 1, maxLimit, errs); n != nil {
 		f.Limit = *n
+	}
+	if s := httpx.QueryEnum(q, "sort", []string{SortPeople, SortGrowth}, errs); s != nil {
+		f.Sort = *s
+	}
+	if s := httpx.QueryEnum(q, "growthBase", []string{GrowthBaseDay, GrowthBaseWeek}, errs); s != nil {
+		f.GrowthBase = *s
+	}
+	switch q.Get("forMe") {
+	case "", "false":
+	case "true":
+		f.ForMe = true
+	default:
+		errs["forMe"] = "invalid"
 	}
 	return f, errs
 }

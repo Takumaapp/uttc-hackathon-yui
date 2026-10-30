@@ -25,6 +25,7 @@ type fakeRepository struct {
 	hidden  []uuid.UUID
 	created []ItemFields         // CreateItem に渡された中身（AI ジョブの紐づけを確かめるため）
 	sellers map[uuid.UUID]string // ユーザー ID → 表示名
+	react   *fakeReactions       // いいね・保存・閲覧（fake_demand_test.go）
 }
 
 func newFakeRepository() *fakeRepository {

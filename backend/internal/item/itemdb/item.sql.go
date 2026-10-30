@@ -12,6 +12,46 @@ import (
 	"github.com/google/uuid"
 )
 
+const addLike = `-- name: AddLike :execrows
+INSERT INTO likes (user_id, item_id)
+VALUES ($1, $2)
+ON CONFLICT (user_id, item_id) DO NOTHING
+`
+
+type AddLikeParams struct {
+	UserID uuid.UUID
+	ItemID uuid.UUID
+}
+
+// いいねする。すでにいいね済みなら何もしない（0 行。何度呼んでも 1 回分）。
+func (q *Queries) AddLike(ctx context.Context, arg AddLikeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addLike, arg.UserID, arg.ItemID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const addSave = `-- name: AddSave :execrows
+INSERT INTO item_saves (user_id, item_id)
+VALUES ($1, $2)
+ON CONFLICT (user_id, item_id) DO NOTHING
+`
+
+type AddSaveParams struct {
+	UserID uuid.UUID
+	ItemID uuid.UUID
+}
+
+// 商品を保存する（ブックマーク）。すでに保存済みなら何もしない（0 行）。
+func (q *Queries) AddSave(ctx context.Context, arg AddSaveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addSave, arg.UserID, arg.ItemID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const attachMedia = `-- name: AttachMedia :execrows
 UPDATE item_media
 SET item_id  = $1,
@@ -42,6 +82,17 @@ func (q *Queries) AttachMedia(ctx context.Context, arg AttachMediaParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const countLikes = `-- name: CountLikes :one
+SELECT count(*)::integer FROM likes WHERE item_id = $1
+`
+
+func (q *Queries) CountLikes(ctx context.Context, itemID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countLikes, itemID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const createMedia = `-- name: CreateMedia :exec
@@ -121,7 +172,8 @@ SELECT
               WHERE t.item_id = i.id AND $1::uuid IN (t.buyer_id, t.seller_id)),
              '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS my_transaction_id,
     (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
-    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $1::uuid) AS liked_by_me
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $1::uuid) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = $1::uuid) AS saved_by_me
 FROM items i
 JOIN categories c       ON c.code = i.category_code
 LEFT JOIN colors col    ON col.code = i.color_code
@@ -168,6 +220,7 @@ type GetItemDetailRow struct {
 	MyTransactionID   uuid.UUID
 	LikeCount         int32
 	LikedByMe         bool
+	SavedByMe         bool
 }
 
 // 商品詳細。名前のついたマスタ・出品者の公開プロフィール・いいねの数を 1 本で取る。
@@ -208,6 +261,7 @@ func (q *Queries) GetItemDetail(ctx context.Context, arg GetItemDetailParams) (G
 		&i.MyTransactionID,
 		&i.LikeCount,
 		&i.LikedByMe,
+		&i.SavedByMe,
 	)
 	return i, err
 }
@@ -231,6 +285,49 @@ func (q *Queries) GetItemHistory(ctx context.Context, id uuid.UUID) (GetItemHist
 	row := q.db.QueryRow(ctx, getItemHistory, id)
 	var i GetItemHistoryRow
 	err := row.Scan(&i.HasTransaction, &i.HasActiveTransaction, &i.HasDm)
+	return i, err
+}
+
+const getItemReactionTarget = `-- name: GetItemReactionTarget :one
+
+SELECT id, seller_id, status, hidden_at, category_code, color_code, material_code, gender_target,
+       fit_height_min, fit_height_max
+FROM items
+WHERE id = $1
+`
+
+type GetItemReactionTargetRow struct {
+	ID           uuid.UUID
+	SellerID     uuid.UUID
+	Status       string
+	HiddenAt     *time.Time
+	CategoryCode string
+	ColorCode    *string
+	MaterialCode *string
+	GenderTarget string
+	FitHeightMin *int16
+	FitHeightMax *int16
+}
+
+// =========================================================
+// いいね・保存・閲覧（api-design.md 4.5、需要の PR）
+// =========================================================
+// いいね・保存の前に、商品の持ち主・状態と、需要ログに使うジャンル（カテゴリ・色・素材・対象・合う身長）を読む。
+func (q *Queries) GetItemReactionTarget(ctx context.Context, id uuid.UUID) (GetItemReactionTargetRow, error) {
+	row := q.db.QueryRow(ctx, getItemReactionTarget, id)
+	var i GetItemReactionTargetRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Status,
+		&i.HiddenAt,
+		&i.CategoryCode,
+		&i.ColorCode,
+		&i.MaterialCode,
+		&i.GenderTarget,
+		&i.FitHeightMin,
+		&i.FitHeightMax,
+	)
 	return i, err
 }
 
@@ -526,6 +623,95 @@ func (q *Queries) ListMaterials(ctx context.Context) ([]ListMaterialsRow, error)
 	return items, nil
 }
 
+const listReactedItems = `-- name: ListReactedItems :many
+WITH reacted AS (
+    SELECT l.item_id, l.created_at AS reacted_at FROM likes l
+    WHERE $5::text = 'like' AND l.user_id = $1
+    UNION ALL
+    SELECT s.item_id, s.created_at AS reacted_at FROM item_saves s
+    WHERE $5::text = 'save' AND s.user_id = $1
+)
+SELECT
+    i.id, i.title, i.price, i.status, i.listed_at, r.reacted_at,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $1) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = $1) AS saved_by_me,
+    EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video') AS has_video,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = i.id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
+FROM reacted r
+JOIN items i ON i.id = r.item_id
+WHERE i.hidden_at IS NULL
+  AND i.status IN ('listed', 'sold')
+  AND ($2::uuid IS NULL
+       OR (r.reacted_at, i.id) < ($3::timestamptz, $2::uuid))
+ORDER BY r.reacted_at DESC, i.id DESC
+LIMIT $4::integer
+`
+
+type ListReactedItemsParams struct {
+	UserID   uuid.UUID
+	CursorID *uuid.UUID
+	CursorAt *time.Time
+	RowLimit int32
+	Kind     string
+}
+
+type ListReactedItemsRow struct {
+	ID            uuid.UUID
+	Title         string
+	Price         *int32
+	Status        string
+	ListedAt      *time.Time
+	ReactedAt     time.Time
+	LikeCount     int32
+	LikedByMe     bool
+	SavedByMe     bool
+	HasVideo      bool
+	ThumbnailPath string
+}
+
+// いいねした商品（kind = 'like'）・保存した商品（kind = 'save'）の一覧。押した順（新しい順）。
+// 出品中と売り切れだけを出す（スタンバイに戻った・非表示の商品は出さない）。
+func (q *Queries) ListReactedItems(ctx context.Context, arg ListReactedItemsParams) ([]ListReactedItemsRow, error) {
+	rows, err := q.db.Query(ctx, listReactedItems,
+		arg.UserID,
+		arg.CursorID,
+		arg.CursorAt,
+		arg.RowLimit,
+		arg.Kind,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReactedItemsRow
+	for rows.Next() {
+		var i ListReactedItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.Status,
+			&i.ListedAt,
+			&i.ReactedAt,
+			&i.LikeCount,
+			&i.LikedByMe,
+			&i.SavedByMe,
+			&i.HasVideo,
+			&i.ThumbnailPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSellerItems = `-- name: ListSellerItems :many
 SELECT
     i.id, i.title, i.price, i.status, i.listed_at, i.created_at,
@@ -683,6 +869,34 @@ func (q *Queries) MarkMediaUploaded(ctx context.Context, arg MarkMediaUploadedPa
 	return i, err
 }
 
+const removeLike = `-- name: RemoveLike :exec
+DELETE FROM likes WHERE user_id = $1 AND item_id = $2
+`
+
+type RemoveLikeParams struct {
+	UserID uuid.UUID
+	ItemID uuid.UUID
+}
+
+func (q *Queries) RemoveLike(ctx context.Context, arg RemoveLikeParams) error {
+	_, err := q.db.Exec(ctx, removeLike, arg.UserID, arg.ItemID)
+	return err
+}
+
+const removeSave = `-- name: RemoveSave :exec
+DELETE FROM item_saves WHERE user_id = $1 AND item_id = $2
+`
+
+type RemoveSaveParams struct {
+	UserID uuid.UUID
+	ItemID uuid.UUID
+}
+
+func (q *Queries) RemoveSave(ctx context.Context, arg RemoveSaveParams) error {
+	_, err := q.db.Exec(ctx, removeSave, arg.UserID, arg.ItemID)
+	return err
+}
+
 const searchItems = `-- name: SearchItems :many
 WITH matched AS (
     SELECT
@@ -691,7 +905,16 @@ WITH matched AS (
         i.price,
         i.status,
         i.listed_at,
+        i.category_code,
+        i.color_code,
+        i.gender_target,
+        i.fit_height_min,
+        i.fit_height_max,
         (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+        -- 閲覧数：見た人の数（同じ人は 1 回。item_views は 1 人 1 行）
+        (SELECT count(*) FROM item_views v WHERE v.item_id = i.id)::integer AS view_count,
+        EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $10::uuid) AS liked_by_me,
+        EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = $10::uuid) AS saved_by_me,
         EXISTS (
             SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video'
         ) AS has_video,
@@ -703,28 +926,80 @@ WITH matched AS (
                   ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
     FROM items i
     WHERE i.hidden_at IS NULL -- 非表示にした商品（005）は出さない
-      AND (i.status = 'listed' OR ($7::boolean AND i.status = 'sold'))
+      AND (i.status = 'listed' OR ($11::boolean AND i.status = 'sold'))
       -- 親カテゴリ（例: outerwear）を選んだら、その子カテゴリ（jacket, coat …）も含める
-      AND ($8::text IS NULL
-           OR i.category_code = $8::text
-           OR i.category_code IN (SELECT c.code FROM categories c WHERE c.parent_code = $8::text))
-      AND ($9::text IS NULL OR i.color_code = $9::text)
-      AND ($10::text IS NULL OR lower(i.size_label) = lower($10::text))
-      AND ($11::smallint IS NULL
-           OR $11::smallint BETWEEN i.fit_height_min AND i.fit_height_max)
+      AND ($12::text IS NULL
+           OR i.category_code = $12::text
+           OR i.category_code IN (SELECT c.code FROM categories c WHERE c.parent_code = $12::text))
+      -- 色は複数選べる（例: 黒か紺）。どれか 1 つに当てはまれば出す。
+      -- TODO(マルチカラー): 「その色を含むマルチカラーの商品」も出すには、商品が含まれている色を持つ必要がある（まだ列がない）
+      AND ($13::text[] IS NULL OR i.color_code = ANY ($13::text[]))
+      AND ($14::text IS NULL OR lower(i.size_label) = lower($14::text))
+      AND ($15::smallint IS NULL
+           OR $15::smallint BETWEEN i.fit_height_min AND i.fit_height_max)
       -- メンズ・レディースを選んでも、男女兼用（unisex）は着られるので一緒に出す
-      AND ($12::text IS NULL OR i.gender_target IN ($12::text, 'unisex'))
+      AND ($16::text IS NULL OR i.gender_target IN ($16::text, 'unisex'))
       -- 素材は複数選べる（例: レザーかスウェード）。どれか 1 つに当てはまれば出す。
       -- 素材を選んだときは、素材が登録されていない（NULL の）商品は出ない。
-      AND ($13::text[] IS NULL OR i.material_code = ANY ($13::text[]))
+      AND ($17::text[] IS NULL OR i.material_code = ANY ($17::text[]))
       -- 状態は数字が小さいほど良い。「3 以上に良い」= condition <= 3
-      AND ($14::smallint IS NULL OR i.condition <= $14::smallint)
-      AND ($15::integer IS NULL OR i.price >= $15::integer)
-      AND ($16::integer IS NULL OR i.price <= $16::integer)
-      -- keyword は Go 側で % と _ を無効化（エスケープ）してから渡す
-      AND ($17::text IS NULL
-           OR i.title ILIKE '%' || $17::text || '%'
-           OR i.brand ILIKE '%' || $17::text || '%')
+      AND ($18::smallint IS NULL OR i.condition <= $18::smallint)
+      AND ($19::integer IS NULL OR i.price >= $19::integer)
+      AND ($20::integer IS NULL OR i.price <= $20::integer)
+      -- キーワード（正規化で絞り込みにできなかった残りの言葉）。言葉ごとに、タイトルかブランドに含まれていれば OK。
+      -- 言葉は Go 側で % と _ を無効化（エスケープ）してから渡す
+      AND ($21::text[] IS NULL
+           OR NOT EXISTS (
+               SELECT 1 FROM unnest($21::text[]) AS k(word)
+               WHERE NOT (i.title ILIKE '%' || k.word || '%' OR COALESCE(i.brand, '') ILIKE '%' || k.word || '%')))
+),
+latest_snapshot AS (
+    SELECT max(snapshot_at) AS at
+    FROM demand_snapshots
+    WHERE snapshot_at <= $22::timestamptz
+),
+with_demand AS (
+    SELECT
+        m.id, m.title, m.price, m.status, m.listed_at, m.category_code, m.color_code, m.gender_target, m.fit_height_min, m.fit_height_max, m.like_count, m.view_count, m.liked_by_me, m.saved_by_me, m.has_video, m.thumbnail_path,
+        -- 需要の人数は「需要の多い順」「おすすめ順」のときだけ数える（CASE なので、ほかの並び順では計算しない）
+        CASE WHEN $2::text IN ('demand', 'rec') THEN
+            COALESCE((
+                SELECT max(s.people_count)
+                FROM demand_snapshots s
+                WHERE s.snapshot_at = (SELECT at FROM latest_snapshot)
+                  AND s.category_code = m.category_code
+                  -- 色・対象・身長を指定しなかった需要（NULL）は、どの商品にも合うとみなす
+                  AND (s.color_code IS NULL OR s.color_code = m.color_code)
+                  AND (s.gender_target IS NULL OR s.gender_target = 'unisex' OR m.gender_target = 'unisex'
+                       OR s.gender_target = m.gender_target)
+                  AND (s.height_bucket IS NULL OR m.fit_height_min IS NULL
+                       OR s.height_bucket BETWEEN m.fit_height_min - 2 AND m.fit_height_max + 2)
+            ), 0)
+        ELSE 0 END::integer AS demand_people
+    FROM matched m
+),
+scored AS (
+    SELECT
+        d.id, d.title, d.price, d.status, d.listed_at, d.category_code, d.color_code, d.gender_target, d.fit_height_min, d.fit_height_max, d.like_count, d.view_count, d.liked_by_me, d.saved_by_me, d.has_video, d.thumbnail_path, d.demand_people,
+        -- おすすめ順の点数（大きいほど上）。小数 6 桁に丸めて、カーソルとの比べ方を毎回同じにする。
+        --   体に合う（見ている人の身長が合う身長の幅に入る）     1.0
+        --   対象が合う（男女兼用・本人向け。性別が未回答なら全部） 0.5
+        --   需要（探している人数。20 人で頭打ち）                 0〜1.5
+        --   新しさ（出品から 14 日で半分）                         0〜1.0
+        -- 需要の重みを新しさより大きくしているので、探している人が多い古い商品は埋もれない（requirements.md「並び替え」）
+        CASE WHEN $2::text = 'rec' THEN
+            round((
+                CASE WHEN $23::smallint IS NOT NULL
+                          AND $23::smallint BETWEEN d.fit_height_min AND d.fit_height_max
+                     THEN 1.0 ELSE 0.0 END
+                + CASE WHEN $24::text IS NULL OR d.gender_target = 'unisex'
+                            OR d.gender_target = $24::text
+                       THEN 0.5 ELSE 0.0 END
+                + 1.5 * least(d.demand_people, 20) / 20.0
+                + power(0.5, GREATEST(EXTRACT(EPOCH FROM ($22::timestamptz - d.listed_at)), 0) / 86400.0 / 14.0)
+            )::numeric, 6)
+        ELSE 0 END::numeric AS rec_score
+    FROM with_demand d
 )
 SELECT
     m.id,
@@ -733,10 +1008,15 @@ SELECT
     m.status,
     m.listed_at,
     m.like_count,
+    m.view_count,
+    m.liked_by_me,
+    m.saved_by_me,
     m.has_video,
     m.thumbnail_path,
+    m.demand_people,
+    m.rec_score::text AS rec_score,
     (SELECT count(*) FROM matched)::integer AS total_count
-FROM matched m
+FROM scored m
 WHERE $1::uuid IS NULL
    OR ($2::text = 'new'
        AND (m.listed_at, m.id) < ($3::timestamptz, $1::uuid))
@@ -746,14 +1026,23 @@ WHERE $1::uuid IS NULL
        AND (m.price, m.id) < ($4::integer, $1::uuid))
    OR ($2::text = 'likes'
        AND (m.like_count, m.id) < ($5::integer, $1::uuid))
+   OR ($2::text = 'views'
+       AND (m.view_count, m.id) < ($6::integer, $1::uuid))
+   OR ($2::text = 'demand'
+       AND (m.demand_people, m.id) < ($7::integer, $1::uuid))
+   OR ($2::text = 'rec'
+       AND (m.rec_score, m.id) < (($8::text)::numeric, $1::uuid))
 ORDER BY
     CASE WHEN $2::text = 'price_asc'  THEN m.price END ASC,
     CASE WHEN $2::text = 'price_asc'  THEN m.id END ASC,
     CASE WHEN $2::text = 'price_desc' THEN m.price END DESC,
     CASE WHEN $2::text = 'likes'      THEN m.like_count END DESC,
+    CASE WHEN $2::text = 'views'      THEN m.view_count END DESC,
+    CASE WHEN $2::text = 'demand'     THEN m.demand_people END DESC,
+    CASE WHEN $2::text = 'rec'        THEN m.rec_score END DESC,
     CASE WHEN $2::text = 'new'        THEN m.listed_at END DESC,
     m.id DESC
-LIMIT $6::integer
+LIMIT $9::integer
 `
 
 type SearchItemsParams struct {
@@ -762,10 +1051,14 @@ type SearchItemsParams struct {
 	CursorListedAt *time.Time
 	CursorPrice    *int32
 	CursorLikes    *int32
+	CursorViews    *int32
+	CursorDemand   *int32
+	CursorScore    *string
 	RowLimit       int32
+	ViewerID       *uuid.UUID
 	IncludeSold    bool
 	Category       *string
-	Color          *string
+	Colors         []string
 	Size           *string
 	Height         *int16
 	Gender         *string
@@ -773,7 +1066,10 @@ type SearchItemsParams struct {
 	ConditionMin   *int16
 	PriceMin       *int32
 	PriceMax       *int32
-	Keyword        *string
+	Keywords       []string
+	AsOf           time.Time
+	ViewerHeight   *int16
+	ViewerTarget   *string
 }
 
 type SearchItemsRow struct {
@@ -783,14 +1079,25 @@ type SearchItemsRow struct {
 	Status        string
 	ListedAt      *time.Time
 	LikeCount     int32
+	ViewCount     int32
+	LikedByMe     bool
+	SavedByMe     bool
 	HasVideo      bool
 	ThumbnailPath string
+	DemandPeople  int32
+	RecScore      string
 	TotalCount    int32
 }
 
 // 商品の検索・一覧（GET /api/items）。
 // 絞り込みは「パラメータが NULL ならその条件は使わない」形にして、1 本の SQL にまとめている。
-// 並び替えも CASE で切り替える（並び替えごとに SQL を分けると、同じ絞り込みを 4 回書くことになるため）。
+// 並び替えも CASE で切り替える（並び替えごとに SQL を分けると、同じ絞り込みを 7 回書くことになるため）。
+//
+// 並び替えに使う「需要」（demand_people）は、as_of 以前でいちばん新しい需要の集計回（demand_snapshots）から、
+// この商品に合うジャンルの「探している人数」のいちばん大きい値をとる（読み取り専用の JOIN の例外。architecture.md）。
+// as_of は 1 ページ目を読んだ時刻（2 ページ目以降はカーソルに入れて同じ値を送る）。こうすると、途中で集計が
+// 更新されても・時間がたっても、おすすめ順の点数がページの間で変わらず、keyset の続きが正しく読める。
+// 人数そのものは返さない（3 人未満を「少数」にする決まりは demand usecase の 1 か所だけにするため）。
 // 続きの読み込み（keyset 方式）：前のページの最後の行より「後ろ」の行だけを取る。
 // OFFSET と違い、ページが深くなっても遅くならず、途中で新着が入っても行がずれない。
 // 選ばれていない並び替えの CASE は NULL になり、並び順に影響しない。
@@ -802,10 +1109,14 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 		arg.CursorListedAt,
 		arg.CursorPrice,
 		arg.CursorLikes,
+		arg.CursorViews,
+		arg.CursorDemand,
+		arg.CursorScore,
 		arg.RowLimit,
+		arg.ViewerID,
 		arg.IncludeSold,
 		arg.Category,
-		arg.Color,
+		arg.Colors,
 		arg.Size,
 		arg.Height,
 		arg.Gender,
@@ -813,7 +1124,10 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 		arg.ConditionMin,
 		arg.PriceMin,
 		arg.PriceMax,
-		arg.Keyword,
+		arg.Keywords,
+		arg.AsOf,
+		arg.ViewerHeight,
+		arg.ViewerTarget,
 	)
 	if err != nil {
 		return nil, err
@@ -829,8 +1143,13 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 			&i.Status,
 			&i.ListedAt,
 			&i.LikeCount,
+			&i.ViewCount,
+			&i.LikedByMe,
+			&i.SavedByMe,
 			&i.HasVideo,
 			&i.ThumbnailPath,
+			&i.DemandPeople,
+			&i.RecScore,
 			&i.TotalCount,
 		); err != nil {
 			return nil, err
@@ -841,6 +1160,30 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 		return nil, err
 	}
 	return items, nil
+}
+
+const touchItemView = `-- name: TouchItemView :one
+INSERT INTO item_views AS v (item_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT (item_id, user_id) DO UPDATE
+SET last_viewed_at = now()
+WHERE v.last_viewed_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')
+RETURNING true AS new_today
+`
+
+type TouchItemViewParams struct {
+	ItemID uuid.UUID
+	UserID uuid.UUID
+}
+
+// 商品を見たことを記録する（同じ人は 1 行。閲覧数の並び替えに使う）。
+// 返す new_today は「この人がこの商品を今日（日本時間）はじめて見た」か。true のときだけ view の需要ログを書く。
+// 今日すでに見ていれば行を変えず、行なし（pgx.ErrNoRows）になる。
+func (q *Queries) TouchItemView(ctx context.Context, arg TouchItemViewParams) (bool, error) {
+	row := q.db.QueryRow(ctx, touchItemView, arg.ItemID, arg.UserID)
+	var new_today bool
+	err := row.Scan(&new_today)
+	return new_today, err
 }
 
 const updateItem = `-- name: UpdateItem :exec

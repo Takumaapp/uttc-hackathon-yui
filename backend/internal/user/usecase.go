@@ -17,6 +17,8 @@ import (
 type Repository interface {
 	// FindByFirebaseUID は本人を探す。いなければ ErrNotRegistered。
 	FindByFirebaseUID(ctx context.Context, uid string) (User, error)
+	// FindByID はユーザー ID で探す。いなければ ErrNotRegistered。
+	FindByID(ctx context.Context, id uuid.UUID) (User, error)
 	// Create は行を作る。同じ uid の行がすでにあれば何もせず created = false を返す。
 	Create(ctx context.Context, uid, displayName string) (u User, created bool, err error)
 	// UpdateProfile は nil でない項目だけ変える。markOnboarded なら onboarded_at を入れる（入っていなければ）。
@@ -160,4 +162,55 @@ func (u *Usecase) UserIDByFirebaseUID(ctx context.Context, uid string) (uuid.UUI
 		return uuid.Nil, false, err
 	}
 	return found.ID, true, nil
+}
+
+// UserByFirebaseUID は uid の人のプロフィール（身長・性別・需要に含めない設定など）を返す。
+// demand モジュールが「自分に合うジャンルか」（matchesMe）や「持っていそうな物」を出すために使う。
+// まだ登録していなければ found = false。
+func (u *Usecase) UserByFirebaseUID(ctx context.Context, uid string) (User, bool, error) {
+	found, err := u.repo.FindByFirebaseUID(ctx, uid)
+	if errors.Is(err, ErrNotRegistered) {
+		return User{}, false, nil
+	}
+	if err != nil {
+		return User{}, false, err
+	}
+	return found, true, nil
+}
+
+// UserByID はユーザー ID でプロフィールを返す。demand が需要ログを書くとき（身長を補う・オプトアウトを確かめる）に使う。
+// いなければ found = false。
+func (u *Usecase) UserByID(ctx context.Context, id uuid.UUID) (User, bool, error) {
+	found, err := u.repo.FindByID(ctx, id)
+	if errors.Is(err, ErrNotRegistered) {
+		return User{}, false, nil
+	}
+	if err != nil {
+		return User{}, false, err
+	}
+	return found, true, nil
+}
+
+// BodyProfile は「おすすめ順」のための身長と性別（item モジュールが使う）。いなければ found = false。
+func (u *Usecase) BodyProfile(ctx context.Context, id uuid.UUID) (heightCm *int, gender string, found bool, err error) {
+	usr, ok, err := u.UserByID(ctx, id)
+	if err != nil || !ok {
+		return nil, "", ok, err
+	}
+	return usr.HeightCm, usr.Gender, true, nil
+}
+
+// TargetForGender は性別を「対象」（商品・需要の mens / womens）にする（db-design.md「用語の対応」）。
+// その他・回答しないは nil（＝メンズ・レディース・男女兼用のどれも対象。requirements.md「どちらも」の決定）。
+func TargetForGender(gender string) *string {
+	var t string
+	switch gender {
+	case GenderMale:
+		t = "mens"
+	case GenderFemale:
+		t = "womens"
+	default:
+		return nil
+	}
+	return &t
 }
