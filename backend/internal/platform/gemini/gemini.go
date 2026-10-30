@@ -64,10 +64,11 @@ type generateFunc func(ctx context.Context, model string, contents []*genai.Cont
 
 // Client は Vertex AI の Gemini を呼ぶ本物の Generator。
 type Client struct {
-	model    string
-	generate generateFunc
-	timeout  time.Duration
-	wait     time.Duration
+	model         string
+	generate      generateFunc
+	timeout       time.Duration
+	searchTimeout time.Duration // Google 検索つきの呼び出しの上限（search.go）
+	wait          time.Duration
 }
 
 // New は Vertex AI につなぐクライアントを作る。project・location は GCP のプロジェクト ID とリージョン
@@ -84,7 +85,8 @@ func New(ctx context.Context, project, location, model string) (*Client, error) 
 	if err != nil {
 		return nil, fmt.Errorf("create genai client: %w", err)
 	}
-	return &Client{model: model, generate: c.Models.GenerateContent, timeout: attemptTimeout, wait: retryWait}, nil
+	return &Client{model: model, generate: c.Models.GenerateContent, timeout: attemptTimeout,
+		searchTimeout: searchAttemptTimeout, wait: retryWait}, nil
 }
 
 func (c *Client) Model() string { return c.model }

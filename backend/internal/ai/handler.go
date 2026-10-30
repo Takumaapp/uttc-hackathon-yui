@@ -132,3 +132,41 @@ func (h *PriceHandler) Suggest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 	}
 }
+
+// OfficialInfoHandler は POST /api/ai/official-info（出品のときに、公式の情報を Google 検索つきの Gemini で調べる）。
+type OfficialInfoHandler struct {
+	f *OfficialInfoFinder
+}
+
+func NewOfficialInfoHandler(f *OfficialInfoFinder) *OfficialInfoHandler {
+	return &OfficialInfoHandler{f: f}
+}
+
+func (h *OfficialInfoHandler) Find(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+		return
+	}
+	var body OfficialInfoInput
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	res, err := h.f.Find(r.Context(), uid, body)
+	switch {
+	case err == nil:
+		httpx.WriteJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrOfficialInfoUserLimit):
+		httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED",
+			"公式の情報を調べるのは1時間に10回までです。しばらくしてからお試しください", nil)
+	case errors.Is(err, ErrOfficialInfoDailyLimit):
+		httpx.WriteError(w, http.StatusTooManyRequests, "DAILY_LIMIT_REACHED",
+			"今日はアプリ全体で、公式の情報を調べられる回数の上限に達しました。明日またお試しください", nil)
+	case errors.Is(err, ErrUnavailable):
+		httpx.WriteError(w, http.StatusBadGateway, "AI_UNAVAILABLE",
+			"公式の情報を調べられませんでした。もう一度試すか、説明はそのまま手で書いてください", nil)
+	default:
+		writeError(w, r, err)
+	}
+}

@@ -103,3 +103,73 @@ func TestBuildCallPutsImagesBeforePrompt(t *testing.T) {
 		t.Errorf("config: %+v", config)
 	}
 }
+
+func TestBuildCallHasNoTools(t *testing.T) {
+	// GenerateJSON（下書き・DM の自動回答・価格提案）はウェブを検索しない。検索は SearchWeb だけ
+	_, config := buildCall(Request{Prompt: "p"})
+	if len(config.Tools) != 0 {
+		t.Errorf("GenerateJSON must not use tools: %+v", config.Tools)
+	}
+	_, sc := buildSearchCall(SearchRequest{Prompt: "p"})
+	if len(sc.Tools) != 1 || sc.Tools[0].GoogleSearch == nil || sc.ResponseJsonSchema != nil {
+		t.Errorf("SearchWeb must use only Google Search, without a JSON schema: %+v", sc)
+	}
+}
+
+func TestSearchWebParsesGrounding(t *testing.T) {
+	// 考えた途中の part（Thought）は文章に入れず、segment の位置は part ごとの始まりからのバイトで数える
+	line := `{"label":"素材","value":"ナイロン100%"}`
+	res := &genai.GenerateContentResponse{
+		Candidates: []*genai.Candidate{{
+			Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+				{Text: "考え中", Thought: true},
+				{Text: "前置き\n"},
+				{Text: line + "\n"},
+			}},
+			GroundingMetadata: &genai.GroundingMetadata{
+				WebSearchQueries: []string{"q1", "q2"},
+				SearchEntryPoint: &genai.SearchEntryPoint{RenderedContent: "<div>候補</div>"},
+				GroundingChunks: []*genai.GroundingChunk{
+					{Web: &genai.GroundingChunkWeb{Title: "example.com", Domain: "example.com", URI: "https://vertexaisearch.cloud.google.com/x"}},
+					{}, // web 以外
+				},
+				GroundingSupports: []*genai.GroundingSupport{
+					{GroundingChunkIndices: []int32{0, 5}, Segment: &genai.Segment{PartIndex: 2, StartIndex: 2, EndIndex: int32(len(line)), Text: line[2:]}},
+					{GroundingChunkIndices: []int32{0}, Segment: &genai.Segment{PartIndex: 0, EndIndex: 3}},                  // 考え中の part → 捨てる
+					{GroundingChunkIndices: []int32{0}, Segment: &genai.Segment{PartIndex: 1, StartIndex: 5, EndIndex: 999}}, // 範囲の外 → 捨てる
+				},
+			},
+		}},
+		UsageMetadata: &genai.GenerateContentResponseUsageMetadata{PromptTokenCount: 10, ToolUsePromptTokenCount: 5, CandidatesTokenCount: 3, ThoughtsTokenCount: 4},
+	}
+	c, _ := fakeClient(func() (*genai.GenerateContentResponse, error) { return res, nil })
+	got, err := c.SearchWeb(context.Background(), SearchRequest{Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Text != "前置き\n"+line+"\n" || got.SuggestionsHTML != "<div>候補</div>" || len(got.Queries) != 2 {
+		t.Errorf("got %+v", got)
+	}
+	if len(got.Sources) != 2 || got.Sources[0].URL != "https://vertexaisearch.cloud.google.com/x" || got.Sources[1].URL != "" {
+		t.Errorf("sources = %+v", got.Sources)
+	}
+	if len(got.Supports) != 1 {
+		t.Fatalf("supports = %+v", got.Supports)
+	}
+	sp := got.Supports[0]
+	if got.Text[sp.Start:sp.End] != line[2:] || len(sp.SourceIndexes) != 1 || sp.SourceIndexes[0] != 0 {
+		t.Errorf("support = %+v (%q)", sp, got.Text[sp.Start:sp.End])
+	}
+	if got.InputTokens != 15 || got.OutputTokens != 7 {
+		t.Errorf("tokens = %d / %d", got.InputTokens, got.OutputTokens)
+	}
+}
+
+func TestSearchWebEmptyAnswer(t *testing.T) {
+	c, _ := fakeClient(func() (*genai.GenerateContentResponse, error) {
+		return &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: genai.FinishReasonSafety}}}, nil
+	})
+	if _, err := c.SearchWeb(context.Background(), SearchRequest{Prompt: "p"}); !errors.Is(err, ErrEmptyResponse) {
+		t.Errorf("got %v", err)
+	}
+}
