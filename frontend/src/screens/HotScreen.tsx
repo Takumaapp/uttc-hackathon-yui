@@ -110,8 +110,10 @@ function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boo
   return (
     <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className={`rank-row${g.matchesMe ? ' mine' : ''}`}>
       <span className={`rank-no${no <= 3 ? ' top' : ''}`}>
-        {no}
-        <small>位</small>
+        <span>
+          {no}
+          <small>位</small>
+        </span>
         {!growthMode && (
           <span className={`rank-move ${move.cls}`} aria-label={move.aria}>
             {move.text}

@@ -1901,6 +1901,7 @@ dl {
   width: 44px;
   height: 26px;
   margin: 0;
+  z-index: 1;
   cursor: pointer;
 }
 .switch-track {
