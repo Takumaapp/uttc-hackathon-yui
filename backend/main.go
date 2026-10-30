@@ -125,8 +125,9 @@ func run() error {
 	mux.Handle("POST /api/dm-threads/{threadId}/read", requireAuth(http.HandlerFunc(dmHandler.MarkRead)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
-	// TODO(認証): デプロイ前に Cloud Scheduler の OIDC トークン確認で守る（いまは誰でも呼べる）
-	mux.HandleFunc("POST /api/internal/jobs/refresh-demand", demandHandler.RefreshSnapshot)
+	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）
+	requireJob := auth.RequireJobCaller(auth.JobAuthConfig{Audience: cfg.JobAudience, InvokerEmail: cfg.JobInvokerEmail, OnCloudRun: cfg.OnCloudRun}, nil)
+	mux.Handle("POST /api/internal/jobs/refresh-demand", requireJob(http.HandlerFunc(demandHandler.RefreshSnapshot)))
 	if localStore != nil {
 		// 手元の開発用（STORAGE_BACKEND=local）だけ：Cloud Storage の代わりに、このサーバーがファイルを受け取って配る。
 		// 書き込みは署名つき URL（usecase が発行したもの）でしか通らない

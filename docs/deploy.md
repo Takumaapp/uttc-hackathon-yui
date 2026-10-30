@@ -10,6 +10,7 @@
 | 写真・動画 | Cloud Storage `asia-northeast1` | `gs://uttc-media-9bad7b0d`（読み取りだけ公開） |
 | 秘密の値 | Secret Manager | `database-url`（Cloud Run に `DATABASE_URL` として渡す） |
 | サーバーの実行アカウント | サービスアカウント | `uttc-backend@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com` |
+| 定期ジョブ | Cloud Scheduler `refresh-demand`（15 分ごと、Asia/Tokyo） | サービスアカウント `uttc-scheduler@…` の ID トークン（OIDC）で `POST /api/internal/jobs/refresh-demand` を呼ぶ |
 
 ## 権限（最小限）
 
@@ -40,6 +41,8 @@ GCS_BUCKET: "uttc-media-9bad7b0d"
 GOOGLE_CLOUD_PROJECT: "project-9bad7b0d-7763-4f5a-b88"
 GOOGLE_CLOUD_LOCATION: "asia-northeast1"
 ALLOWED_ORIGINS: "https://uttc-hackathon-yui.vercel.app,http://localhost:5173"
+JOB_AUDIENCE: "https://uttc-backend-839981065378.asia-northeast1.run.app"
+JOB_INVOKER_EMAIL: "uttc-scheduler@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com"
 ```
 
 画面は `main` に取り込むと Vercel が自動で作り直す。Vercel の環境変数は `frontend/.env.example` の 5 つ（`VITE_API_BASE_URL` は上のサーバーのアドレス）。
@@ -69,6 +72,19 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 
 ## まだやっていないこと
 
-- 内部ジョブ `POST /api/internal/jobs/refresh-demand` の保護（Cloud Scheduler の OIDC トークン確認）と、Cloud Scheduler の設定
 - GitHub Actions による自動テスト・自動デプロイ
 - Demo Day 前の本番データの入れ直し
+
+## 内部ジョブの守り方
+
+`/api/internal/jobs/*` は `auth.RequireJobCaller` で守る。Google の ID トークンの署名・宛先（`JOB_AUDIENCE`）・期限と、メールが `JOB_INVOKER_EMAIL` であることを確かめ、それ以外は 403。
+Cloud Run の上でこの 2 つの環境変数が空だと、設定漏れで開いたままにならないよう全部 403 にする（手元の開発では誰でも呼べる）。
+Cloud Run の入口は公開のままでよい（アプリの中で確かめるため。`roles/run.invoker` を付ける必要はない）。
+
+```sh
+gcloud scheduler jobs create http refresh-demand --location=asia-northeast1 \
+  --schedule="*/15 * * * *" --time-zone="Asia/Tokyo" \
+  --uri="https://uttc-backend-839981065378.asia-northeast1.run.app/api/internal/jobs/refresh-demand" \
+  --http-method=POST --oidc-service-account-email=uttc-scheduler@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com \
+  --oidc-token-audience="https://uttc-backend-839981065378.asia-northeast1.run.app"
+```

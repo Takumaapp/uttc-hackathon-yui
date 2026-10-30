@@ -40,9 +40,7 @@ func (h *Handler) Rankings(w http.ResponseWriter, r *http.Request) {
 }
 
 // RefreshSnapshot は POST /api/internal/jobs/refresh-demand（需要の集計を保存する定期ジョブ）。
-//
-// TODO(認証): いまは誰でも呼べる。デプロイ前に必ず、Cloud Scheduler が付ける OIDC トークンを
-// 確かめるミドルウェアで守り、決めたサービスアカウント以外は 403 にする（api-design.md 4.12）。
+// 呼べるのは Cloud Scheduler だけ（main.go の auth.RequireJobCaller で守る）。
 func (h *Handler) RefreshSnapshot(w http.ResponseWriter, r *http.Request) {
 	result, err := h.uc.RefreshSnapshot(r.Context())
 	if err != nil {
