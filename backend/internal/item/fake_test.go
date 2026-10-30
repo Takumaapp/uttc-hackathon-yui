@@ -26,6 +26,8 @@ type fakeRepository struct {
 	created []ItemFields         // CreateItem に渡された中身（AI ジョブの紐づけを確かめるため）
 	sellers map[uuid.UUID]string // ユーザー ID → 表示名
 	react   *fakeReactions       // いいね・保存・閲覧（fake_demand_test.go）
+	// dropRecipients は値下げの通知の送り先（PriceDropRecipients が返す）
+	dropRecipients []PriceDropRecipient
 }
 
 func newFakeRepository() *fakeRepository {
@@ -123,6 +125,7 @@ func (f *fakeRepository) detailFrom(id, sellerID uuid.UUID, fl ItemFields) Detai
 		ID: id, Title: fl.Title, Description: fl.Description, Status: fl.Status, Price: fl.Price,
 		Category: CodeName{Code: fl.CategoryCode}, Brand: fl.Brand, SizeLabel: fl.SizeLabel, Condition: fl.Condition,
 		GenderTarget: fl.GenderTarget, FitHeight: fl.FitHeight, ShippingMethod: fl.ShippingMethod,
+		PriceNegotiation: fl.PriceNegotiation, PriceNegotiationMin: fl.PriceNegotiationMin,
 		Seller: Seller{ID: sellerID, DisplayName: f.sellers[sellerID]}, CreatedAt: time.Now(),
 	}
 	if fl.ColorCode != nil {

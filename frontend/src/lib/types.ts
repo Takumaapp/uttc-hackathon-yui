@@ -84,6 +84,9 @@ export type ItemDetail = {
   genderTarget: GenderTarget
   fitHeight: FitHeight | null
   shippingMethod: ShippingMethod | null
+  // 値下げ交渉の設定。priceNegotiationMin（「〇円まで」）は出品者本人にだけ入る
+  priceNegotiation: PriceNegotiation
+  priceNegotiationMin: number | null
   media: ItemMedia[]
   seller: { id: string; displayName: string; avatarUrl: string | null; reviewSummary: { good: number; normal: number; bad: number } }
   likeCount: number
@@ -113,6 +116,9 @@ export type ItemInput = {
   shippingMethod?: ShippingMethod
   genderTarget?: GenderTarget
   fitHeight?: { min: number; max: number; source?: 'ai' | 'seller' }
+  // 値下げ交渉（送るときは priceNegotiationMin も一緒に。null なら下限なし）
+  priceNegotiation?: PriceNegotiation
+  priceNegotiationMin?: number | null
   mediaIds?: string[]
   /** AI の下書きを使ったときのジョブ ID（POST のときだけ） */
   aiJobId?: string
@@ -207,7 +213,15 @@ export type DmThread = {
   unreadCount: number
 }
 
-export type DmMessage = { id: string; senderId: string; body: string; createdAt: string }
+/** senderKind が ai なら AI の自動回答（senderId は出品者）。escalatedAt は「出品者本人にも聞く」を押した時刻 */
+export type DmMessage = {
+  id: string
+  senderId: string
+  body: string
+  createdAt: string
+  senderKind: 'user' | 'ai'
+  escalatedAt: string | null
+}
 
 export type DmThreadResponse = { thread: DmThread }
 export type DmStartResponse = { thread: DmThread; message: DmMessage }
@@ -275,4 +289,23 @@ export type LikelyItemsResponse = {
   genderTarget: GenderTarget | null
   items: LikelyItem[]
   reason?: 'HEIGHT_NOT_SET'
+}
+
+// ---------- 値下げ交渉・価格提案（段階 2） ----------
+
+/** none = 値下げ交渉を受け付けない / ok = 受け付ける（下限があれば「〇円まで」） */
+export type PriceNegotiation = 'none' | 'ok'
+
+/** GET /api/items/{itemId}/price-suggestion */
+export type PriceSuggestion = {
+  itemId: string
+  action: 'lower' | 'raise' | 'keep'
+  currentPrice: number
+  suggestedPrice: number
+  timing: string | null
+  reasons: { key: string; label: string; value: string }[]
+  message: string
+  messageSource: 'ai' | 'template'
+  confidence: 'high' | 'medium' | 'low'
+  genre: string
 }

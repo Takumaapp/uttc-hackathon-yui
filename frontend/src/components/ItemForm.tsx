@@ -6,7 +6,7 @@ import { ApiError } from '../lib/api'
 import { requestPhotoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
-import type { AIDraft, GenderTarget, ItemDetail, ItemInput, ShippingMethod } from '../lib/types'
+import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
 
 const MAX_PHOTOS = 10
@@ -87,6 +87,9 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
   const [condition, setCondition] = useState<number | null>(initial?.condition ?? null)
   const [price, setPrice] = useState(initial?.price != null ? String(initial.price) : '')
   const [shipping, setShipping] = useState<ShippingMethod>(initial?.shippingMethod ?? 'anonymous_small')
+  // 値下げ交渉（受け付ける / 受け付けない）と「〇円まで」の下限（空欄なら下限なし）
+  const [negotiation, setNegotiation] = useState<PriceNegotiation>(initial?.priceNegotiation ?? 'ok')
+  const [negotiationMin, setNegotiationMin] = useState(initial?.priceNegotiationMin != null ? String(initial.priceNegotiationMin) : '')
   const [gender, setGender] = useState<GenderTarget>(initial?.genderTarget ?? prefill?.genderTarget ?? 'unisex')
   const [fitMin, setFitMin] = useState(initial?.fitHeight ? String(initial.fitHeight.min) : prefill?.fitHeight ? String(prefill.fitHeight.min) : '')
   const [fitMax, setFitMax] = useState(initial?.fitHeight ? String(initial.fitHeight.max) : prefill?.fitHeight ? String(prefill.fitHeight.max) : '')
@@ -287,6 +290,11 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
     if (priceNum !== undefined && (!Number.isInteger(priceNum) || priceNum < 300 || priceNum > 9_999_999))
       errs.price = '価格は300〜9,999,999円の整数で入れてください。'
     if (status === 'listed' && priceNum === undefined) errs.price = '出品するには価格を入れてください。'
+    const minNum = negotiation === 'ok' && negotiationMin.trim() !== '' ? Number(negotiationMin) : null
+    if (minNum !== null && (!Number.isInteger(minNum) || minNum < 300 || minNum > 9_999_999))
+      errs.priceNegotiationMin = '下限は300円以上の整数で入れてください。'
+    else if (minNum !== null && priceNum !== undefined && minNum > priceNum)
+      errs.priceNegotiationMin = '下限は価格以下にしてください。'
     if (uploading) errs.photos = '写真のアップロードが終わるまでお待ちください。'
     else if (status === 'listed' && donePhotoIds.length === 0) errs.photos = '写真を1枚以上入れてください。'
 
@@ -312,6 +320,8 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
       price: priceNum,
       shippingMethod: shipping,
       genderTarget: gender,
+      priceNegotiation: negotiation,
+      priceNegotiationMin: minNum,
       fitHeight,
       mediaIds: [...donePhotoIds, ...keptVideoIds],
     }
@@ -602,6 +612,37 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
           {aiFilled.has('price') && <p className="hint">AIによる中古相場の大まかな目安です。</p>}
           {err('price')}
         </div>
+
+        <fieldset className="field">
+          <legend>
+            値下げ交渉<span className="hint">受け付けない場合、DM で値下げを頼まれたら AI がていねいにお断りします</span>
+          </legend>
+          <div className="seg">
+            <label className="seg-opt">
+              <input type="radio" name="negotiation" checked={negotiation === 'ok'} onChange={() => setNegotiation('ok')} />
+              <span>受け付ける</span>
+            </label>
+            <label className="seg-opt">
+              <input type="radio" name="negotiation" checked={negotiation === 'none'} onChange={() => setNegotiation('none')} />
+              <span>受け付けない</span>
+            </label>
+          </div>
+          {negotiation === 'ok' && (
+            <label htmlFor="negotiation-min" className="hint">
+              値下げの下限（〇円まで）・空欄なら下限なし
+            </label>
+          )}
+          {negotiation === 'ok' && (
+            <div className="with-unit">
+              <span className="unit">¥</span>
+              <input id="negotiation-min" type="number" inputMode="numeric" min={300} placeholder="例：2800"
+                value={negotiationMin} onChange={(e) => setNegotiationMin(e.target.value)}
+                aria-invalid={!!errors.priceNegotiationMin} />
+            </div>
+          )}
+          {negotiation === 'ok' && <p className="hint">下限はあなたにだけ表示されます。下限より低い希望は AI がお断りします。</p>}
+          {err('priceNegotiationMin')}
+        </fieldset>
       </fieldset>
 
       {formError && (

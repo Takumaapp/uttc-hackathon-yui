@@ -94,14 +94,21 @@ func run() error {
 	})
 	normalizeHandler := ai.NewNormalizeHandler(normalizer, userUsecase)
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
+	// 価格提案：材料は DB から読むだけ（読み取り専用の例外）、決めるのはルール、説明文だけ Gemini（ai_jobs に記録）
+	priceHandler := ai.NewPriceHandler(ai.NewPriceAdvisor(aiRepo, userUsecase, gen))
 	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
 	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
 	notifier := notification.NewWriter(pool)
+	// 出品中の商品を値下げしたら、いいね・保存した人に知らせる（item → notification）
+	itemUsecase.UseNotifier(notifier)
 	txHandler := transaction.NewHandler(transaction.NewUsecase(
 		transaction.NewRepository(pool), itemRepo, userUsecase, notifier, store))
 	// DM：スレッドとメッセージは dm の持ち物。相手への通知は notification の Writer に頼む（依存の向きは dm → notification）
-	dmHandler := dm.NewHandler(dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store))
+	// 買い手のメッセージには、商品のデータだけで答えられるときに AI が裏で答える（ai が dm.AutoAnswerer を満たす。依存の向きは ai → dm）
+	dmUsecase := dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store)
+	dmUsecase.UseAutoAnswer(ai.NewDMAnswerer(aiRepo, gen))
+	dmHandler := dm.NewHandler(dmUsecase)
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -120,6 +127,7 @@ func run() error {
 	mux.Handle("GET /api/items/{itemId}", optionalAuth(http.HandlerFunc(itemHandler.Get)))
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
+	mux.Handle("GET /api/items/{itemId}/price-suggestion", requireAuth(http.HandlerFunc(priceHandler.Suggest)))
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
 	mux.Handle("PUT /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Like)))
 	mux.Handle("DELETE /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Unlike)))
@@ -139,6 +147,7 @@ func run() error {
 	mux.Handle("GET /api/dm-threads/{threadId}/messages", requireAuth(http.HandlerFunc(dmHandler.Messages)))
 	mux.Handle("POST /api/dm-threads/{threadId}/messages", requireAuth(http.HandlerFunc(dmHandler.Send)))
 	mux.Handle("POST /api/dm-threads/{threadId}/read", requireAuth(http.HandlerFunc(dmHandler.MarkRead)))
+	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/escalate", requireAuth(http.HandlerFunc(dmHandler.Escalate)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))

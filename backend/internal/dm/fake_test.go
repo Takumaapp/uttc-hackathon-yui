@@ -103,7 +103,7 @@ func (f *fakeRepository) record(t *fakeThread, viewer uuid.UUID) Record {
 		if m.threadID != t.id {
 			continue
 		}
-		rec.LastMessageBody, rec.LastMessageMine = m.msg.Body, m.msg.SenderID == viewer
+		rec.LastMessageBody, rec.LastMessageMine = m.msg.Body, m.msg.SenderID == viewer && m.msg.SenderKind != SenderAI
 		if m.msg.SenderID != viewer && (readAt == nil || m.msg.CreatedAt.After(*readAt)) {
 			rec.UnreadCount++
 		}
@@ -131,7 +131,7 @@ func (f *fakeRepository) ListThreads(_ context.Context, p ListParams) ([]Record,
 
 func (f *fakeRepository) CreateMessage(_ context.Context, threadID, senderID uuid.UUID, body string) (Message, error) {
 	f.clock = f.clock.Add(time.Second)
-	m := Message{ID: uuid.New(), SenderID: senderID, Body: body, CreatedAt: f.clock}
+	m := Message{ID: uuid.New(), SenderID: senderID, Body: body, CreatedAt: f.clock, SenderKind: SenderUser}
 	f.messages = append(f.messages, fakeMessage{threadID: threadID, msg: m})
 	t := f.threads[threadID]
 	t.lastMessageAt = f.clock

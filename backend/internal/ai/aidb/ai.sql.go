@@ -62,6 +62,30 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (uuid.UUID
 	return id, err
 }
 
+const findCachedJobOutput = `-- name: FindCachedJobOutput :one
+SELECT output FROM ai_jobs
+WHERE job_type = $1
+  AND status = 'succeeded'
+  AND input ->> 'cacheKey' = $2::text
+  AND created_at >= $3
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type FindCachedJobOutputParams struct {
+	JobType  string
+	CacheKey string
+	Since    time.Time
+}
+
+// 同じキャッシュのキー（商品・根拠・日付から作る）で、since 以降に成功したジョブの結果。なければ行なし。
+func (q *Queries) FindCachedJobOutput(ctx context.Context, arg FindCachedJobOutputParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, findCachedJobOutput, arg.JobType, arg.CacheKey, arg.Since)
+	var output []byte
+	err := row.Scan(&output)
+	return output, err
+}
+
 const finishJob = `-- name: FinishJob :exec
 UPDATE ai_jobs
 SET status        = $1,
@@ -96,6 +120,118 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const getGenreBudget = `-- name: GetGenreBudget :one
+WITH budgets AS (
+    SELECT e.user_id,
+           avg(CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL THEN (e.price_min + e.price_max) / 2
+                    ELSE COALESCE(e.price_max, e.price_min) END) AS budget
+    FROM search_events e
+    WHERE e.category_code = $1
+      AND e.created_at >= now() - interval '30 days'
+      AND e.user_id <> $2
+      AND (e.price_min IS NOT NULL OR e.price_max IS NOT NULL)
+      AND ($3::text IS NULL OR cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
+      AND (e.gender_target IS NULL OR $4::text = 'unisex' OR e.gender_target IN ($4::text, 'unisex'))
+    GROUP BY e.user_id
+)
+SELECT count(*)::integer AS people,
+       COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY budget::double precision)), 0)::integer AS median
+FROM budgets
+`
+
+type GetGenreBudgetParams struct {
+	CategoryCode *string
+	SellerID     uuid.UUID
+	ColorCode    *string
+	GenderTarget string
+}
+
+type GetGenreBudgetRow struct {
+	People int32
+	Median int32
+}
+
+// 同じジャンルを 30 日以内に価格の条件つきで探した人の「予算の中心」（1 人 1 つの予算＝その人の平均。その中央値）。
+// 予算 = 下限と上限があればまん中、片方だけならその値（需要のビューと同じ決め方）。
+func (q *Queries) GetGenreBudget(ctx context.Context, arg GetGenreBudgetParams) (GetGenreBudgetRow, error) {
+	row := q.db.QueryRow(ctx, getGenreBudget,
+		arg.CategoryCode,
+		arg.SellerID,
+		arg.ColorCode,
+		arg.GenderTarget,
+	)
+	var i GetGenreBudgetRow
+	err := row.Scan(&i.People, &i.Median)
+	return i, err
+}
+
+const getGenreCompetitors = `-- name: GetGenreCompetitors :one
+SELECT count(*)::integer AS n,
+       COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY i.price::double precision)), 0)::integer AS median
+FROM items i
+WHERE i.status = 'listed' AND i.hidden_at IS NULL
+  AND i.category_code = $1
+  AND i.id <> $2
+  AND ($3::text IS NULL OR i.color_code = $3::text)
+`
+
+type GetGenreCompetitorsParams struct {
+	CategoryCode string
+	ItemID       uuid.UUID
+	ColorCode    *string
+}
+
+type GetGenreCompetitorsRow struct {
+	N      int32
+	Median int32
+}
+
+// 同じジャンル（同じ子カテゴリ・同じ色）で出品中のほかの商品の数と、価格の中央値。
+func (q *Queries) GetGenreCompetitors(ctx context.Context, arg GetGenreCompetitorsParams) (GetGenreCompetitorsRow, error) {
+	row := q.db.QueryRow(ctx, getGenreCompetitors, arg.CategoryCode, arg.ItemID, arg.ColorCode)
+	var i GetGenreCompetitorsRow
+	err := row.Scan(&i.N, &i.Median)
+	return i, err
+}
+
+const getGenreDemandTrend = `-- name: GetGenreDemandTrend :one
+SELECT
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '7 days')::integer AS people_now,
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at <  now() - interval '7 days')::integer AS people_prev
+FROM search_events e
+WHERE e.category_code = $1
+  AND e.created_at >= now() - interval '14 days'
+  AND e.user_id <> $2
+  AND ($3::text IS NULL OR cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR $4::text = 'unisex' OR e.gender_target IN ($4::text, 'unisex'))
+`
+
+type GetGenreDemandTrendParams struct {
+	CategoryCode *string
+	SellerID     uuid.UUID
+	ColorCode    *string
+	GenderTarget string
+}
+
+type GetGenreDemandTrendRow struct {
+	PeopleNow  int32
+	PeoplePrev int32
+}
+
+// このジャンル（同じ子カテゴリ。色はその色か「色の指定なし」、対象は合うもの）を探した人の数
+// （この 7 日と、その前の 7 日）。出品者本人は数えない。
+func (q *Queries) GetGenreDemandTrend(ctx context.Context, arg GetGenreDemandTrendParams) (GetGenreDemandTrendRow, error) {
+	row := q.db.QueryRow(ctx, getGenreDemandTrend,
+		arg.CategoryCode,
+		arg.SellerID,
+		arg.ColorCode,
+		arg.GenderTarget,
+	)
+	var i GetGenreDemandTrendRow
+	err := row.Scan(&i.PeopleNow, &i.PeoplePrev)
+	return i, err
 }
 
 const getJob = `-- name: GetJob :one
@@ -154,6 +290,71 @@ func (q *Queries) GetKeywordNormalization(ctx context.Context, keywordKey string
 	return i, err
 }
 
+const getPriceItem = `-- name: GetPriceItem :one
+
+SELECT
+    i.id, i.seller_id, i.status, i.title, i.price, i.category_code, c.name_ja AS category_name,
+    i.color_code, col.name_ja AS color_name, i.gender_target, i.listed_at, i.hidden_at,
+    i.price_negotiation, i.price_negotiation_min,
+    (SELECT count(*) FROM item_views v WHERE v.item_id = i.id AND v.user_id <> i.seller_id)::integer AS views,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS likes,
+    (SELECT count(*) FROM item_saves s WHERE s.item_id = i.id)::integer AS saves
+FROM items i
+JOIN categories c    ON c.code = i.category_code
+LEFT JOIN colors col ON col.code = i.color_code
+WHERE i.id = $1
+`
+
+type GetPriceItemRow struct {
+	ID                  uuid.UUID
+	SellerID            uuid.UUID
+	Status              string
+	Title               string
+	Price               *int32
+	CategoryCode        string
+	CategoryName        string
+	ColorCode           *string
+	ColorName           *string
+	GenderTarget        string
+	ListedAt            *time.Time
+	HiddenAt            *time.Time
+	PriceNegotiation    string
+	PriceNegotiationMin *int32
+	Views               int32
+	Likes               int32
+	Saves               int32
+}
+
+// =========================================================
+// 価格提案（GET /api/items/{itemId}/price-suggestion）。すべて読み取り専用（architecture.md「読み取り専用の JOIN」の例外）。
+// items・likes・item_saves・item_views は item、search_events は demand の持ち物。ai は読むだけで書かない。
+// =========================================================
+// 価格提案の対象の商品と、その商品への反応（閲覧は出品者本人を除いた人数・いいね・保存）。
+func (q *Queries) GetPriceItem(ctx context.Context, id uuid.UUID) (GetPriceItemRow, error) {
+	row := q.db.QueryRow(ctx, getPriceItem, id)
+	var i GetPriceItemRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Status,
+		&i.Title,
+		&i.Price,
+		&i.CategoryCode,
+		&i.CategoryName,
+		&i.ColorCode,
+		&i.ColorName,
+		&i.GenderTarget,
+		&i.ListedAt,
+		&i.HiddenAt,
+		&i.PriceNegotiation,
+		&i.PriceNegotiationMin,
+		&i.Views,
+		&i.Likes,
+		&i.Saves,
+	)
+	return i, err
+}
+
 const listCategoryCodesForAI = `-- name: ListCategoryCodesForAI :many
 SELECT code, name_ja FROM categories WHERE parent_code IS NOT NULL ORDER BY sort_order
 `
@@ -203,6 +404,44 @@ func (q *Queries) ListColorCodesForAI(ctx context.Context) ([]ListColorCodesForA
 	for rows.Next() {
 		var i ListColorCodesForAIRow
 		if err := rows.Scan(&i.Code, &i.NameJa); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGenreViewTimes = `-- name: ListGenreViewTimes :many
+SELECT EXTRACT(ISODOW FROM v.first_viewed_at AT TIME ZONE 'Asia/Tokyo')::integer AS dow,
+       EXTRACT(HOUR FROM v.first_viewed_at AT TIME ZONE 'Asia/Tokyo')::integer AS hour,
+       count(*)::integer AS n
+FROM item_views v
+JOIN items i ON i.id = v.item_id
+WHERE i.category_code = $1
+  AND v.first_viewed_at >= now() - interval '30 days'
+GROUP BY 1, 2
+`
+
+type ListGenreViewTimesRow struct {
+	Dow  int32
+	Hour int32
+	N    int32
+}
+
+// 同じ子カテゴリの商品が 30 日以内に見られた時刻（日本時間の曜日 1=月〜7=日・時）ごとの人数。おすすめのタイミングに使う。
+func (q *Queries) ListGenreViewTimes(ctx context.Context, categoryCode string) ([]ListGenreViewTimesRow, error) {
+	rows, err := q.db.Query(ctx, listGenreViewTimes, categoryCode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGenreViewTimesRow
+	for rows.Next() {
+		var i ListGenreViewTimesRow
+		if err := rows.Scan(&i.Dow, &i.Hour, &i.N); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

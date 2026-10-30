@@ -85,6 +85,8 @@ type Usecase struct {
 
 	// 需要まわり（UseDemand で渡す。nil なら使わない：需要ログを書かない・キーワードはそのまま部分一致）
 	demand DemandDeps
+	// notifier は値下げの通知に使う（UseNotifier で渡す。nil なら通知しない）
+	notifier Notifier
 	// runAsync は需要ログの記録を応答のあとに回すためのもの（テストではその場で実行する）
 	runAsync func(func())
 	now      func() time.Time
@@ -482,6 +484,9 @@ func (u *Usecase) detail(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID)
 
 	d := rec.Detail
 	d.IsMine = isMine
+	if !isMine {
+		d.PriceNegotiationMin = nil // 「〇円まで」の下限は出品者本人にだけ見せる
+	}
 	d.Media = make([]DetailMedia, 0, len(rec.Media))
 	for _, m := range rec.Media {
 		dm := DetailMedia{ID: m.ID, Type: m.Type, URL: u.store.PublicURL(m.StoragePath), DurationSec: m.DurationSec, Position: m.Position}
@@ -559,6 +564,12 @@ func (u *Usecase) UpdateItem(ctx context.Context, uid, itemID string, in ItemInp
 	}
 	if err != nil {
 		return Detail{}, fmt.Errorf("update item: %w", err)
+	}
+
+	// 出品中のまま値下げしたら、いいね・保存した人に知らせる（1 人 1 日 1 件まで）
+	if old := rec.Detail.Price; old != nil && f.Price != nil && *f.Price < *old &&
+		rec.Detail.Status == StatusListed && f.Status == StatusListed {
+		u.notifyPriceDrop(ctx, rec.Detail.ID, sellerID, f.Title, *old, *f.Price)
 	}
 
 	// TODO(通知): standby → listed のときも、POST /items と同じく saved_search_match 通知を出す。
@@ -750,24 +761,26 @@ func fieldsFromInput(in ItemInput, errs map[string]string) ItemFields {
 	require("title", in.Title != nil)
 	require("categoryCode", in.CategoryCode != nil)
 	require("condition", in.Condition != nil)
-	return mergeInput(ItemFields{GenderTarget: "unisex"}, in, errs) // 対象を選ばなければ男女兼用
+	return mergeInput(ItemFields{GenderTarget: "unisex", PriceNegotiation: NegotiationOK}, in, errs) // 対象を選ばなければ男女兼用
 }
 
 // fieldsFromRecord はいまの商品の中身を ItemFields にする（PATCH で送られた項目だけを上書きするため）。
 func fieldsFromRecord(rec ItemRecord) ItemFields {
 	d := rec.Detail
 	f := ItemFields{
-		Status:         d.Status,
-		Title:          d.Title,
-		Description:    d.Description,
-		CategoryCode:   d.Category.Code,
-		Brand:          d.Brand,
-		SizeLabel:      d.SizeLabel,
-		Condition:      d.Condition,
-		Price:          d.Price,
-		ShippingMethod: d.ShippingMethod,
-		GenderTarget:   d.GenderTarget,
-		FitHeight:      d.FitHeight,
+		Status:              d.Status,
+		Title:               d.Title,
+		Description:         d.Description,
+		CategoryCode:        d.Category.Code,
+		Brand:               d.Brand,
+		SizeLabel:           d.SizeLabel,
+		Condition:           d.Condition,
+		Price:               d.Price,
+		ShippingMethod:      d.ShippingMethod,
+		GenderTarget:        d.GenderTarget,
+		FitHeight:           d.FitHeight,
+		PriceNegotiation:    d.PriceNegotiation,
+		PriceNegotiationMin: d.PriceNegotiationMin,
 	}
 	if d.Color != nil {
 		f.ColorCode = &d.Color.Code
@@ -816,6 +829,13 @@ func mergeInput(f ItemFields, in ItemInput, errs map[string]string) ItemFields {
 	}
 	if in.GenderTarget != nil {
 		f.GenderTarget = *in.GenderTarget
+	}
+	// 値下げ交渉：設定を送ったら下限も一緒に置きかえる（下限だけ送ったら下限だけ変える）
+	if in.PriceNegotiation != nil {
+		f.PriceNegotiation = *in.PriceNegotiation
+		f.PriceNegotiationMin = in.PriceNegotiationMin
+	} else if in.PriceNegotiationMin != nil {
+		f.PriceNegotiationMin = in.PriceNegotiationMin
 	}
 	if fh := in.FitHeight; fh != nil {
 		if fh.Min == nil || fh.Max == nil {
@@ -886,6 +906,7 @@ func validateFields(f *ItemFields, m Masters, errs map[string]string) {
 	if !slices.Contains(genderTargets, f.GenderTarget) {
 		errs["genderTarget"] = "invalid"
 	}
+	checkNegotiation(f, errs)
 
 	if fh := f.FitHeight; fh != nil {
 		switch {

@@ -895,3 +895,11 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - **持ち主**：`item_saves`・`item_views`・`likes` は item モジュール。`search_events` は demand。demand の SQL は、フィードからのいいねの判定（同じ人が同じカテゴリ・色の別の商品にいいね・保存・閲覧したか）で `likes`・`item_saves`・`item_views`・`items` を、「持っていそうな物」で本人のスタンバイ品（`items`）を**読み取り専用で**見る（architecture.md の例外）。item の検索 SQL は、並び替え「探している人が多い順」「おすすめ順」のために `demand_snapshots` を読み取り専用で見る。
 - **インデックスを足さなかった理由**：閲覧数・保存の数は商品ごとに `(item_id, …)` の主キーで数えられる。フィードの判定は `likes_user_created_idx`・`item_saves_user_created_idx` と `item_views` の主キーで足りる（ハッカソンの規模）。
 - **dev_seed.sql**：ユーザー 14 人・商品 19 件。30 日に散らばった需要ログ（2 色の検索・素材・いいね・保存・閲覧を含む）と、`demand_snapshots` を「7 日前・1 日前・いま」の 3 回分（ビューと同じ計算を `pg_temp` の関数で時刻をずらして実行）作るので、急上昇（+60%・+133%・新しく入った）と前回の順位が手元で見える。**手元専用**：`demand_snapshots` は全部消してから作り直す。
+
+## 追記（2026-10-30）：価格提案と DM の AI 自動回答の PR で足したもの（008_price_and_dm_ai）
+
+- `items.price_negotiation`（`none` = 値下げ交渉を受け付けない / `ok` = 受け付ける。既定は `ok`）と `items.price_negotiation_min`（「〇円まで」の下限。`ok` のときだけ・300〜9,999,999 円）。下限は出品者本人にだけ API で返す。
+- `dm_messages.sender_kind`（`user` / `ai`。既定 `user`）と `dm_messages.escalated_at`（買い手が「出品者本人にも聞く」を押した時刻。`ai` のメッセージだけ）。AI のメッセージの `sender_id` は出品者（出品者の代わりに答えたもの）。未読は「sender_id が自分以外」なので、AI のメッセージは出品者の未読に数えない。AI のメッセージでは既読の時刻（`*_last_read_at`）を進めず、`last_message_at` だけ進める。
+- `ai_jobs.job_type` に `price_suggestion`（価格提案の説明文）と `dm_auto_answer`（DM の自動回答）。価格提案の説明文のキャッシュは `ai_jobs.input->>'cacheKey'`（商品・日本時間の日付・根拠のハッシュ）で探す（部分インデックス `ai_jobs_cache_key_idx`）。新しい表は作らない。
+- `notifications.type` に `price_drop`（いいね・保存した商品の値下げ。dedupe_key = `price_drop:{itemId}:{日本時間の日付}` で 1 人 1 商品 1 日 1 件）と `dm_escalation`（dedupe_key = `dm_escalation:{messageId}`）。
+- 価格提案の材料は ai モジュールが読み取り専用で集める（items・likes・item_saves・item_views・search_events。architecture.md「読み取り専用の JOIN」の例外）。

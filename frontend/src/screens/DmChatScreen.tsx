@@ -112,6 +112,13 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
   const lastIdRef = useRef<string | null>(null) // いちばん新しいメッセージ（ポーリングの after）
   const endRef = useRef<HTMLDivElement>(null)
   const scrollToEnd = useRef(true) // 次の描画で一番下までスクロールするか
+  // 買い手が送った直後のメッセージ ID。AI が答えるか決めている間（新しいメッセージが届くか 15 秒たつまで）「確認中」を出す
+  const [aiCheckingAfter, setAiCheckingAfter] = useState<string | null>(null)
+  useEffect(() => {
+    if (!aiCheckingAfter) return
+    const t = window.setTimeout(() => setAiCheckingAfter(null), 15000)
+    return () => window.clearTimeout(t)
+  }, [aiCheckingAfter])
 
   const markRead = useCallback(() => {
     api<void>('POST', `/dm-threads/${threadId}/read`).catch(() => {
@@ -171,7 +178,7 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
           const page = await api<Page<DmMessage>>('GET', `/dm-threads/${threadId}/messages?${q}`)
           if (!alive) return
           append(page.items)
-          gotFromPartner ||= page.items.some((m) => m.senderId !== me.id)
+          gotFromPartner ||= page.items.some((m) => m.senderId !== me.id || m.senderKind === 'ai')
           if (!cursor || !page.nextCursor) break
           cursor = page.nextCursor
         }
@@ -210,7 +217,21 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
   async function send(body: string) {
     const r = await api<DmMessageResponse>('POST', `/dm-threads/${threadId}/messages`, { body })
     append([r.message])
+    // 買い手の質問には、AI が説明文から答えられるときだけ数秒後に答える（答えられない質問には何も書かない）
+    if (thread?.myRole === 'buyer') setAiCheckingAfter(r.message.id)
   }
+
+  // 「出品者本人にも聞く」：出品者に通知し、このメッセージを「依頼済み」にする
+  async function escalate(messageId: string) {
+    try {
+      const r = await api<DmMessageResponse>('POST', `/dm-threads/${threadId}/messages/${messageId}/escalate`)
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? r.message : m)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '出品者に知らせられませんでした。')
+    }
+  }
+
+  const aiChecking = aiCheckingAfter !== null && messages.length > 0 && messages[messages.length - 1].id === aiCheckingAfter
 
   const header: Header | null = thread && {
     item: thread.item,
@@ -230,7 +251,23 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
             {thread.myRole === 'buyer' && !olderCursor && (
               <p className="sys">このメッセージはあなた（買い手）から始めました。出品者から先に連絡することはできません。</p>
             )}
-            {messages.map((m) => {
+            {messages.map((m, i) => {
+              if (m.senderKind === 'ai') {
+                // 出品者が、本人にも聞かれたあとにまだ返信していなければ目立たせる
+                const waiting =
+                  thread.myRole === 'seller' &&
+                  m.escalatedAt !== null &&
+                  !messages.slice(i + 1).some((x) => x.senderKind === 'user' && x.senderId === me.id)
+                return (
+                  <AiMessage
+                    key={m.id}
+                    message={m}
+                    myRole={thread.myRole}
+                    waiting={waiting}
+                    onEscalate={() => escalate(m.id)}
+                  />
+                )
+              }
               const mine = m.senderId === me.id
               return (
                 <div key={m.id} className={`msg-row ${mine ? 'me' : 'them'}`}>
@@ -244,6 +281,11 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
                 </div>
               )
             })}
+            {aiChecking && (
+              <p className="ai-checking" role="status">
+                <span className="ai-tag">AI</span> 説明文から答えられるか確認しています…
+              </p>
+            )}
             <div ref={endRef} />
           </div>
           <Composer onSend={send} />
@@ -334,6 +376,61 @@ function Composer({ onSend }: { onSend: (body: string) => Promise<void> }) {
           ➤
         </button>
       </form>
+    </div>
+  )
+}
+
+/** AI の自動回答。左側に「AIの回答」の印つきで出す。買い手には「出品者本人にも聞く」ボタン */
+function AiMessage({
+  message,
+  myRole,
+  waiting,
+  onEscalate,
+}: {
+  message: DmMessage
+  myRole: 'buyer' | 'seller'
+  waiting: boolean
+  onEscalate: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const escalated = message.escalatedAt !== null
+  return (
+    <div className="msg-row them ai">
+      <div className="msg ai">
+        <span className="ai-who">
+          <span className="ai-tag">AIの回答</span>
+          <span className="ai-msg-note">商品の説明・設定から回答しました</span>
+        </span>
+        <span className="visually-hidden">AIの回答：</span>
+        {message.body}
+        {myRole === 'buyer' &&
+          (escalated ? (
+            <span className="ai-msg-note done">✓ 出品者本人にも確認を依頼しました</span>
+          ) : (
+            <button
+              type="button"
+              className="btn secondary sm"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                void onEscalate().finally(() => setBusy(false))
+              }}
+            >
+              出品者本人にも聞く
+            </button>
+          ))}
+      </div>
+      {waiting && (
+        <p className="ai-waiting" role="note">
+          AIが回答しました。購入希望者が本人の回答を待っています
+        </p>
+      )}
+      {myRole === 'seller' && !waiting && !escalated && (
+        <span className="ai-msg-note">あなたの代わりに AI が答えました。必要なら補足してください</span>
+      )}
+      <time className="msg-time" dateTime={message.createdAt}>
+        {chatTime(message.createdAt)}
+      </time>
     </div>
   )
 }

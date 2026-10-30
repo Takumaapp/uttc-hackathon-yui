@@ -64,10 +64,14 @@ type Usecase struct {
 	users  UserDirectory
 	notify Notifier
 	urls   URLs
+	// auto は AI の自動回答（UseAutoAnswer で渡す。nil なら使わない）
+	auto AutoAnswerer
+	// runAsync は自動回答を応答のあとに回すためのもの（テストではその場で実行する）
+	runAsync func(func())
 }
 
 func NewUsecase(repo Repository, users UserDirectory, notify Notifier, urls URLs) *Usecase {
-	return &Usecase{repo: repo, users: users, notify: notify, urls: urls}
+	return &Usecase{repo: repo, users: users, notify: notify, urls: urls, runAsync: func(f func()) { go f() }}
 }
 
 // Start は商品について DM を始める（POST /api/items/{itemId}/dm-threads）。呼んだ人が必ず買い手になる。
@@ -124,6 +128,9 @@ func (u *Usecase) Start(ctx context.Context, uid, itemID string, in StartInput) 
 		return Thread{}, Message{}, false, err
 	}
 	rec, err := u.repo.GetThread(ctx, threadID, me)
+	if err == nil {
+		u.afterBuyerMessage(rec, me, msg) // Start するのはいつも買い手
+	}
 	if err != nil {
 		return Thread{}, Message{}, false, err
 	}
@@ -221,6 +228,9 @@ func (u *Usecase) Send(ctx context.Context, uid, threadID string, in SendInput) 
 		msg, err = u.send(ctx, rec, me, body)
 		return err
 	})
+	if err == nil {
+		u.afterBuyerMessage(rec, me, msg)
+	}
 	return msg, err
 }
 
@@ -234,7 +244,10 @@ func (u *Usecase) MarkRead(ctx context.Context, uid, threadID string) error {
 		if err := u.repo.MarkRead(ctx, rec.ID, me); err != nil {
 			return fmt.Errorf("mark read: %w", err)
 		}
-		return u.notify.MarkReadByLink(ctx, me, notification.TypeDMMessage, LinkPath(rec.ID))
+		if err := u.notify.MarkReadByLink(ctx, me, notification.TypeDMMessage, LinkPath(rec.ID)); err != nil {
+			return err
+		}
+		return u.notify.MarkReadByLink(ctx, me, notification.TypeDMEscalation, LinkPath(rec.ID))
 	})
 }
 

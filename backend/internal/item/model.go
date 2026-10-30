@@ -163,11 +163,18 @@ const (
 	StatusSuspended = "suspended" // 運営が停止
 )
 
+// 値下げ交渉の設定（items.price_negotiation。008）。
+const (
+	NegotiationNone = "none" // 受け付けない（DM で値下げを頼まれたら AI が断る）
+	NegotiationOK   = "ok"   // 受け付ける（下限があれば「〇円まで」）
+)
+
 // 選択肢（DB の CHECK 制約と同じ中身にする）。
 var (
 	genderTargets   = []string{"mens", "womens", "unisex"}
 	shippingMethods = []string{"anonymous_small", "anonymous_large", "postal", "courier"}
 	fitSources      = []string{"ai", "seller"}
+	negotiations    = []string{NegotiationNone, NegotiationOK}
 )
 
 // 入力の上限・下限（DB の CHECK 制約と同じ値。db-design.md 1.3）。
@@ -231,26 +238,30 @@ type DetailMedia struct {
 
 // Detail は商品詳細（api-design.md の ItemDetail）。スタンバイ品は価格・配送方法・出品時刻が null のことがある。
 type Detail struct {
-	ID             uuid.UUID     `json:"id"`
-	Title          string        `json:"title"`
-	Description    string        `json:"description"`
-	Status         string        `json:"status"`
-	Price          *int          `json:"price"`
-	Category       CodeName      `json:"category"`
-	Color          *ColorRef     `json:"color"`
-	Material       *CodeName     `json:"material"`
-	Brand          *string       `json:"brand"`
-	SizeLabel      *string       `json:"sizeLabel"`
-	Condition      int           `json:"condition"`
-	GenderTarget   string        `json:"genderTarget"`
-	FitHeight      *FitHeight    `json:"fitHeight"`
-	ShippingMethod *string       `json:"shippingMethod"`
-	Media          []DetailMedia `json:"media"`
-	Seller         Seller        `json:"seller"`
-	LikeCount      int           `json:"likeCount"`
-	LikedByMe      bool          `json:"likedByMe"`
-	SavedByMe      bool          `json:"savedByMe"` // 保存（ブックマーク）は本人にしか見えないので数は出さない
-	IsMine         bool          `json:"isMine"`
+	ID             uuid.UUID  `json:"id"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	Status         string     `json:"status"`
+	Price          *int       `json:"price"`
+	Category       CodeName   `json:"category"`
+	Color          *ColorRef  `json:"color"`
+	Material       *CodeName  `json:"material"`
+	Brand          *string    `json:"brand"`
+	SizeLabel      *string    `json:"sizeLabel"`
+	Condition      int        `json:"condition"`
+	GenderTarget   string     `json:"genderTarget"`
+	FitHeight      *FitHeight `json:"fitHeight"`
+	ShippingMethod *string    `json:"shippingMethod"`
+	// PriceNegotiation は値下げ交渉の設定（none = 受け付けない / ok = 受け付ける）。
+	PriceNegotiation string `json:"priceNegotiation"`
+	// PriceNegotiationMin は「〇円まで」の下限。出品者本人にだけ返す（ほかの人には null。下限を知られると皆がその値を頼むため）
+	PriceNegotiationMin *int          `json:"priceNegotiationMin"`
+	Media               []DetailMedia `json:"media"`
+	Seller              Seller        `json:"seller"`
+	LikeCount           int           `json:"likeCount"`
+	LikedByMe           bool          `json:"likedByMe"`
+	SavedByMe           bool          `json:"savedByMe"` // 保存（ブックマーク）は本人にしか見えないので数は出さない
+	IsMine              bool          `json:"isMine"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
 	TransactionID *uuid.UUID `json:"transactionId"`
 	ListedAt      *time.Time `json:"listedAt"`
@@ -293,6 +304,9 @@ type ItemInput struct {
 	ShippingMethod *string         `json:"shippingMethod"`
 	GenderTarget   *string         `json:"genderTarget"`
 	FitHeight      *FitHeightInput `json:"fitHeight"`
+	// PriceNegotiation は値下げ交渉の設定（none / ok）。送るときは PriceNegotiationMin も一緒に送る（null なら下限なし）
+	PriceNegotiation    *string `json:"priceNegotiation"`
+	PriceNegotiationMin *int    `json:"priceNegotiationMin"`
 	// MediaIDs は表示順に並べた写真・動画の ID。PATCH で送ると、商品の写真・動画をこの並びに入れかえる
 	MediaIDs *[]string `json:"mediaIds"`
 	// AIJobID は AI の下書きを使ったときの ai_jobs の ID（任意）
@@ -308,19 +322,21 @@ type FitHeightInput struct {
 
 // ItemFields は入力チェックを通ったあとの商品の中身（items の 1 行に書く値）。
 type ItemFields struct {
-	Status         string
-	Title          string
-	Description    string
-	CategoryCode   string
-	ColorCode      *string
-	MaterialCode   *string
-	Brand          *string
-	SizeLabel      *string
-	Condition      int
-	Price          *int
-	ShippingMethod *string
-	GenderTarget   string
-	FitHeight      *FitHeight
+	Status              string
+	Title               string
+	Description         string
+	CategoryCode        string
+	ColorCode           *string
+	MaterialCode        *string
+	Brand               *string
+	SizeLabel           *string
+	Condition           int
+	Price               *int
+	ShippingMethod      *string
+	GenderTarget        string
+	FitHeight           *FitHeight
+	PriceNegotiation    string // none / ok
+	PriceNegotiationMin *int   // ok のときだけ（「〇円まで」）
 	// SourceAIJobID は AI の下書きから作ったときの ai_jobs の ID（作るときだけ使う。編集では変えない）
 	SourceAIJobID *uuid.UUID
 }

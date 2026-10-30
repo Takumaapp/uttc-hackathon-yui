@@ -2158,3 +2158,119 @@ dl {
 .tabs.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* ---------- DM の AI の自動回答（docs/wireframe/index.html の DM 画面） ---------- */
+.msg.ai {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-bottom-left-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  white-space: pre-wrap;
+}
+.msg.ai .btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.ai-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  white-space: normal;
+}
+.ai-msg-note {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: normal;
+}
+.ai-msg-note.done {
+  color: var(--good);
+  font-weight: 600;
+}
+.ai-waiting {
+  margin: 2px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--r-s);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  color: var(--warn-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.ai-checking {
+  align-self: flex-start;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- AI の価格提案（docs/wireframe/index.html のマイページ「AIの価格提案」） ---------- */
+.price-sugg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.price-sugg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.price-sugg-price {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.price-sugg-price .arrow {
+  color: var(--ink-3);
+  margin: 0 6px;
+}
+.price-sugg-price.raise .to {
+  color: var(--good);
+}
+.price-sugg-price.lower .to {
+  color: var(--hot-ink);
+}
+.price-sugg-timing,
+.price-sugg-msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.price-sugg-facts {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  font-size: 12px;
+}
+.price-sugg-facts dt {
+  color: var(--ink-3);
+}
+.price-sugg-facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.price-sugg .btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

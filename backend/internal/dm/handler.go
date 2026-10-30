@@ -195,6 +195,21 @@ func (h *Handler) MarkRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Escalate は POST /api/dm-threads/{threadId}/messages/{messageId}/escalate（「出品者本人にも聞く」）。
+func (h *Handler) Escalate(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	msg, err := h.uc.Escalate(r.Context(), uid, r.PathValue("threadId"), r.PathValue("messageId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, messageResponse{Message: msg})
+}
+
 // writeError は usecase のエラーを HTTP のステータスと共通のエラー形式に置きかえる。
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
@@ -205,6 +220,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
 	case errors.Is(err, ErrSellerCannotStart):
 		httpx.WriteError(w, http.StatusForbidden, "SELLER_CANNOT_START_DM", "自分の商品にはメッセージを始められません", nil)
+	case errors.Is(err, ErrOnlyBuyerCanEscalate):
+		httpx.WriteError(w, http.StatusForbidden, "ONLY_BUYER_CAN_ESCALATE", "購入希望者だけが押せます", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "見つかりませんでした", nil)
 	default:
