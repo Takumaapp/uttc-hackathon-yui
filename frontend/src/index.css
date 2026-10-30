@@ -2280,3 +2280,73 @@ dl {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* 公式の情報をAIで調べる（OfficialInfoPanel） */
+.official-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px;
+}
+.official-h {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.official-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.official-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+}
+.official-list > li.added {
+  background: var(--accent-soft);
+}
+.official-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 44px;
+  cursor: pointer;
+}
+.official-row input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.official-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.official-text b {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.official-src {
+  font-size: 12px;
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+  padding-left: 30px;
+}
+/* Google 検索の候補：結果のカードと同じ幅（親の幅いっぱい）。中身は 1 行の横スクロール */
+.search-suggest {
+  display: block;
+  width: 100%;
+  height: 56px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}

@@ -96,6 +96,10 @@ func run() error {
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
 	// 価格提案：材料は DB から読むだけ（読み取り専用の例外）、決めるのはルール、説明文だけ Gemini（ai_jobs に記録）
 	priceHandler := ai.NewPriceHandler(ai.NewPriceAdvisor(aiRepo, userUsecase, gen))
+	// 出品のときの「公式の情報をAIで調べる」：Gemini に Google 検索を使わせる（本物の Gemini の Client だけが Searcher を満たす。
+	// AI なしの設定では nil のまま → 502）。DM の自動回答はウェブを検索しない（説明文に足された情報だけを使う）
+	searcher, _ := gen.(gemini.Searcher)
+	officialInfoHandler := ai.NewOfficialInfoHandler(ai.NewOfficialInfoFinder(aiRepo, userUsecase, itemUsecase, searcher))
 	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
 	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
@@ -150,6 +154,7 @@ func run() error {
 	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/escalate", requireAuth(http.HandlerFunc(dmHandler.Escalate)))
 	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/auto-answer", requireAuth(http.HandlerFunc(dmHandler.AutoAnswer)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
+	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))
 	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))

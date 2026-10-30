@@ -66,3 +66,8 @@ func toInt32(p *int) *int32 {
 	v := int32(*p)
 	return &v
 }
+
+func (r *PostgresRepository) CountJobsByTypeSince(ctx context.Context, jobType string, since time.Time) (int, error) {
+	n, err := r.q.CountJobsByTypeSince(ctx, aidb.CountJobsByTypeSinceParams{JobType: jobType, Since: since})
+	return int(n), err
+}
