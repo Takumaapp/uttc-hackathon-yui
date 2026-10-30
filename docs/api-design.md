@@ -921,3 +921,36 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 ```
 
 人数のリアルタイム表示でも **3 人未満は「少数」** のまま（`peopleCount` は送らず `peopleLabel` だけ送る）。
+
+## 追記（2026-10-30）：価格提案と DM の AI 自動回答（段階 2）
+
+### 値下げ交渉の設定（4.4 の POST / PATCH /items と ItemDetail）
+
+- 入力に `priceNegotiation`（`"ok"` / `"none"`、省略すると `"ok"`）と `priceNegotiationMin`（「〇円まで」。`ok` のときだけ・価格以下）。PATCH で `priceNegotiation` を送るときは `priceNegotiationMin` も一緒に置きかわる（送らなければ下限なし）。
+- エラー：`priceNegotiation: invalid`、`priceNegotiationMin: not_allowed`（none なのに下限）/ `out_of_range` / `above_price`。
+- ItemDetail に `priceNegotiation` と `priceNegotiationMin`（出品者本人にだけ値が入る。ほかの人には null）。
+- 出品中の商品の価格を PATCH で下げると、いいね・保存した人に `price_drop` の通知（1 人 1 商品 1 日 1 件）。価格提案の「¥X に変更」もこの PATCH を使う（専用の apply API は作らない）。
+
+### `GET /items/{itemId}/price-suggestion`（○・出品者本人のみ・出品中のみ）
+
+```json
+{ "itemId": "...", "action": "lower", "currentPrice": 9800, "suggestedPrice": 8400,
+  "timing": "今日の夜（21時ごろ）",
+  "reasons": [ { "key": "people", "label": "この1週間で探している人", "value": "6人（その前の1週間 3人）" },
+               { "key": "budget", "label": "探している人の予算の中心", "value": "¥6,250" }, "…" ],
+  "message": "（Gemini が根拠だけから書いた 1〜3 文。失敗したら決まった文）", "messageSource": "ai",
+  "confidence": "medium", "genre": "ブラック・ジャケット" }
+```
+
+- エラー：404（ない・他人の・非表示の商品）、409 `ITEM_NOT_LISTED`、403 `USER_NOT_REGISTERED`。
+- 決め方はルール（backend/internal/ai/price.go の定数）。Gemini は説明文だけ。説明文に材料にない数字があれば使わず決まった文にする。同じ商品・同じ根拠なら 1 日 1 回だけ Gemini を呼ぶ（ai_jobs をキャッシュに使う）。1 人 1 時間 60 回を超えたら決まった文。
+- 「このままにする」は画面の localStorage に 7 日覚える（サーバーには保存しない）。
+
+### DM の AI 自動回答（4.10）
+
+- Message に `senderKind`（`"user"` / `"ai"`）と `escalatedAt` を追加。AI のメッセージの `senderId` は出品者。
+- 買い手がメッセージを送ると、保存のあとで裏で AI が「商品のデータ（タイトル・説明・サイズ・素材・色・状態・合う身長・配送・価格・値下げ交渉の設定）だけで答えられるか」を決め、答えられるときだけ AI のメッセージを入れる（答えられないときは何も入れない）。送信の応答は待たせない。画面は定期読み込みで受け取る。
+- 値下げ交渉を受け付けない商品への値下げのお願いは、Gemini を呼ばずに決まった文で断る（言い回しが辞書にないときは Gemini の判定で断る）。「〇円まで」より低い希望の金額は断る（下限の金額は書かない）。それ以外の値下げの相談は出品者に任せる。
+- AI のメッセージは出品者の未読・DM 通知に数えない。
+- `POST /dm-threads/{threadId}/messages/{messageId}/escalate`（○）：「出品者本人にも聞く」。そのスレッドの買い手だけ（出品者は 403 `ONLY_BUYER_CAN_ESCALATE`、ほかの人・AI 以外のメッセージは 404）。レスポンス `{ "message": Message }`。出品者に `dm_escalation` の通知（同じメッセージで 1 回）。スレッドを開くと（POST .../read）この通知も既読になる。
+- 1 人 1 時間 20 回まで Gemini で答える（超えたら答えない）。ai_jobs に `dm_auto_answer` で記録（output.decision に理由）。

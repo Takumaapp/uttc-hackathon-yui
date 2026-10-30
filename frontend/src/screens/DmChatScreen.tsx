@@ -399,13 +399,13 @@ function AiMessage({
       <div className="msg ai">
         <span className="ai-who">
           <span className="ai-tag">AIの回答</span>
-          <span className="ai-note">説明文から回答しました</span>
+          <span className="ai-msg-note">商品の説明・設定から回答しました</span>
         </span>
         <span className="visually-hidden">AIの回答：</span>
         {message.body}
         {myRole === 'buyer' &&
           (escalated ? (
-            <span className="ai-note done">✓ 出品者本人にも確認を依頼しました</span>
+            <span className="ai-msg-note done">✓ 出品者本人にも確認を依頼しました</span>
           ) : (
             <button
               type="button"
@@ -426,7 +426,7 @@ function AiMessage({
         </p>
       )}
       {myRole === 'seller' && !waiting && !escalated && (
-        <span className="ai-note">あなたの代わりに AI が答えました。必要なら補足してください</span>
+        <span className="ai-msg-note">あなたの代わりに AI が答えました。必要なら補足してください</span>
       )}
       <time className="msg-time" dateTime={message.createdAt}>
         {chatTime(message.createdAt)}

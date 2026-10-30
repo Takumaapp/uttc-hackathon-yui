@@ -2181,12 +2181,12 @@ dl {
   gap: 6px;
   white-space: normal;
 }
-.ai-note {
+.ai-msg-note {
   font-size: 11.5px;
   color: var(--ink-3);
   white-space: normal;
 }
-.ai-note.done {
+.ai-msg-note.done {
   color: var(--good);
   font-weight: 600;
 }

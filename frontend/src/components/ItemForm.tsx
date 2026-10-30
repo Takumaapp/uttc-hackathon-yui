@@ -628,11 +628,16 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
             </label>
           </div>
           {negotiation === 'ok' && (
+            <label htmlFor="negotiation-min" className="hint">
+              値下げの下限（〇円まで）・空欄なら下限なし
+            </label>
+          )}
+          {negotiation === 'ok' && (
             <div className="with-unit">
               <span className="unit">¥</span>
-              <input id="negotiation-min" type="number" inputMode="numeric" min={300} placeholder="下限（〇円まで・空欄なら自由）"
+              <input id="negotiation-min" type="number" inputMode="numeric" min={300} placeholder="例：2800"
                 value={negotiationMin} onChange={(e) => setNegotiationMin(e.target.value)}
-                aria-label="値下げの下限（〇円まで）" aria-invalid={!!errors.priceNegotiationMin} />
+                aria-invalid={!!errors.priceNegotiationMin} />
             </div>
           )}
           {negotiation === 'ok' && <p className="hint">下限はあなたにだけ表示されます。下限より低い希望は AI がお断りします。</p>}
