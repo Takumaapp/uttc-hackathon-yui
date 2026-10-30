@@ -32,6 +32,7 @@ docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/005_
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/006_transaction_reviews.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/007_demand_multicolor_likes_saves.up.sql
 docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/008_price_and_dm_ai.up.sql
+docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/009_official_info.up.sql
 # サンプルデータ（ユーザー 14 人・商品 19 件・いいね・保存・閲覧・30 日分の検索ログ・需要の集計 3 回分）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
 ```

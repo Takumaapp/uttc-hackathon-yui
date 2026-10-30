@@ -136,3 +136,11 @@ WHERE job_type = sqlc.arg(job_type)
   AND created_at >= sqlc.arg(since)
 ORDER BY created_at DESC
 LIMIT 1;
+
+-- name: CountJobsByTypeSince :one
+-- 全員の使いすぎ防止：その種類のジョブを、全員で since 以降に何回頼んだか（失敗も・実行中も数える）。
+-- 公式の情報の検索（Google 検索の回数に無料の上限がある）で、1 日の合計を決めた数までにするのに使う。
+SELECT count(*)::int AS n
+FROM ai_jobs
+WHERE job_type = sqlc.arg(job_type)
+  AND created_at >= sqlc.arg(since);

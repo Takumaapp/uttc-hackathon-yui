@@ -12,6 +12,27 @@ import (
 	"github.com/google/uuid"
 )
 
+const countJobsByTypeSince = `-- name: CountJobsByTypeSince :one
+SELECT count(*)::int AS n
+FROM ai_jobs
+WHERE job_type = $1
+  AND created_at >= $2
+`
+
+type CountJobsByTypeSinceParams struct {
+	JobType string
+	Since   time.Time
+}
+
+// 全員の使いすぎ防止：その種類のジョブを、全員で since 以降に何回頼んだか（失敗も・実行中も数える）。
+// 公式の情報の検索（Google 検索の回数に無料の上限がある）で、1 日の合計を決めた数までにするのに使う。
+func (q *Queries) CountJobsByTypeSince(ctx context.Context, arg CountJobsByTypeSinceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countJobsByTypeSince, arg.JobType, arg.Since)
+	var n int32
+	err := row.Scan(&n)
+	return n, err
+}
+
 const countRecentJobs = `-- name: CountRecentJobs :one
 SELECT count(*)::int AS n
 FROM ai_jobs
