@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
@@ -107,6 +108,14 @@ export function ItemDetailScreen() {
         )}
       </section>
 
+      {item.isMine && item.status === 'listed' && item.price != null && (
+        <PriceSuggestionCard
+          key={`${item.id}-${item.price}`}
+          itemId={item.id}
+          onPriceChanged={(price) => setItem((prev) => (prev ? { ...prev, price } : prev))}
+        />
+      )}
+
       <section className="stack-s">
         <h2 className="sec-h">商品の説明</h2>
         <p className="desc">{item.description || '（説明はありません）'}</p>
@@ -119,6 +128,8 @@ export function ItemDetailScreen() {
           <dd>{genderTargetLabels[item.genderTarget]}</dd>
           <dt>配送</dt>
           <dd>{item.shippingMethod ? shippingLabels[item.shippingMethod] : '—'}</dd>
+          <dt>値下げ交渉</dt>
+          <dd>{negotiationLabel(item)}</dd>
         </dl>
       </section>
 
@@ -256,4 +267,11 @@ function Carousel({ urls }: { urls: string[] }) {
       </span>
     </div>
   )
+}
+
+// 値下げ交渉の設定の表示。「〇円まで」の下限は出品者本人にだけ見せる（ほかの人には「相談できます」）。
+function negotiationLabel(item: ItemDetail): string {
+  if (item.priceNegotiation === 'none') return '受け付けない'
+  if (item.isMine && item.priceNegotiationMin != null) return `${yen(item.priceNegotiationMin)}まで受け付ける`
+  return '相談できます'
 }

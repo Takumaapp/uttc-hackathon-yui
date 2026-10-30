@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { DmThreadList } from '../components/DmThreadList'
 import { ItemCard } from '../components/ItemCard'
+import { MyPriceSuggestions } from '../components/MyPriceSuggestions'
 import { MyReactedItems } from '../components/MyReactedItems'
 import { MyTransactions } from '../components/MyTransactions'
 import { PageHeader } from '../components/PageHeader'
@@ -85,6 +86,8 @@ export function MyPageScreen({ me }: { me: Me }) {
       <MyTransactions />
 
       <MyReactedItems />
+
+      <MyPriceSuggestions />
 
       <section className="stack">
         <h2 className="sec-h">自分の出品</h2>

@@ -63,6 +63,12 @@ const fieldMessages: Record<string, Record<string, string>> = {
   condition: { required: '商品の状態を選んでください。', out_of_range: '商品の状態を選んでください。' },
   shippingMethod: { required: '配送方法を選んでください。' },
   fitHeight: { out_of_range: '身長は100〜230cmで入れてください。' },
+  priceNegotiation: { invalid: '値下げ交渉の設定を選んでください。' },
+  priceNegotiationMin: {
+    out_of_range: '下限は300円以上にしてください。',
+    above_price: '下限は価格以下にしてください。',
+    not_allowed: '受け付けない場合、下限は入れられません。',
+  },
 }
 
 /** サーバーの fields の 1 つを、画面に出す日本語にする */
