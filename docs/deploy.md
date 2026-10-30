@@ -1,0 +1,74 @@
+# 本番環境（デプロイ）
+
+最終更新：2026-10-30
+
+| 部品 | 置き場所 | 名前・アドレス |
+| --- | --- | --- |
+| 画面（React） | Vercel（Root Directory `frontend`） | https://uttc-hackathon-yui.vercel.app |
+| サーバー（Go） | Cloud Run `asia-northeast1` | `uttc-backend` / https://uttc-backend-839981065378.asia-northeast1.run.app |
+| データベース | Cloud SQL for PostgreSQL 17（`db-f1-micro`、バックアップなし） | インスタンス `uttc-db`、DB `fleamarket`、ユーザー `app` |
+| 写真・動画 | Cloud Storage `asia-northeast1` | `gs://uttc-media-9bad7b0d`（読み取りだけ公開） |
+| 秘密の値 | Secret Manager | `database-url`（Cloud Run に `DATABASE_URL` として渡す） |
+| サーバーの実行アカウント | サービスアカウント | `uttc-backend@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com` |
+
+## 権限（最小限）
+
+`scripts/grant-backend-iam.ps1` で付ける。権限を渡す操作なので、プロジェクトの持ち主が自分で実行する。
+
+- プロジェクト：`roles/cloudsql.client`・`roles/aiplatform.user`・`roles/secretmanager.secretAccessor`
+- バケット：サーバーに `roles/storage.objectAdmin`、`allUsers` に `roles/storage.objectViewer`
+- サーバー自身に `roles/iam.serviceAccountTokenCreator`（アップロード用の期限付き URL に署名するため）
+- Cloud Run の入口：`allUsers` に `roles/run.invoker`（ログインの確認はアプリの中で Firebase のトークンで行う）
+
+## サーバーを出し直す
+
+```sh
+# backend/ を Cloud Build でビルドして出す。環境変数はファイルで渡す（gcloud.cmd がコマンドラインの記号を壊すため）
+gcloud run deploy uttc-backend --source backend --region=asia-northeast1 \
+  --service-account=uttc-backend@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com \
+  --add-cloudsql-instances=project-9bad7b0d-7763-4f5a-b88:asia-northeast1:uttc-db \
+  --set-secrets=DATABASE_URL=database-url:latest \
+  --env-vars-file=run-env.yaml --min-instances=0 --max-instances=2 --memory=512Mi
+```
+
+`run-env.yaml`（リポジトリには入れない。秘密は入っていないが、環境ごとに変わるため）：
+
+```yaml
+FIREBASE_PROJECT_ID: "project-9bad7b0d-7763-4f5a-b88"
+STORAGE_BACKEND: "gcs"
+GCS_BUCKET: "uttc-media-9bad7b0d"
+GOOGLE_CLOUD_PROJECT: "project-9bad7b0d-7763-4f5a-b88"
+GOOGLE_CLOUD_LOCATION: "asia-northeast1"
+ALLOWED_ORIGINS: "https://uttc-hackathon-yui.vercel.app,http://localhost:5173"
+```
+
+画面は `main` に取り込むと Vercel が自動で作り直す。Vercel の環境変数は `frontend/.env.example` の 5 つ（`VITE_API_BASE_URL` は上のサーバーのアドレス）。
+
+## 本番の DB に表を作る
+
+パソコンから Cloud SQL Auth Proxy でつなぎ、`backend/db/migrations/*.up.sql` を番号順に流す（サンプルデータは `backend/db/seed/dev_seed.sql`）。
+
+```sh
+cloud-sql-proxy --port 6543 project-9bad7b0d-7763-4f5a-b88:asia-northeast1:uttc-db
+# 別の画面で（パスワードは Secret Manager の database-url を参照）
+psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/migrations/00X_....up.sql
+```
+
+## 新しいアドレスから使えるようにするとき
+
+画面のアドレスが増えたら、次の 3 か所に足す。
+
+1. Cloud Run の `ALLOWED_ORIGINS`
+2. バケットの CORS（`gcloud storage buckets update gs://uttc-media-9bad7b0d --cors-file=...`）
+3. Firebase の Authentication → 設定 → 承認済みドメイン
+
+## 費用を止めたいとき
+
+- Cloud SQL を止める：`gcloud sql instances patch uttc-db --activation-policy=NEVER`（戻すときは `ALWAYS`）
+- Cloud Run は使われていないとき 0 台になるので、止めなくてよい
+
+## まだやっていないこと
+
+- 内部ジョブ `POST /api/internal/jobs/refresh-demand` の保護（Cloud Scheduler の OIDC トークン確認）と、Cloud Scheduler の設定
+- GitHub Actions による自動テスト・自動デプロイ
+- Demo Day 前の本番データの入れ直し
