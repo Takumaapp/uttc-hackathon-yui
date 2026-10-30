@@ -1,11 +1,13 @@
 // 出品フォーム（写真 ＋ 商品の情報）。「写真で出品」と「編集」で同じものを使う。
 // 写真は選んだらすぐにアップロードを始め、1 枚ずつ進み具合を出す。
 // 「写真で出品」では、写真がそろったら AI（POST /ai/listing-drafts/photos）に下書きを作ってもらい、各項目に入れる。
+// ブランドを入れると「公式の情報をAIで調べる」（OfficialInfoPanel）が使え、チェックした情報だけを説明文に足せる（編集でも使える）。
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError } from '../lib/api'
 import { requestPhotoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
+import { OfficialInfoPanel } from './OfficialInfoPanel'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
 
@@ -536,6 +538,17 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
             {err('sizeLabel')}
           </div>
         </div>
+
+        <OfficialInfoPanel
+          brand={brand}
+          title={title}
+          categoryCode={categoryCode}
+          description={description}
+          onDescriptionChange={(next) => {
+            setDescription(next)
+            touched('description')
+          }}
+        />
 
         <fieldset className={fieldClass('condition')}>
           <legend>商品の状態{badge('condition')}</legend>

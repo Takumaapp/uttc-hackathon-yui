@@ -152,6 +152,12 @@ export type AIDraft = {
 /** POST /api/ai/listing-drafts/photos のレスポンス */
 export type AIDraftResponse = { jobId: string; draft: AIDraft; usedMediaIds: string[] }
 
+/** AI が Google 検索で調べた公式の情報 1 つ（POST /ai/official-info）。出典はサーバーが検索の根拠から取ったもの */
+export type OfficialFact = { label: string; value: string; sourceTitle: string; sourceUrl: string }
+/** Google 検索の候補。根拠つきの答えを見せるときは、Google の決まりで必ず一緒に見せる */
+export type SearchSuggestions = { renderedContent: string; webSearchQueries: string[] }
+export type OfficialInfoResponse = { jobId: string; facts: OfficialFact[]; searchSuggestions: SearchSuggestions | null }
+
 // ---- 取引（api-design.md 4.9） ----
 
 export type TransactionStatus = 'purchased' | 'shipped' | 'received' | 'completed'
