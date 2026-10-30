@@ -5,7 +5,7 @@ const tabs = [
   { to: '/', label: 'ホーム', icon: '⌂', end: true },
   { to: '/search', label: 'さがす', icon: '⌕', end: false },
   { to: '/sell', label: '出品', icon: '＋', end: false, plus: true },
-  { to: '/hot', label: 'ホット', icon: '♨', end: false },
+  { to: '/hot', label: 'ホット', icon: '🔥', end: false },
   { to: '/mypage', label: 'マイページ', icon: '☺', end: false },
 ]
 
