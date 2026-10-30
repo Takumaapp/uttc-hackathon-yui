@@ -30,6 +30,11 @@ type Config struct {
 	GoogleCloudProject  string // GCP のプロジェクト ID
 	GoogleCloudLocation string // Vertex AI のリージョン（既定 asia-northeast1）
 	GeminiModel         string // 使うモデル（既定 DefaultGeminiModel）
+
+	// 内部ジョブ（Cloud Scheduler から呼ぶ API）を呼んでよい相手。空なら手元では誰でも呼べ、Cloud Run の上では全部断る
+	JobAudience     string // Cloud Scheduler が付ける ID トークンの宛先（このサーバーの URL）
+	JobInvokerEmail string // 呼んでよいサービスアカウントのメール
+	OnCloudRun      bool   // Cloud Run の上で動いているか（K_SERVICE がある）
 }
 
 // DefaultGeminiModel は既定の Gemini のモデル。2026-10 にこのプロジェクトの asia-northeast1（東京）で
@@ -54,6 +59,10 @@ func Load() (Config, error) {
 		GoogleCloudProject:  os.Getenv("GOOGLE_CLOUD_PROJECT"),
 		GoogleCloudLocation: getEnv("GOOGLE_CLOUD_LOCATION", "asia-northeast1"),
 		GeminiModel:         getEnv("GEMINI_MODEL", DefaultGeminiModel),
+
+		JobAudience:     os.Getenv("JOB_AUDIENCE"),
+		JobInvokerEmail: os.Getenv("JOB_INVOKER_EMAIL"),
+		OnCloudRun:      os.Getenv("K_SERVICE") != "",
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
