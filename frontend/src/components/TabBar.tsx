@@ -1,12 +1,14 @@
 // 下のタブ（試作 docs/wireframe と同じ並び）：ホーム / さがす / ＋出品 / ホット / マイページ
+// アイコンはどれも同じ線の太さで描いたもの（components/Icons.tsx）
 import { NavLink } from 'react-router-dom'
+import { FlameIcon, HomeIcon, PersonIcon, PlusIcon, SearchIcon } from './Icons'
 
 const tabs = [
-  { to: '/', label: 'ホーム', icon: '⌂', end: true },
-  { to: '/search', label: 'さがす', icon: '⌕', end: false },
-  { to: '/sell', label: '出品', icon: '＋', end: false, plus: true },
-  { to: '/hot', label: 'ホット', icon: '🔥', end: false },
-  { to: '/mypage', label: 'マイページ', icon: '☺', end: false },
+  { to: '/', label: 'ホーム', icon: <HomeIcon />, end: true },
+  { to: '/search', label: 'さがす', icon: <SearchIcon />, end: false },
+  { to: '/sell', label: '出品', icon: <PlusIcon size={20} />, end: false, plus: true },
+  { to: '/hot', label: 'ホット', icon: <FlameIcon />, end: false },
+  { to: '/mypage', label: 'マイページ', icon: <PersonIcon />, end: false },
 ]
 
 export function TabBar() {
