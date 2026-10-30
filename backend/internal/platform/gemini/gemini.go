@@ -1,5 +1,6 @@
 // Package gemini は Vertex AI の Gemini を呼ぶ道具（docs/architecture.md）。
 // 業務のことは知らない。「指示文と画像を渡して、決めた形（JSON スキーマ）の JSON を返してもらう」だけ。
+// もう 1 つ、「Google 検索で調べて、根拠のページつきで答えてもらう」（SearchWeb。search.go）もある。
 //
 //   - 認証：Application Default Credentials（Cloud Run ならサービスアカウント、
 //     手元なら `gcloud auth application-default login`）。鍵ファイルはいらない
