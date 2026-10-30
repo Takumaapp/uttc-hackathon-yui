@@ -1,12 +1,10 @@
 package ai
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -23,20 +21,23 @@ import (
 //
 //  1. ブランド（必須）・商品名・カテゴリ・型番を受け取り、Gemini に Google 検索で「その型の公式の情報」
 //     （素材・定価・発売時期など）を調べてもらう
-//  2. 答えは 1 行に 1 つの JSON で書いてもらい、厳しく読む（形が違う行・決めた項目以外は捨てる）
+//  2. 答えは 1 行に 1 つ「【項目】値」の形で書いてもらい、厳しく読む（形が違う行・決めた項目以外は捨てる）。
+//     JSON（スキーマ指定も、文章の中の JSON も）で書かせると、根拠の情報（groundingChunks・groundingSupports）が
+//     返ってこなかった（2026-10-30 に手元で確かめた）ので、ふつうの文に近いこの形にしている
 //  3. Google 検索の根拠（groundingSupports）と結び付かない行は捨てる。出典の URL は Gemini の文章からではなく、
 //     根拠の情報（groundingChunks）から取る（作り話の URL を出さないため）
 //  4. 画面では「AIが調べた公式の情報（確認してください）」として見せ、出品者がチェックしたものだけ説明文に足す。
 //     DM の AI 自動回答（dm_answer.go）はウェブを検索しない。説明文に足された情報なら、DM でも使える
 //
-// 料金：Gemini 3 の Google 検索は、月 5,000 回の検索まで無料（それを超えると有料）。1 回の呼び出しで
-// Gemini は 2〜3 回検索する（手元で確かめた）ので、全員で 1 日 40 回まで（月 1,240 回 × 3 ≒ 3,700 回の検索）にしている。
+// 料金：Gemini 3 の Google 検索は、月 5,000 回の検索まで無料（それを超えると有料）。数えるのは「呼び出し」ではなく
+// Gemini が実際に検索した回数で、1 回の呼び出しで 0〜5 回検索した（手元で確かめた）。多めに 5 回とみて、
+// 全員で 1 日 30 回まで（月 31 日 × 30 回 × 5 ≒ 4,650 回の検索）にしている。
 
 const (
 	JobOfficialInfo           = "official_info"
 	officialInfoPromptVersion = "official-info-v1"
 	officialInfoPerUserHour   = 10               // 1 人 1 時間あたりの回数
-	officialInfoPerDay        = 40               // 全員で 1 日（日本時間）あたりの回数
+	officialInfoPerDay        = 30               // 全員で 1 日（日本時間）あたりの回数
 	officialInfoTimeout       = 60 * time.Second // 検索してから答えるので長め（ふつう 5〜15 秒）
 	maxOfficialFacts          = 8
 	maxFactLabelLength        = 20
@@ -256,8 +257,8 @@ func startOfDayTokyo(t time.Time) time.Time {
 	return time.Date(y, mo, d, 0, 0, 0, 0, tokyo)
 }
 
-// officialInfoSystemPrompt は Gemini の役割とルール。答えの形は「1 行に 1 つの JSON」
-// （JSON スキーマと Google 検索を一緒に使うと根拠の対応が返ってこないため。search.go の説明を参照）。
+// officialInfoSystemPrompt は Gemini の役割とルール。答えの形は「1 行に 1 つ【項目】値」
+// （JSON で書かせると根拠の対応が返ってこないため。上の説明と search.go を参照）。
 const officialInfoSystemPrompt = `あなたは日本のフリマアプリで、服や靴の出品を手伝うアシスタントです。
 出品者が売りたい商品について、Google 検索でブランドの公式サイト・公式オンラインストア・正規販売店のページを調べ、
 その商品の「型（モデル）」の公式の情報を書き出します。出品者があとで 1 つずつ確認し、選んだものだけを説明文に使います。
@@ -272,10 +273,10 @@ const officialInfoSystemPrompt = `あなたは日本のフリマアプリで、�
 - やさしい日本語で。宣伝の言葉（「大人気」「最高の」「必見」など）は使わない。
 - 全部で 8 つまで。
 
-答えの形（これ以外は何も書かない。前置き・まとめ・箇条書きの記号・マークダウン・コードブロックは使わない）：
-1 行に 1 つ、次の形の JSON を書く。
-{"label":"素材","value":"表地：ナイロン100%、裏地：ポリエステル100%"}
-{"label":"定価","value":"41,800円（税込）"}
+答えの形（これ以外は何も書かない。前置き・まとめ・箇条書きの記号・マークダウン・太字は使わない）：
+1 行に 1 つ、【項目】のすぐ後ろに値を書く。1 つの行に 2 つ以上の項目を書かない。
+【素材】表地：ナイロン100%、裏地：ポリエステル100%
+【定価】41,800円（税込）
 見つからないときは、1 行目に NONE とだけ書く。`
 
 // officialInfoPrompt は調べてほしい商品（出品者の入力）。値は 1 行に整えてから入れる。
@@ -308,14 +309,14 @@ func groundedFacts(res gemini.SearchResult) (facts []OfficialFact, dropped int) 
 		if trimmed == "" || trimmed == "NONE" {
 			continue
 		}
-		label, value, ok := parseFactLine(trimmed)
+		label, value, valueOffset, ok := parseFactLine(trimmed)
 		if !ok {
 			dropped++
 			continue
 		}
-		// 根拠は「値」の部分に重なっていること（"value" から行の終わりまで）
-		valueStart := lineStart + strings.Index(line, `"value"`)
-		src, ok := sourceFor(res, valueStart, lineStart+len(line))
+		// 根拠は「値」の部分（】の後ろから行の終わりまで）に重なっていること
+		lead := len(line) - len(strings.TrimLeft(line, " 	"))
+		src, ok := sourceFor(res, lineStart+lead+valueOffset, lineStart+len(line))
 		if !ok || len(facts) >= maxOfficialFacts || seen[label+"\x00"+value] {
 			dropped++
 			continue
@@ -330,35 +331,34 @@ func groundedFacts(res gemini.SearchResult) (facts []OfficialFact, dropped int) 
 	return facts, dropped
 }
 
-// parseFactLine は 1 行の JSON {"label":"...","value":"..."} を読む。ほかの項目・余計な文字・決めた項目以外は ok = false。
-func parseFactLine(line string) (label, value string, ok bool) {
-	var f struct {
-		Label *string `json:"label"`
-		Value *string `json:"value"`
+// parseFactLine は 1 行「【項目】値」を読む。valueOffset は line の中で値が始まるバイトの位置。
+// 【 で始まらない行・決めた項目以外・値が空・1 行に 2 つの項目は ok = false。
+func parseFactLine(line string) (label, value string, valueOffset int, ok bool) {
+	const open, close = "【", "】"
+	end := strings.Index(line, close)
+	if !strings.HasPrefix(line, open) || end < 0 {
+		return "", "", 0, false
 	}
-	dec := json.NewDecoder(bytes.NewReader([]byte(line)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil || f.Label == nil || f.Value == nil {
-		return "", "", false
-	}
-	if dec.Decode(&struct{}{}) != io.EOF { // 行の後ろに、まだ何か続いている
-		return "", "", false
-	}
-	label = cleanText(*f.Label, maxFactLabelLength, false)
+	label = cleanText(line[len(open):end], maxFactLabelLength, false)
 	if alias, found := factLabelAliases[label]; found {
 		label = alias
 	}
 	if !slices.Contains(officialFactLabels, label) {
-		return "", "", false
+		return "", "", 0, false
 	}
-	value = cleanText(*f.Value, 1000, false)
+	valueOffset = end + len(close)
+	rest := line[valueOffset:]
+	if strings.Contains(rest, open) {
+		return "", "", 0, false
+	}
+	value = cleanText(strings.TrimLeft(rest, "：: "), 1000, false)
 	if value == "" || value == "不明" || value == "NONE" {
-		return "", "", false
+		return "", "", 0, false
 	}
 	if utf8.RuneCountInString(value) > maxFactValueLength {
 		value = strings.TrimSpace(string([]rune(value)[:maxFactValueLength-1])) + "…"
 	}
-	return label, value, true
+	return label, value, valueOffset, true
 }
 
 type factSource struct{ title, url string }

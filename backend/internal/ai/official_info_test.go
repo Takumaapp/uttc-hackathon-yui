@@ -54,7 +54,7 @@ func groundedAnswer(lines []string, grounded []bool) gemini.SearchResult {
 			URL: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/" + string(rune('A'+i))})
 		if i < len(grounded) && grounded[i] {
 			// 実際の Gemini のように、行の一部（値のあたり）だけを指す
-			start := pos + strings.Index(l, `"value"`)
+			start := pos + strings.Index(l, "】") + len("】")
 			res.Supports = append(res.Supports, gemini.SearchSupport{Start: start, End: pos + len(l), SourceIndexes: []int{i}})
 		}
 		res.Text += l + "\n"
@@ -66,8 +66,8 @@ func groundedAnswer(lines []string, grounded []bool) gemini.SearchResult {
 func newOfficialEnv() (*OfficialInfoFinder, *fakeOfficialRepo, *fakeSearcher, uuid.UUID) {
 	repo := &fakeOfficialRepo{fakeRepository: newFakeRepository()}
 	s := &fakeSearcher{res: groundedAnswer([]string{
-		`{"label":"素材","value":"表地：ナイロン100%"}`,
-		`{"label":"定価","value":"41,800円（税込）"}`,
+		`【素材】表地：ナイロン100%`,
+		`【定価】41,800円（税込）`,
 	}, []bool{true, true})}
 	alice := uuid.New()
 	f := NewOfficialInfoFinder(repo, fakeUsers{"uid-alice": alice}, &fakeCatalog{}, s)
@@ -115,9 +115,9 @@ func TestOfficialInfoReturnsGroundedFacts(t *testing.T) {
 func TestOfficialInfoDropsFactsWithoutSource(t *testing.T) {
 	f, repo, s, _ := newOfficialEnv()
 	s.res = groundedAnswer([]string{
-		`{"label":"素材","value":"表地：ナイロン100%"}`, // 根拠あり
-		`{"label":"定価","value":"41,800円（税込）"}`, // 根拠なし → 捨てる
-		`{"label":"原産国","value":"ベトナム"}`,       // 根拠あり
+		`【素材】表地：ナイロン100%`, // 根拠あり
+		`【定価】41,800円（税込）`, // 根拠なし → 捨てる
+		`【原産国】ベトナム`,       // 根拠あり
 	}, []bool{true, false, true})
 	res, err := f.Find(context.Background(), "uid-alice", OfficialInfoInput{Brand: "THE NORTH FACE"})
 	if err != nil {
@@ -139,7 +139,7 @@ func TestOfficialInfoDropsFactsWithoutSource(t *testing.T) {
 func TestOfficialInfoNoGroundingMeansNoFacts(t *testing.T) {
 	f, _, s, _ := newOfficialEnv()
 	// 検索しないで答えた（根拠の情報がまったくない）→ どの行も出さない
-	s.res = gemini.SearchResult{Text: `{"label":"素材","value":"ナイロン100%"}` + "\n"}
+	s.res = gemini.SearchResult{Text: `【素材】ナイロン100%` + "\n"}
 	res, err := f.Find(context.Background(), "uid-alice", OfficialInfoInput{Brand: "X"})
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestOfficialInfoLimits(t *testing.T) {
 		t.Error("per-user: must not call Gemini")
 	}
 
-	// 全員で 1 日 40 回まで。「1 日」は日本時間の 0 時から
+	// 全員で 1 日 30 回まで。「1 日」は日本時間の 0 時から
 	f, repo, s, _ = newOfficialEnv()
 	repo.recent = officialInfoPerUserHour - 1
 	repo.today = officialInfoPerDay
@@ -247,15 +247,15 @@ func TestOfficialInfoErrors(t *testing.T) {
 func TestGroundedFactsStrictParsingAndCaps(t *testing.T) {
 	lines := []string{
 		"```json", // コードブロックの記号 → 捨てる
-		`{"label":"素材","value":"ナイロン100%"}`,
-		`- {"label":"定価","value":"1円"}`,                             // 前に記号 → 捨てる
-		`{"label":"素材","value":"ナイロン100%"}`,                         // 重複 → 捨てる
-		`{"label":"着心地","value":"とても良い"}`,                           // 決めた項目以外 → 捨てる
-		`{"label":"定価","value":"1円","url":"https://evil.example"}`,  // 知らない項目つき → 捨てる
-		`{"label":"定価","value":"2円"} おまけ`,                           // 後ろに文字 → 捨てる
-		`{"label":"重さ","value":"不明"}`,                               // 不明 → 捨てる
-		`{"label":"発売日","value":"2022年秋冬"}`,                         // 別名 → 発売時期・シーズン
-		`{"label":"型番","value":"` + strings.Repeat("あ", 200) + `"}`, // 長すぎ → 切る
+		`【素材】ナイロン100%`,
+		"- 【定価】1円",                        // 前に記号 → 捨てる
+		`【素材】ナイロン100%`,                    // 重複 → 捨てる
+		`【着心地】とても良い`,                      // 決めた項目以外 → 捨てる
+		"【定価】1円【原産国】日本",                   // 1 行に 2 つ → 捨てる
+		"**【定価】2円**",                      // 太字の記号 → 捨てる
+		`【重さ】不明`,                          // 不明 → 捨てる
+		`【発売日】2022年秋冬`,                    // 別名 → 発売時期・シーズン
+		"【型番】" + strings.Repeat("あ", 200), // 長すぎ → 切る
 	}
 	grounded := make([]bool, len(lines))
 	for i := range grounded {
@@ -277,7 +277,7 @@ func TestGroundedFactsStrictParsingAndCaps(t *testing.T) {
 	var many []string
 	var g []bool
 	for i := 0; i < 12; i++ {
-		many = append(many, `{"label":"機能・特徴","value":"特徴`+string(rune('A'+i))+`"}`)
+		many = append(many, "【機能・特徴】特徴"+string(rune('A'+i)))
 		g = append(g, true)
 	}
 	facts, _ = groundedFacts(groundedAnswer(many, g))
@@ -288,11 +288,11 @@ func TestGroundedFactsStrictParsingAndCaps(t *testing.T) {
 
 func TestGroundedFactsNeedsSupportOnValue(t *testing.T) {
 	// 根拠が行の「label」の部分にしか重なっていなければ、値の根拠とはみなさない
-	line := `{"label":"素材","value":"ナイロン100%"}`
+	line := `【素材】ナイロン100%`
 	res := gemini.SearchResult{
 		Text:     line + "\n",
 		Sources:  []gemini.SearchSource{{Title: "a", URL: "https://example.com/a"}},
-		Supports: []gemini.SearchSupport{{Start: 0, End: strings.Index(line, `"value"`), SourceIndexes: []int{0}}},
+		Supports: []gemini.SearchSupport{{Start: 0, End: strings.Index(line, "】"), SourceIndexes: []int{0}}},
 	}
 	if facts, _ := groundedFacts(res); len(facts) != 0 {
 		t.Errorf("label-only support must not count: %+v", facts)
