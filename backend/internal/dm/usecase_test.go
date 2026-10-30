@@ -179,7 +179,8 @@ func TestUnreadCountsAndNotifications(t *testing.T) {
 	if n := unread("seller"); n != 0 {
 		t.Errorf("after read: %d", n)
 	}
-	if len(w.notes.readLink) != 1 || !strings.Contains(w.notes.readLink[0], "/dm/"+id) {
+	// DM の通知と「本人にも聞く」の通知の 2 種類を既読にする（008）
+	if len(w.notes.readLink) != 2 || !strings.Contains(w.notes.readLink[0], "/dm/"+id) {
 		t.Errorf("notification not marked read: %v", w.notes.readLink)
 	}
 	// 読んだあとの次のメッセージで、また 1 件通知が入る

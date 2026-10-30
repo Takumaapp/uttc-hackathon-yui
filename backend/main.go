@@ -105,7 +105,10 @@ func run() error {
 	txHandler := transaction.NewHandler(transaction.NewUsecase(
 		transaction.NewRepository(pool), itemRepo, userUsecase, notifier, store))
 	// DM：スレッドとメッセージは dm の持ち物。相手への通知は notification の Writer に頼む（依存の向きは dm → notification）
-	dmHandler := dm.NewHandler(dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store))
+	// 買い手のメッセージには、商品のデータだけで答えられるときに AI が裏で答える（ai が dm.AutoAnswerer を満たす。依存の向きは ai → dm）
+	dmUsecase := dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store)
+	dmUsecase.UseAutoAnswer(ai.NewDMAnswerer(aiRepo, gen))
+	dmHandler := dm.NewHandler(dmUsecase)
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -144,6 +147,7 @@ func run() error {
 	mux.Handle("GET /api/dm-threads/{threadId}/messages", requireAuth(http.HandlerFunc(dmHandler.Messages)))
 	mux.Handle("POST /api/dm-threads/{threadId}/messages", requireAuth(http.HandlerFunc(dmHandler.Send)))
 	mux.Handle("POST /api/dm-threads/{threadId}/read", requireAuth(http.HandlerFunc(dmHandler.MarkRead)))
+	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/escalate", requireAuth(http.HandlerFunc(dmHandler.Escalate)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))

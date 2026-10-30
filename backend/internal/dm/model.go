@@ -74,6 +74,10 @@ type Message struct {
 	SenderID  uuid.UUID `json:"senderId"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"createdAt"`
+	// SenderKind は user（本人が書いた）か ai（AI の自動回答。SenderID は出品者）
+	SenderKind string `json:"senderKind"`
+	// EscalatedAt は買い手が「出品者本人にも聞く」を押した時刻（AI のメッセージだけ。まだなら null）
+	EscalatedAt *time.Time `json:"escalatedAt"`
 }
 
 // ItemAccess は DM を始める前に確かめる商品のようす。
@@ -153,6 +157,8 @@ var (
 	ErrSellerCannotStart = errors.New("seller cannot start dm")
 	// ErrCursorNotFound は before / after に渡したメッセージがそのスレッドにない（400）。
 	ErrCursorNotFound = errors.New("cursor message not found")
+	// ErrOnlyBuyerCanEscalate は「出品者本人にも聞く」を買い手以外が押した（403）。
+	ErrOnlyBuyerCanEscalate = errors.New("only the buyer can escalate")
 )
 
 // ValidationError は入力の間違い（400）。Fields は「項目名 → 理由」。

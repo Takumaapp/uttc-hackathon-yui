@@ -38,7 +38,7 @@ SELECT
     s.display_name AS seller_display_name,
     COALESCE((SELECT lm.body FROM dm_messages lm WHERE lm.thread_id = d.id
               ORDER BY lm.created_at DESC, lm.id DESC LIMIT 1), '')::text AS last_message_body,
-    COALESCE((SELECT lm.sender_id = sqlc.arg(viewer_id) FROM dm_messages lm WHERE lm.thread_id = d.id
+    COALESCE((SELECT lm.sender_id = sqlc.arg(viewer_id) AND lm.sender_kind = 'user' FROM dm_messages lm WHERE lm.thread_id = d.id
               ORDER BY lm.created_at DESC, lm.id DESC LIMIT 1), false)::boolean AS last_message_mine,
     -- 未読数：相手のメッセージのうち、自分が最後に読んだ時刻より新しいもの
     (SELECT count(*) FROM dm_messages um
@@ -64,7 +64,7 @@ SELECT
     s.display_name AS seller_display_name,
     COALESCE((SELECT lm.body FROM dm_messages lm WHERE lm.thread_id = d.id
               ORDER BY lm.created_at DESC, lm.id DESC LIMIT 1), '')::text AS last_message_body,
-    COALESCE((SELECT lm.sender_id = sqlc.arg(viewer_id) FROM dm_messages lm WHERE lm.thread_id = d.id
+    COALESCE((SELECT lm.sender_id = sqlc.arg(viewer_id) AND lm.sender_kind = 'user' FROM dm_messages lm WHERE lm.thread_id = d.id
               ORDER BY lm.created_at DESC, lm.id DESC LIMIT 1), false)::boolean AS last_message_mine,
     (SELECT count(*) FROM dm_messages um
      WHERE um.thread_id = d.id AND um.sender_id <> sqlc.arg(viewer_id)
@@ -85,7 +85,7 @@ LIMIT sqlc.arg(row_limit);
 -- メッセージを 1 件入れる。created_at は clock_timestamp()（DB トランザクションの開始時刻ではなく、入れた瞬間の時刻）。
 INSERT INTO dm_messages (thread_id, sender_id, body, created_at)
 VALUES (sqlc.arg(thread_id), sqlc.arg(sender_id), sqlc.arg(body), clock_timestamp())
-RETURNING id, sender_id, body, created_at;
+RETURNING id, sender_id, body, created_at, sender_kind, escalated_at;
 
 -- name: TouchThread :exec
 -- メッセージを送ったあと：一覧の並び順（last_message_at）を進め、送った人は「ここまで読んだ」にする。
@@ -112,7 +112,7 @@ SELECT created_at FROM dm_messages WHERE id = sqlc.arg(id) AND thread_id = sqlc.
 
 -- name: ListMessagesBefore :many
 -- 新しい順に row_limit 件（cursor を渡すとそれより古いもの）。画面に出すときは usecase が古い順に並べ直す。
-SELECT id, sender_id, body, created_at FROM dm_messages
+SELECT id, sender_id, body, created_at, sender_kind, escalated_at FROM dm_messages
 WHERE thread_id = sqlc.arg(thread_id)
   AND (sqlc.narg(cursor_at)::timestamptz IS NULL
        OR (created_at, id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
@@ -121,8 +121,45 @@ LIMIT sqlc.arg(row_limit);
 
 -- name: ListMessagesAfter :many
 -- cursor より新しいものを古い順に row_limit 件（画面の定期的な読み込み・ポーリング用）。
-SELECT id, sender_id, body, created_at FROM dm_messages
+SELECT id, sender_id, body, created_at, sender_kind, escalated_at FROM dm_messages
 WHERE thread_id = sqlc.arg(thread_id)
   AND (created_at, id) > (sqlc.arg(cursor_at)::timestamptz, sqlc.arg(cursor_id)::uuid)
 ORDER BY created_at, id
 LIMIT sqlc.arg(row_limit);
+
+-- =========================================================
+-- AI の自動回答（008）
+-- =========================================================
+
+-- name: CreateAIMessage :one
+-- AI の自動回答を入れる。sender_id は出品者（出品者の代わりに説明文から答えたもの）、sender_kind = 'ai'。
+-- 出品者の既読の時刻は進めない（買い手の質問を出品者が読んだことにはしない）。
+INSERT INTO dm_messages (thread_id, sender_id, body, sender_kind, created_at)
+VALUES (sqlc.arg(thread_id), sqlc.arg(sender_id), sqlc.arg(body), 'ai', clock_timestamp())
+RETURNING id, sender_id, body, created_at, sender_kind, escalated_at;
+
+-- name: TouchThreadTime :exec
+-- AI の自動回答のあと：一覧の並び順（last_message_at）だけ進める（既読の時刻は変えない）。
+UPDATE dm_threads SET last_message_at = GREATEST(last_message_at, sqlc.arg(at)) WHERE id = sqlc.arg(id);
+
+-- name: GetThreadMessage :one
+-- スレッドのメッセージ 1 件（「出品者本人にも聞く」の対象を確かめる）。そのスレッドになければ行なし。
+SELECT id, sender_id, body, created_at, sender_kind, escalated_at FROM dm_messages
+WHERE id = sqlc.arg(id) AND thread_id = sqlc.arg(thread_id);
+
+-- name: EscalateAIMessage :one
+-- 「出品者本人にも聞く」：AI のメッセージに escalated_at を入れる（2 回目以降は最初の時刻のまま）。
+UPDATE dm_messages SET escalated_at = COALESCE(escalated_at, clock_timestamp())
+WHERE id = sqlc.arg(id) AND thread_id = sqlc.arg(thread_id) AND sender_kind = 'ai'
+RETURNING id, sender_id, body, created_at, sender_kind, escalated_at;
+
+-- name: GetItemForAIAnswer :one
+-- AI が答えてよい材料：商品そのもののデータだけ（読み取り専用の JOIN の例外。items とマスタは item の持ち物）。
+SELECT i.title, i.description, i.status, i.price, i.condition, i.size_label, i.brand, i.shipping_method, i.gender_target,
+       i.fit_height_min, i.fit_height_max, i.price_negotiation, i.price_negotiation_min,
+       c.name_ja AS category_name, col.name_ja AS color_name, mat.name_ja AS material_name
+FROM items i
+JOIN categories c       ON c.code = i.category_code
+LEFT JOIN colors col    ON col.code = i.color_code
+LEFT JOIN materials mat ON mat.code = i.material_code
+WHERE i.id = sqlc.arg(id);

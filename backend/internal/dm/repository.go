@@ -146,7 +146,7 @@ func (r *PostgresRepository) CreateMessage(ctx context.Context, threadID, sender
 	if err := q.TouchThread(ctx, dmdb.TouchThreadParams{At: row.CreatedAt, SenderID: senderID, ID: threadID}); err != nil {
 		return Message{}, err
 	}
-	return Message{ID: row.ID, SenderID: row.SenderID, Body: row.Body, CreatedAt: row.CreatedAt.UTC()}, nil
+	return toMessage(row.ID, row.SenderID, row.Body, row.CreatedAt, row.SenderKind, row.EscalatedAt), nil
 }
 
 func (r *PostgresRepository) ListMessages(ctx context.Context, threadID uuid.UUID, mq MessageQuery) ([]Message, error) {
@@ -177,7 +177,7 @@ func (r *PostgresRepository) ListMessages(ctx context.Context, threadID uuid.UUI
 			return nil, err
 		}
 		for _, row := range rows {
-			out = append(out, Message{ID: row.ID, SenderID: row.SenderID, Body: row.Body, CreatedAt: row.CreatedAt.UTC()})
+			out = append(out, toMessage(row.ID, row.SenderID, row.Body, row.CreatedAt, row.SenderKind, row.EscalatedAt))
 		}
 		return out, nil
 	}
@@ -188,7 +188,7 @@ func (r *PostgresRepository) ListMessages(ctx context.Context, threadID uuid.UUI
 		return nil, err
 	}
 	for _, row := range rows {
-		out = append(out, Message{ID: row.ID, SenderID: row.SenderID, Body: row.Body, CreatedAt: row.CreatedAt.UTC()})
+		out = append(out, toMessage(row.ID, row.SenderID, row.Body, row.CreatedAt, row.SenderKind, row.EscalatedAt))
 	}
 	return out, nil
 }
@@ -203,4 +203,87 @@ func utc(t *time.Time) *time.Time {
 	}
 	v := t.UTC()
 	return &v
+}
+
+func toMessage(id, sender uuid.UUID, body string, created time.Time, kind string, escalated *time.Time) Message {
+	m := Message{ID: id, SenderID: sender, Body: body, CreatedAt: created.UTC(), SenderKind: kind}
+	if escalated != nil {
+		t := escalated.UTC()
+		m.EscalatedAt = &t
+	}
+	return m
+}
+
+// CreateAIMessage は AI の自動回答を入れる（sender_id = 出品者・sender_kind = 'ai'）。既読の時刻は進めない。
+func (r *PostgresRepository) CreateAIMessage(ctx context.Context, threadID, sellerID uuid.UUID, body string) (Message, error) {
+	q := r.queries(ctx)
+	row, err := q.CreateAIMessage(ctx, dmdb.CreateAIMessageParams{ThreadID: threadID, SenderID: sellerID, Body: body})
+	if err != nil {
+		return Message{}, err
+	}
+	if err := q.TouchThreadTime(ctx, dmdb.TouchThreadTimeParams{At: row.CreatedAt, ID: threadID}); err != nil {
+		return Message{}, err
+	}
+	return toMessage(row.ID, row.SenderID, row.Body, row.CreatedAt, row.SenderKind, row.EscalatedAt), nil
+}
+
+// GetMessage はスレッドのメッセージ 1 件。なければ ErrNotFound。
+func (r *PostgresRepository) GetMessage(ctx context.Context, threadID, messageID uuid.UUID) (Message, error) {
+	row, err := r.queries(ctx).GetThreadMessage(ctx, dmdb.GetThreadMessageParams{ID: messageID, ThreadID: threadID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Message{}, ErrNotFound
+	}
+	if err != nil {
+		return Message{}, err
+	}
+	return toMessage(row.ID, row.SenderID, row.Body, row.CreatedAt, row.SenderKind, row.EscalatedAt), nil
+}
+
+// EscalateMessage は AI のメッセージに「出品者本人にも聞いた」時刻を入れる（最初の時刻のまま）。AI のメッセージでなければ ErrNotFound。
+func (r *PostgresRepository) EscalateMessage(ctx context.Context, threadID, messageID uuid.UUID) (Message, error) {
+	row, err := r.queries(ctx).EscalateAIMessage(ctx, dmdb.EscalateAIMessageParams{ID: messageID, ThreadID: threadID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Message{}, ErrNotFound
+	}
+	if err != nil {
+		return Message{}, err
+	}
+	return toMessage(row.ID, row.SenderID, row.Body, row.CreatedAt, row.SenderKind, row.EscalatedAt), nil
+}
+
+// ItemFacts は AI が答えるための商品のデータ。なければ ErrNotFound。
+func (r *PostgresRepository) ItemFacts(ctx context.Context, itemID uuid.UUID) (ItemFacts, error) {
+	row, err := r.queries(ctx).GetItemForAIAnswer(ctx, itemID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ItemFacts{}, ErrNotFound
+	}
+	if err != nil {
+		return ItemFacts{}, err
+	}
+	f := ItemFacts{
+		Title: row.Title, Description: row.Description, Status: row.Status, Condition: int(row.Condition),
+		Category: row.CategoryName, Color: deref(row.ColorName), Material: deref(row.MaterialName),
+		Size: deref(row.SizeLabel), Brand: deref(row.Brand), ShippingMethod: deref(row.ShippingMethod),
+		GenderTarget: row.GenderTarget, PriceNegotiation: row.PriceNegotiation,
+	}
+	if row.Price != nil {
+		p := int(*row.Price)
+		f.Price = &p
+	}
+	if row.PriceNegotiationMin != nil {
+		m := int(*row.PriceNegotiationMin)
+		f.PriceNegotiationMin = &m
+	}
+	if row.FitHeightMin != nil && row.FitHeightMax != nil {
+		lo, hi := int(*row.FitHeightMin), int(*row.FitHeightMax)
+		f.FitHeightMin, f.FitHeightMax = &lo, &hi
+	}
+	return f, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
