@@ -57,6 +57,8 @@ cloud-sql-proxy --port 6543 project-9bad7b0d-7763-4f5a-b88:asia-northeast1:uttc-
 psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/migrations/00X_....up.sql
 ```
 
+**「公式の情報をAIで調べる」を出すとき**：新しいサーバーを出す**前に**、本番の DB に `009_official_info.up.sql` を流す（`ai_jobs` に `official_info` の記録を入れられるようにする。流さずに出すと、この機能は 500 になる）。Google 検索は Vertex AI の Gemini の中で使うので、権限（`roles/aiplatform.user`）や環境変数を足す必要はない。
+
 ## 新しいアドレスから使えるようにするとき
 
 画面のアドレスが増えたら、次の 3 か所に足す。

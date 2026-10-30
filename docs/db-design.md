@@ -903,3 +903,7 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - `ai_jobs.job_type` に `price_suggestion`（価格提案の説明文）と `dm_auto_answer`（DM の自動回答）。価格提案の説明文のキャッシュは `ai_jobs.input->>'cacheKey'`（商品・日本時間の日付・根拠のハッシュ）で探す（部分インデックス `ai_jobs_cache_key_idx`）。新しい表は作らない。
 - `notifications.type` に `price_drop`（いいね・保存した商品の値下げ。dedupe_key = `price_drop:{itemId}:{日本時間の日付}` で 1 人 1 商品 1 日 1 件）と `dm_escalation`（dedupe_key = `dm_escalation:{messageId}`）。
 - 価格提案の材料は ai モジュールが読み取り専用で集める（items・likes・item_saves・item_views・search_events。architecture.md「読み取り専用の JOIN」の例外）。
+
+## 追記（2026-10-30）：公式の情報をAIで調べる（migration 009）
+
+- `ai_jobs.job_type` に `official_info`（出品のときに Gemini ＋ Google 検索で公式の情報を調べた記録）。input は入力（brand・title・categoryCode・modelNumber）、output は Gemini の生の答え・返した facts・捨てた行の数・検索した言葉。1 人 1 時間・アプリ全体の 1 日の回数もこの行で数える（既存の `ai_jobs_type_created_idx`）。新しい表は作らない。

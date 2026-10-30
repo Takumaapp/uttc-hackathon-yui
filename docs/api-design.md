@@ -32,6 +32,7 @@
 | 404 | `NOT_FOUND` | 見つからない（他人の非公開データも 404 にして存在を隠す） |
 | 409 | `CONFLICT` | 状態が合わない（売り切れを買う、二重発送など）。`code` はより具体的な名前にすることもある |
 | 429 | `RATE_LIMITED` | AI API の使いすぎ |
+| 429 | `DAILY_LIMIT_REACHED` | アプリ全体の 1 日の回数の上限（いまは公式の情報の検索だけ） |
 | 502 | `AI_UNAVAILABLE` | Gemini が失敗・時間切れ |
 | 500 | `INTERNAL` | サーバーのバグ（中身は返さずログにだけ出す） |
 
@@ -180,6 +181,7 @@
 | | `POST /ai/listing-drafts/video` | ○ | |
 | | `GET /ai/jobs/{jobId}` | ○ | |
 | | `POST /ai/normalize-search` | ○ | |
+| | `POST /ai/official-info`（公式の情報を調べる） | ○ | |
 | 内部ジョブ | `POST /internal/jobs/refresh-demand` | Cloud Scheduler | |
 | | `POST /internal/jobs/send-demand-digest` | Cloud Scheduler | |
 | | `POST /internal/jobs/cleanup` | Cloud Scheduler | |
@@ -954,3 +956,30 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - AI のメッセージは出品者の未読・DM 通知に数えない。
 - `POST /dm-threads/{threadId}/messages/{messageId}/escalate`（○）：「出品者本人にも聞く」。そのスレッドの買い手だけ（出品者は 403 `ONLY_BUYER_CAN_ESCALATE`、ほかの人・AI 以外のメッセージは 404）。レスポンス `{ "message": Message }`。出品者に `dm_escalation` の通知（同じメッセージで 1 回）。スレッドを開くと（POST .../read）この通知も既読になる。
 - 1 人 1 時間 20 回まで Gemini で答える（超えたら答えない）。ai_jobs に `dm_auto_answer` で記録（output.decision に理由）。
+
+## 追記（2026-10-30）：公式の情報をAIで調べる（4.11）
+
+### `POST /ai/official-info`（○）
+
+出品・編集の画面で、ブランドを入れると押せる「公式の情報をAIで調べる」。Gemini（`gemini-3.5-flash`・`asia-northeast1`）に **Google 検索（Grounding with Google Search）** を使わせ、その商品の「型（モデル）」の公式の情報を調べる。同期で 5〜15 秒ほど。
+
+```json
+// リクエスト（brand だけ必須）
+{ "brand": "THE NORTH FACE", "title": "マウンテンライトジャケット", "categoryCode": "jacket", "modelNumber": "NP62236" }
+// レスポンス
+{ "jobId": "...",
+  "facts": [ { "label": "素材", "value": "表地：ナイロン100%（裏側：ePTFE）、裏地：ポリエステル100%",
+               "sourceTitle": "naturum.co.jp", "sourceUrl": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/..." } ],
+  "searchSuggestions": { "renderedContent": "<style>…</style><div class=\"container\">…</div>", "webSearchQueries": ["NP62236 定価", "…"] } }
+```
+
+- `label` は「正式な商品名・型番・素材・定価・発売時期・シーズン・原産国・サイズ表・重さ・機能・特徴」のどれか（この順に並ぶ）。最大 8 つ、値は 120 文字まで。見つからなければ `facts: []`（Gemini が検索しなかったときは `searchSuggestions: null`）。
+- **出典のない情報は返さない**：Gemini には 1 行に 1 つ「【項目】値」の形で書いてもらい、Google 検索の根拠（`groundingSupports`）が**値の部分**に重なっている行だけを残す。`sourceUrl`・`sourceTitle` は Gemini の文章からではなく根拠の情報（`groundingChunks`）から取る。形が違う行・決めた項目以外の行も捨てる。
+- JSON で答えさせない理由：構造化出力（JSON スキーマ）と Google 検索を一緒に使うと、このモデルでは `groundingChunks`・`groundingSupports` が返ってこなかった。文章の中に JSON を書かせても同じだった（2026-10-30 に手元で確認）。
+- プロンプトのきまり：その型の商品一般の情報だけ（出品される中古の 1 点のことは書かない）、推測しない、見つからなければ何も返さない、やさしい日本語。
+- **画面のきまり**：「AIが調べた公式の情報（確認してください）」として、チェックボックス（最初は外れている）・出典のリンク（新しいタブ）つきで見せる。チェックしたものだけ「チェックしたものを説明文に足す」で説明文の最後に【公式の情報】として足す（1000 文字を超えるなら足さずに知らせる）。中古品は公式の情報と違うことがある、と 1 行添える。
+- **Google 検索の候補**：根拠つきの答えを見せるときは、`searchSuggestions.renderedContent` を**中身を変えずに**、結果のカードと同じ幅で必ず見せる。画面の文書には入れず、`sandbox="allow-popups allow-popups-to-escape-sandbox"` の iframe（`srcdoc`）の中に出す（`allow-scripts` は付けない。中身は HTML と CSS だけ。タップすると Google の検索結果が新しいタブで開く）。
+- 使いすぎ防止（無料の範囲で使うため）：1 人 1 時間 10 回まで（429 `RATE_LIMITED`）、アプリ全体で 1 日（日本時間）30 回まで（429 `DAILY_LIMIT_REACHED`）。どちらも `ai_jobs`（`job_type = 'official_info'`）の行数で数える。失敗した回も数える。Gemini 3 の Google 検索は月 5,000 回の検索まで無料で、1 回の呼び出しで 0〜5 回検索するため（30 回 × 31 日 × 5 ≒ 4,650 回）。
+- `ai_jobs` に `official_info` で記録（入力・Gemini の生の答え・返した facts・捨てた行の数・検索した言葉）。
+- エラー：400（`brand: required`・`too_long`、`title: too_long`、`modelNumber: too_long`、`categoryCode: invalid`）、403 `USER_NOT_REGISTERED`、429 `RATE_LIMITED` / `DAILY_LIMIT_REACHED`、502 `AI_UNAVAILABLE`。
+- **DM の AI 自動回答はウェブを検索しない**（これまでどおり商品のデータだけで答える）。出品者が説明文に足した公式の情報は、説明文の一部として DM でも使われる。
