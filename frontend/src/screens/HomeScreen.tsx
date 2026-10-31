@@ -1,10 +1,32 @@
-// ホーム：新着の商品を 2 列で並べる（GET /api/items）。「もっと見る」で続きを読む。カードからいいね・保存できる。
-import { useEffect, useState } from 'react'
+// ホーム：上の切りかえで「写真で探す」（新着の商品を 2 列で並べる。GET /api/items）と
+// 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
+import { useEffect, useState, type ReactNode } from 'react'
 import { ItemCard } from '../components/ItemCard'
+import { VideoFeed } from '../components/VideoFeed'
 import { api } from '../lib/api'
 import type { ItemSummary, Page } from '../lib/types'
 
 const PAGE_SIZE = 20
+
+type HomeMode = 'photo' | 'video'
+const MODE_KEY = 'home-mode'
+
+// localStorage は使えないことがある（プライベートモードなど）ので、読み書きは失敗しても気にしない
+function loadMode(): HomeMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'video' ? 'video' : 'photo'
+  } catch {
+    return 'photo'
+  }
+}
+
+function saveMode(mode: HomeMode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode)
+  } catch {
+    // 覚えられなくても、切りかえはそのまま使える
+  }
+}
 
 function fetchPage(after: string | null): Promise<Page<ItemSummary>> {
   const q = new URLSearchParams({ limit: String(PAGE_SIZE) })
@@ -13,6 +35,30 @@ function fetchPage(after: string | null): Promise<Page<ItemSummary>> {
 }
 
 export function HomeScreen() {
+  const [mode, setMode] = useState<HomeMode>(loadMode)
+  const change = (m: HomeMode) => {
+    setMode(m)
+    saveMode(m)
+  }
+  const toggle = <ModeToggle mode={mode} onChange={change} />
+  if (mode === 'video') return <VideoFeed top={toggle} />
+  return <PhotoHome toggle={toggle} />
+}
+
+function ModeToggle({ mode, onChange }: { mode: HomeMode; onChange: (m: HomeMode) => void }) {
+  return (
+    <div className="hseg" role="group" aria-label="ホームの表示">
+      <button type="button" aria-pressed={mode === 'photo'} onClick={() => onChange('photo')}>
+        写真で探す
+      </button>
+      <button type="button" aria-pressed={mode === 'video'} onClick={() => onChange('video')}>
+        動画で探す
+      </button>
+    </div>
+  )
+}
+
+function PhotoHome({ toggle }: { toggle: ReactNode }) {
   const [items, setItems] = useState<ItemSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -60,6 +106,7 @@ export function HomeScreen() {
     <main className="screen tabbed">
       <header className="page-head">
         <h1>需要が見えるフリマ</h1>
+        {toggle}
       </header>
 
       <section className="stack">

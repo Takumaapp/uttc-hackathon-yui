@@ -318,3 +318,23 @@ export type PriceSuggestion = {
   confidence: 'high' | 'medium' | 'low'
   genre: string
 }
+
+/** 動画フィードの 1 件（GET /api/feed/videos の items） */
+export type FeedItem = {
+  id: string
+  title: string
+  price: number
+  brand: string | null
+  sizeLabel: string | null
+  genderTarget: GenderTarget
+  fitHeight: { min: number; max: number } | null
+  video: { url: string; durationSec: number | null }
+  posterUrl: string | null
+  seller: { displayName: string }
+  likeCount: number
+  likedByMe: boolean
+  savedByMe: boolean
+  /** 見ている人の身長が、合う身長の幅 ±5cm に入る */
+  fitsMe: boolean
+  listedAt: string
+}
