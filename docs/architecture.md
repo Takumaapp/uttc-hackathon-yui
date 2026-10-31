@@ -1,6 +1,6 @@
 # アーキテクチャ（1 ページ版）
 
-最終更新：2026-10-29
+最終更新：2026-10-31
 
 ## 全体像
 
@@ -162,3 +162,10 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - **k-匿名性（3 人未満は少数）は demand usecase の `toPublic`・`growthOf` だけ**。item の一覧は「探している人数」で並べ替えはするが、人数そのものは出さない。
 - **並び替えの点数とカーソル**：「探している人が多い順」「おすすめ順」は SQL で計算する値なので、1 ページ目の時刻（`asOf`）をカーソルに入れ、続きのページも同じ時刻・同じ集計回で計算する（点数がページの間で変わらず、keyset が正しく動く）。点数は小数 6 桁の文字列のままカーソルに入れる（浮動小数の誤差でずれないように）。
 - **いいね・保存・閲覧**は item の持ち物（`likes`・`item_saves`・`item_views`）。
+
+## 追記（2026-10-31）：公開の「質問・コメント」の PR で決めたこと
+
+- **comment モジュール**（`internal/comment`）：`item_comments`・`item_comment_reports` の持ち主。依存の向きは **comment → notification, demand**。商品（出品者・状態・AI の材料・ジャンル）は comment の SQL が `items`・マスタを読み取り専用で見る（読み取りの例外。DM の `GetItemForAIAnswer` と同じ）。
+- **投稿の前のチェック**：決まったルール（`moderation.go`、正規表現）→ 必要なときだけ AI。AI は ai モジュールの `CommentReviewer` が `comment.AIChecker` を満たす（**ai → comment**。DM の `ai → dm` と同じ形。main.go で `UseAI` で渡す）。AI の材料は `comment.ItemFacts` を `dm.ItemFacts` に変換して、DM の自動回答と同じ `dmFacts` で作る（同じ形の構造体なので Go の型変換でそのまま移せる。DM の AI のコードは変えていない）。
+- **AI はリクエストの中で**：買い手の質問は、チェックと回答を 1 回の Gemini の呼び出しでまとめ、POST の応答に含める（応答のあとの goroutine は使わない）。Gemini が失敗したらルールだけで通す。
+- **需要**：comment は demand の `Recorder.RecordItemEvent` を呼ぶ（`EventComment`。フィードからでも「偶然のいいね」の判定はしない）。

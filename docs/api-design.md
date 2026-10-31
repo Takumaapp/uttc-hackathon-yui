@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-31（動画で出品：しゃべるだけ出品を同期の API に／動画フィード `GET /feed/videos`） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-31（公開の「質問・コメント」4.13 を追加。その前：動画で出品の同期 API／動画フィード `GET /feed/videos`） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -31,7 +31,8 @@
 | 403 | `FORBIDDEN` | 権限がない（他人の商品を編集など） |
 | 404 | `NOT_FOUND` | 見つからない（他人の非公開データも 404 にして存在を隠す） |
 | 409 | `CONFLICT` | 状態が合わない（売り切れを買う、二重発送など）。`code` はより具体的な名前にすることもある |
-| 429 | `RATE_LIMITED` | AI API の使いすぎ |
+| 429 | `RATE_LIMITED` | AI API の使いすぎ・コメントの書きすぎ（1 人 1 時間 20 件） |
+| 422 | `COMMENT_REJECTED` | 公開の「質問・コメント」を投稿の前のチェックで止めた（`message` はそのまま画面に出せる文、`fields.body` に理由。4.13） |
 | 429 | `DAILY_LIMIT_REACHED` | アプリ全体の 1 日の回数の上限（いまは公式の情報の検索だけ） |
 | 502 | `AI_UNAVAILABLE` | Gemini が失敗・時間切れ |
 | 500 | `INTERNAL` | サーバーのバグ（中身は返さずログにだけ出す） |
@@ -179,6 +180,10 @@
 | | `GET /dm-threads/{threadId}/messages` | ○ | |
 | | `POST /dm-threads/{threadId}/messages` | ○ | |
 | | `POST /dm-threads/{threadId}/read` | ○ | |
+| 質問・コメント（公開。4.13） | `GET /items/{itemId}/comments` | △ | |
+| | `POST /items/{itemId}/comments` | ○ | ★ comment |
+| | `DELETE /comments/{commentId}` | ○ | |
+| | `POST /comments/{commentId}/report` | ○ | |
 | AI | `POST /ai/listing-drafts/photos` | ○ | |
 | | `POST /ai/listing-drafts/video` | ○ | |
 | | `GET /ai/jobs/{jobId}`（作らない。動画の下書きを同期にしたため） | ○ | |
@@ -200,6 +205,7 @@
 | `PUT /items/{id}/like` | `like`（重み 2） | 新しくいいねしたとき | すでにいいね済み、自分の商品、フィードからの 1 回きりのいいね（下） |
 | `PUT /items/{id}/save` | `item_save`（重み 3） | 新しく保存したとき（需要の PR で追加） | すでに保存済み、自分の商品、フィードからの 1 回きりの保存 |
 | `GET /items/{id}` | `view`（重み 1） | ログイン中、他人の商品、**同じ人・同じ商品で 1 日（日本時間）1 回** | 自分の商品、未ログイン、その日 2 回目以降 |
+| `POST /items/{id}/comments` | `comment`（重み 2。010） | 出品者以外の、いちばん上の段の質問を書けたとき（フィードからでもそのまま数える。打って書くもので偶然ではないため） | 出品者の書き込み、返信、チェックで止めた投稿 |
 
 - どの行動も「需要に含めない」（`users.demand_opt_out`）の人は記録しない。
 - 1 回の検索で記録するのは 1 行だけ（0 件なら `zero_result`、それ以外なら `filtered_search`）。**色・素材を複数選んだ検索も 1 行**で、`search_events.color_codes`・`material_codes`（配列）に全部入れる。集計のときに色ごとのジャンルに 1 人ずつ数え、順位用の重みは「選んだ色の数」で割る（db-design.md 追記 2026-10-30）。
@@ -1035,3 +1041,79 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - `ai_jobs` に `official_info` で記録（入力・Gemini の生の答え・返した facts・捨てた行の数・検索した言葉）。
 - エラー：400（`brand: required`・`too_long`、`title: too_long`、`modelNumber: too_long`、`categoryCode: invalid`）、403 `USER_NOT_REGISTERED`、429 `RATE_LIMITED` / `DAILY_LIMIT_REACHED`、502 `AI_UNAVAILABLE`。
 - **DM の AI 自動回答はウェブを検索しない**（これまでどおり商品のデータだけで答える）。出品者が説明文に足した公式の情報は、説明文の一部として DM でも使われる。
+
+## 追記（2026-10-31）：4.13 公開の「質問・コメント」
+
+商品ページと動画フィード（「質問」のシート）に出る、**みんなに見える**質問・コメント（requirements.md「試作レビューからの追加」）。DM は「購入後のやりとり」と「非公開の相談」に使う。持ち主は comment モジュール（`internal/comment`、テーブルは db-design.md 追記 010）。
+
+**Comment の形**
+
+```json
+{ "id": "c-1", "authorKind": "buyer", "author": { "displayName": "ゆか" }, "body": "肩幅は何cmですか？",
+  "deleted": false, "createdAt": "2026-10-31T03:00:00Z", "mine": true, "canDelete": true,
+  "replies": [ { "id": "c-2", "authorKind": "ai", "author": null, "body": "肩幅は46cmです。", "deleted": false,
+                 "createdAt": "...", "mine": false, "canDelete": false } ] }
+```
+
+- `authorKind`：`buyer`（出品者以外）/ `seller`（その商品の出品者。画面は「出品者」の印）/ `ai`（AI の回答。画面は「AIの回答」）。
+- 出すのは**表示名だけ**（ユーザー ID・身長・性別などは出さない）。`mine`・`canDelete` は見ている人から見た値。
+- 返信は 1 段だけ（質問の `replies` に古い順。返信への返信はない）。
+- 消したコメント：返信が残っている質問だけ `deleted: true`・`body: null`・`author: null` で残る（画面は「削除されたコメント」）。返信のない質問・消した返信は一覧から消える。質問を消すと、その質問への AI の回答も消える。
+
+#### `GET /items/{itemId}/comments?limit=20&cursor=...`（△）
+
+レスポンス：`{ "items": [Comment], "nextCursor": null, "count": 4 }`。`items` は質問（いちばん上の段）を**新しい順**に `limit` 件（既定 20・最大 50）、続きは `cursor`（keyset：作った時刻・ID）。`count` は消していないコメント（返信・AI の回答も含む）の数。
+
+- 見え方は商品詳細と同じ：出品中・売り切れは誰でも（ログインなしでも）読める。スタンバイ・停止中は出品者だけ。非表示・ない商品は 404。
+- ログインして 1 ページ目を開くと、その商品の自分あての通知（出品者：`item_comment`、質問した人：`comment_reply`）を既読にする。
+- エラー：400（`limit` が範囲の外・`cursor` が壊れている）、404。
+
+#### `POST /items/{itemId}/comments`（○）
+
+```json
+// リクエスト（parentId は返信のときだけ。source は detail / feed で省略可）
+{ "body": "肩幅は何cmですか？", "parentId": null, "source": "feed" }
+// レスポンス 201（AI が答えたときは aiAnswer。comment.replies にも入っている）
+{ "comment": Comment, "aiAnswer": Comment | null }
+```
+
+チェックの順番：登録済みか（403 `USER_NOT_REGISTERED`）→ 入力（400：`body` が空・空白だけ → `required`、300 文字超 → `too_long`、`parentId` の形 → `invalid`、`source` → `invalid`）→ 商品が見えて書けるか（出品中・売り切れだけ。ほかは 404）→ 返信先（同じ商品の・消していない・いちばん上の段の質問だけ。ほかは 404）→ 回数（1 人 1 時間 20 件。超えたら 429 `RATE_LIMITED`）→ **投稿の前のチェック**（422 `COMMENT_REJECTED`）→ 保存。
+
+**投稿の前のチェック**（リクエストの中で行う。止めたコメントは保存しない）
+
+| 止めるもの | `fields.body` | 画面に出す文（`message`） |
+| --- | --- | --- |
+| 電話番号・メールアドレス・LINE や SNS の ID・ほかのサイトの URL、アプリの外での取引の誘い（「直接取引」「振込」など） | `contact_info` | 連絡先や外部での取引のお誘いはできない、取引はアプリの中で |
+| 値下げのお願い（値下げ交渉を**受け付けない**商品） | `discount_not_accepted` | 出品者が「値下げ交渉は受け付けない」と設定している |
+| 値下げのお願い（値下げを**相談できる**商品） | `use_discount_button` | 「値下げをお願いする」ボタンから出品者だけに（画面はそのボタンも出す） |
+| 乱暴な言葉 | `abusive` | やわらかい言い方に書き直して |
+
+1. まず**決まったルール**（正規表現。`internal/comment/moderation.go`）。全角の数字・英字も半角にしてから見る。ここで止まれば Gemini は呼ばない。ふつうの質問を誤って止めないよう、はっきりした言葉だけにしている（「おまけ」「〜したばかり」などは止めない）。
+2. ルールで止まらなかったもののうち、**必要なときだけ Gemini**：
+   - 出品者以外の**質問（いちばん上の段）**：いつも。チェックと「AIの回答」を **1 回の呼び出し**でまとめて行う（`ai_jobs.job_type = 'comment_answer'`）。
+   - 出品者の書き込み・返信：長い数字・英字の並びや「連絡」「直接」「サイト」などの目印があるときだけ、チェックだけを頼む（`comment_moderation`）。
+   - 出品者自身の書き込みは値下げの判定では止めない。
+3. **Gemini が失敗・時間切れ（20 秒）・回数の上限**（`comment_answer` 1 人 1 時間 20 回、`comment_moderation` 30 回）なら、ルールの結果だけで**通す**（AI が止まっていても、みんなが書けなくならないように）。そのときは AI の回答も付かない。
+
+**AI の回答**（DM の自動回答と同じ考え方。DM の AI はそのまま）：材料は**商品のデータだけ**（タイトル・説明・サイズ・素材・色・状態・合う身長・配送・価格・値下げ交渉の設定。ウェブは検索しない）。データにはっきり書かれているときだけ 1〜2 文で答え、材料にない数字が入った答えは出さない（作り話を出さない）。答えられなければ何も付けない（出品者の返事を待つ）。AI の回答は質問への返信（`author_kind = 'ai'`、`ai_job_id` つき）として保存し、通知はしない。
+
+- **なぜ投稿の API の中で答えるか**：チェックはどうしても保存の前に要り、その同じ 1 回の呼び出しで答えも作れるため（DM のように別の API で答えると、Gemini を 2 回呼ぶことになる）。手元の計測で 1 回 0.6〜1.1 秒（入力 約 640 トークン・出力 約 20 トークン）。Cloud Run は応答のあと CPU をほぼ止めるので、裏の goroutine では答えない（DM と同じ理由）。
+
+**通知**（`linkPath` はどちらも `/items/{itemId}`、`payload` は `{ itemId, commentId }`。`dedupe_key` はコメントの ID なので、同じコメントで 2 回は送らない。連投は 1 時間 20 件までに抑えている）
+
+- 出品者以外が書いた → 出品者に `item_comment`（「商品に質問・コメントが届きました」）。AI の回答では送らない。
+- 出品者が質問に返信した → 質問した人に `comment_reply`（「出品者が質問に答えました」）。
+
+**需要ログ**：出品者以外の質問（いちばん上の段）は、その商品のジャンルで `comment`（重み 2）を書く（3 章）。
+
+#### `DELETE /comments/{commentId}`（○）→ 204
+
+書いた人と、その商品の出品者だけが消せる（ほかの人は 403 `FORBIDDEN`）。AI の回答は出品者だけ。ない・もう消した・見えない商品のコメントは 404。
+
+#### `POST /comments/{commentId}/report`（○）→ 204
+
+だれでも通報できる（`{ "reason": "..." }` は省略可・200 文字まで）。同じ人・同じコメントは何度押しても 1 回分。運営が見る画面はまだない（`item_comment_reports` に残るだけ）。エラー：400（`reason: too_long`）、404。
+
+#### 値下げのお願い（専用のボタン）
+
+商品詳細で、値下げ交渉を**受け付ける**（`priceNegotiation = "ok"`）出品中の他人の商品だけ「値下げをお願いする」を出す。押すと DM（4.10）を開き、入力欄に「値下げのご相談です。いくらまでならお値下げいただけますか？」の下書きを入れる（画面の `?text=`。送るのは本人。すでにスレッドがあればそちら）。**新しい API は作らず、DM の仕組みをそのまま使う**（値下げの相談は非公開でよく、DM の AI は「〇円まで」より低い希望をすでに断れるため）。
