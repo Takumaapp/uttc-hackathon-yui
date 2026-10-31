@@ -839,6 +839,136 @@ func (q *Queries) ListSellerItems(ctx context.Context, arg ListSellerItemsParams
 	return items, nil
 }
 
+const listVideoFeed = `-- name: ListVideoFeed :many
+WITH feed AS (
+    SELECT
+        i.id,
+        i.title,
+        i.price,
+        i.brand,
+        i.size_label,
+        i.gender_target,
+        i.fit_height_min,
+        i.fit_height_max,
+        i.listed_at,
+        u.display_name AS seller_name,
+        v.storage_path AS video_path,
+        v.duration_sec AS video_duration_sec,
+        COALESCE((SELECT m.storage_path FROM item_media m
+                  WHERE m.item_id = i.id AND m.media_type = 'photo'
+                  ORDER BY m.position LIMIT 1), '')::text AS poster_path,
+        (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+        EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $5::uuid) AS liked_by_me,
+        EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = $5::uuid) AS saved_by_me,
+        ($6::smallint IS NOT NULL
+         AND $6::smallint BETWEEN i.fit_height_min - 5 AND i.fit_height_max + 5) AS fits_me,
+        (CASE WHEN $7::text IS NULL OR i.gender_target = 'unisex'
+                   OR i.gender_target = $7::text THEN 1 ELSE 0 END
+         + CASE WHEN $6::smallint IS NOT NULL
+                     AND $6::smallint BETWEEN i.fit_height_min - 5 AND i.fit_height_max + 5
+                THEN 1 ELSE 0 END)::integer AS match_score
+    FROM items i
+    JOIN item_media v ON v.item_id = i.id AND v.media_type = 'video'
+    JOIN users u      ON u.id = i.seller_id
+    WHERE i.status = 'listed'
+      AND i.hidden_at IS NULL
+      AND ($5::uuid IS NULL OR i.seller_id <> $5::uuid)
+)
+SELECT id, title, price, brand, size_label, gender_target, fit_height_min, fit_height_max, listed_at, seller_name, video_path, video_duration_sec, poster_path, like_count, liked_by_me, saved_by_me, fits_me, match_score
+FROM feed f
+WHERE $1::uuid IS NULL
+   OR (f.match_score, f.listed_at, f.id)
+      < ($2::integer, $3::timestamptz, $1::uuid)
+ORDER BY f.match_score DESC, f.listed_at DESC, f.id DESC
+LIMIT $4::integer
+`
+
+type ListVideoFeedParams struct {
+	CursorID       *uuid.UUID
+	CursorScore    *int32
+	CursorListedAt *time.Time
+	RowLimit       int32
+	ViewerID       *uuid.UUID
+	ViewerHeight   *int16
+	ViewerTarget   *string
+}
+
+type ListVideoFeedRow struct {
+	ID               uuid.UUID
+	Title            string
+	Price            *int32
+	Brand            *string
+	SizeLabel        *string
+	GenderTarget     string
+	FitHeightMin     *int16
+	FitHeightMax     *int16
+	ListedAt         *time.Time
+	SellerName       string
+	VideoPath        string
+	VideoDurationSec *int16
+	PosterPath       string
+	LikeCount        int32
+	LikedByMe        bool
+	SavedByMe        bool
+	FitsMe           *bool
+	MatchScore       int32
+}
+
+// 動画フィード（GET /api/feed/videos。ホームの「動画で探す」）。出品中で動画のある商品だけ。見ている人の出品は出さない。
+// 並び順：見ている人に合う商品を先に（match_score の大きい順）→ 新しい順 → ID。
+//
+//	match_score = 対象が合う（男女兼用・本人向け。性別が「どちらも」・未ログインなら全部）1
+//	            ＋ 身長が合う（本人の身長が、商品の合う身長の幅 ±5cm に入る）1
+//
+// 点数は見ている人だけで決まり、時間で変わらないので、keyset のカーソルにそのまま入れられる。
+// users（出品者の表示名）を読むのは「読み取り専用の JOIN」の例外（architecture.md）。
+func (q *Queries) ListVideoFeed(ctx context.Context, arg ListVideoFeedParams) ([]ListVideoFeedRow, error) {
+	rows, err := q.db.Query(ctx, listVideoFeed,
+		arg.CursorID,
+		arg.CursorScore,
+		arg.CursorListedAt,
+		arg.RowLimit,
+		arg.ViewerID,
+		arg.ViewerHeight,
+		arg.ViewerTarget,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVideoFeedRow
+	for rows.Next() {
+		var i ListVideoFeedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.Brand,
+			&i.SizeLabel,
+			&i.GenderTarget,
+			&i.FitHeightMin,
+			&i.FitHeightMax,
+			&i.ListedAt,
+			&i.SellerName,
+			&i.VideoPath,
+			&i.VideoDurationSec,
+			&i.PosterPath,
+			&i.LikeCount,
+			&i.LikedByMe,
+			&i.SavedByMe,
+			&i.FitsMe,
+			&i.MatchScore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markItemSold = `-- name: MarkItemSold :one
 UPDATE items
 SET status  = 'sold',

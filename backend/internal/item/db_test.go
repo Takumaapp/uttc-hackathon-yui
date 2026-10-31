@@ -151,3 +151,90 @@ func TestSearchSortsAndCursorsOnRealDB(t *testing.T) {
 		t.Errorf("views sort: %+v", views)
 	}
 }
+
+func TestVideoFeedOrderOnRealDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	repo := NewRepository(pool)
+	mark := "dbt" + uuid.NewString()[:8]
+
+	var seller, viewer uuid.UUID
+	for _, p := range []*uuid.UUID{&seller, &viewer} {
+		if err := pool.QueryRow(ctx, `INSERT INTO users (firebase_uid, display_name, height_cm, gender)
+			VALUES ($1, 'テスト', 172, 'female') RETURNING id`, "dbtest-"+uuid.NewString()).Scan(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 商品：[0] 合う（レディース・160〜170 → 172 は +5cm の中）・古い / [1] 対象だけ合う（男女兼用・身長なし）・新しい
+	//       [2] 合わない（メンズ・180〜190）・いちばん新しい / [3] 動画なし（出ない） / [4] 見る人自身の出品（出ない）
+	type spec struct {
+		owner   uuid.UUID
+		gender  string
+		lo, hi  *int
+		daysAgo int
+		video   bool
+	}
+	i160, i170, i180, i190 := 160, 170, 180, 190
+	specs := []spec{
+		{seller, "womens", &i160, &i170, 5, true},
+		{seller, "unisex", nil, nil, 2, true},
+		{seller, "mens", &i180, &i190, 0, true},
+		{seller, "womens", &i160, &i170, 1, false},
+		{viewer, "womens", &i160, &i170, 1, true},
+	}
+	var ids []uuid.UUID
+	for _, s := range specs {
+		var id uuid.UUID
+		src := any(nil)
+		if s.lo != nil {
+			src = "seller"
+		}
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO items (seller_id, status, title, category_code, condition, price, shipping_method,
+			                   gender_target, fit_height_min, fit_height_max, fit_height_source, listed_at)
+			VALUES ($1, 'listed', $2, 'jacket', 3, 3000, 'postal', $3, $4, $5, $6, now() - make_interval(days => $7))
+			RETURNING id`, s.owner, mark, s.gender, s.lo, s.hi, src, s.daysAgo).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if s.video {
+			if _, err := pool.Exec(ctx, `INSERT INTO item_media (owner_id, item_id, media_type, storage_path, content_type,
+				size_bytes, upload_status, duration_sec, position) VALUES ($1, $2, 'video', $3, 'video/mp4', 10, 'uploaded', 20, 1)`,
+				s.owner, id, "media/x/"+id.String()+".mp4"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids = append(ids, id)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM items WHERE title = $1`, mark)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = ANY($1)`, []uuid.UUID{seller, viewer})
+	})
+
+	// 1 件ずつ続きを読み、自分の印の商品だけを順に集める（ほかのテストデータがあっても順番は変わらない）
+	h, target := 172, "womens"
+	var got []uuid.UUID
+	var fits []bool
+	var cursor *Cursor
+	for page := 0; page < 200; page++ {
+		rows, err := repo.VideoFeed(ctx, FeedParams{ViewerID: &viewer, ViewerHeight: &h, ViewerTarget: &target, Cursor: cursor, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		r := rows[0]
+		if r.Title == mark {
+			got = append(got, r.ID)
+			fits = append(fits, r.FitsMe)
+		}
+		cursor = &Cursor{Sort: sortFeed, Demand: r.matchScore, ListedAt: r.ListedAt, ID: r.ID}
+	}
+	want := []uuid.UUID{ids[0], ids[1], ids[2]}
+	if !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+	if !slices.Equal(fits, []bool{true, false, false}) {
+		t.Errorf("fitsMe = %v", fits)
+	}
+}

@@ -20,6 +20,8 @@ import (
 type Repository interface {
 	// Search は条件に合う商品を最大 p.Limit 件と、条件に合う全体の件数を返す。
 	Search(ctx context.Context, p SearchParams) (items []Summary, total int, err error)
+	// VideoFeed は動画フィード（出品中・動画つき）を、見ている人に合う順 → 新しい順に最大 p.Limit 件返す。
+	VideoFeed(ctx context.Context, p FeedParams) ([]feedRow, error)
 	// Masters はカテゴリ・色・素材のマスタを並び順どおりに返す。
 	Masters(ctx context.Context) (Masters, error)
 

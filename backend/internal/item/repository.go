@@ -545,3 +545,47 @@ func (r *PostgresRepository) PriceDropRecipients(ctx context.Context, itemID, se
 	}
 	return out, nil
 }
+
+// VideoFeed は動画フィードを読む（GET /api/feed/videos）。
+func (r *PostgresRepository) VideoFeed(ctx context.Context, p FeedParams) ([]feedRow, error) {
+	arg := itemdb.ListVideoFeedParams{
+		ViewerID:     p.ViewerID,
+		ViewerHeight: toInt16(p.ViewerHeight),
+		ViewerTarget: p.ViewerTarget,
+		RowLimit:     int32(p.Limit),
+	}
+	if c := p.Cursor; c != nil {
+		score := int32(c.Demand)
+		arg.CursorID = &c.ID
+		arg.CursorScore = &score
+		arg.CursorListedAt = &c.ListedAt
+	}
+	rows, err := r.q.ListVideoFeed(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]feedRow, 0, len(rows))
+	for _, row := range rows {
+		it := FeedItem{
+			ID:           row.ID,
+			Title:        row.Title,
+			Price:        int(*row.Price),    // 出品中だけなので必ずある（DB の CHECK 制約）
+			ListedAt:     row.ListedAt.UTC(), // 同上
+			Brand:        row.Brand,
+			SizeLabel:    row.SizeLabel,
+			GenderTarget: row.GenderTarget,
+			Video:        FeedVideo{DurationSec: fromInt16(row.VideoDurationSec)},
+			Seller:       FeedSeller{DisplayName: row.SellerName},
+			LikeCount:    int(row.LikeCount),
+			LikedByMe:    row.LikedByMe,
+			SavedByMe:    row.SavedByMe,
+			FitsMe:       row.FitsMe != nil && *row.FitsMe,
+			matchScore:   int(row.MatchScore),
+		}
+		if row.FitHeightMin != nil && row.FitHeightMax != nil {
+			it.FitHeight = &FitRange{Min: int(*row.FitHeightMin), Max: int(*row.FitHeightMax)}
+		}
+		out = append(out, feedRow{FeedItem: it, VideoPath: row.VideoPath, PosterPath: row.PosterPath})
+	}
+	return out, nil
+}

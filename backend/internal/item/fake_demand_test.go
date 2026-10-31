@@ -152,3 +152,9 @@ func (f fakeProfiles) BodyProfile(_ context.Context, id uuid.UUID) (*int, string
 	p, ok := f[id]
 	return p.height, p.gender, ok, nil
 }
+
+// VideoFeed は動画フィードの偽物。feed に置いた行を、渡された条件ごと覚えて返す。
+func (f *fakeRepository) VideoFeed(_ context.Context, p FeedParams) ([]feedRow, error) {
+	f.lastFeed = p
+	return f.feed[:min(len(f.feed), p.Limit)], nil
+}

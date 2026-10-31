@@ -127,6 +127,7 @@ func run() error {
 	mux.Handle("POST /api/media/upload-urls", requireAuth(http.HandlerFunc(itemHandler.RequestUploads)))
 	mux.Handle("POST /api/media/{mediaId}/complete", requireAuth(http.HandlerFunc(itemHandler.CompleteUpload)))
 	mux.Handle("GET /api/items", optionalAuth(http.HandlerFunc(itemHandler.List)))
+	mux.Handle("GET /api/feed/videos", optionalAuth(http.HandlerFunc(itemHandler.VideoFeed)))
 	mux.Handle("POST /api/items", requireAuth(http.HandlerFunc(itemHandler.Create)))
 	mux.Handle("GET /api/items/{itemId}", optionalAuth(http.HandlerFunc(itemHandler.Get)))
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))

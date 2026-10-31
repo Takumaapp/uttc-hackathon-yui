@@ -446,3 +446,52 @@ WHERE i.hidden_at IS NULL
        OR (r.reacted_at, i.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
 ORDER BY r.reacted_at DESC, i.id DESC
 LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: ListVideoFeed :many
+-- 動画フィード（GET /api/feed/videos。ホームの「動画で探す」）。出品中で動画のある商品だけ。見ている人の出品は出さない。
+-- 並び順：見ている人に合う商品を先に（match_score の大きい順）→ 新しい順 → ID。
+--   match_score = 対象が合う（男女兼用・本人向け。性別が「どちらも」・未ログインなら全部）1
+--               ＋ 身長が合う（本人の身長が、商品の合う身長の幅 ±5cm に入る）1
+-- 点数は見ている人だけで決まり、時間で変わらないので、keyset のカーソルにそのまま入れられる。
+-- users（出品者の表示名）を読むのは「読み取り専用の JOIN」の例外（architecture.md）。
+WITH feed AS (
+    SELECT
+        i.id,
+        i.title,
+        i.price,
+        i.brand,
+        i.size_label,
+        i.gender_target,
+        i.fit_height_min,
+        i.fit_height_max,
+        i.listed_at,
+        u.display_name AS seller_name,
+        v.storage_path AS video_path,
+        v.duration_sec AS video_duration_sec,
+        COALESCE((SELECT m.storage_path FROM item_media m
+                  WHERE m.item_id = i.id AND m.media_type = 'photo'
+                  ORDER BY m.position LIMIT 1), '')::text AS poster_path,
+        (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+        EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me,
+        EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = sqlc.narg(viewer_id)::uuid) AS saved_by_me,
+        (sqlc.narg(viewer_height)::smallint IS NOT NULL
+         AND sqlc.narg(viewer_height)::smallint BETWEEN i.fit_height_min - 5 AND i.fit_height_max + 5) AS fits_me,
+        (CASE WHEN sqlc.narg(viewer_target)::text IS NULL OR i.gender_target = 'unisex'
+                   OR i.gender_target = sqlc.narg(viewer_target)::text THEN 1 ELSE 0 END
+         + CASE WHEN sqlc.narg(viewer_height)::smallint IS NOT NULL
+                     AND sqlc.narg(viewer_height)::smallint BETWEEN i.fit_height_min - 5 AND i.fit_height_max + 5
+                THEN 1 ELSE 0 END)::integer AS match_score
+    FROM items i
+    JOIN item_media v ON v.item_id = i.id AND v.media_type = 'video'
+    JOIN users u      ON u.id = i.seller_id
+    WHERE i.status = 'listed'
+      AND i.hidden_at IS NULL
+      AND (sqlc.narg(viewer_id)::uuid IS NULL OR i.seller_id <> sqlc.narg(viewer_id)::uuid)
+)
+SELECT *
+FROM feed f
+WHERE sqlc.narg(cursor_id)::uuid IS NULL
+   OR (f.match_score, f.listed_at, f.id)
+      < (sqlc.narg(cursor_score)::integer, sqlc.narg(cursor_listed_at)::timestamptz, sqlc.narg(cursor_id)::uuid)
+ORDER BY f.match_score DESC, f.listed_at DESC, f.id DESC
+LIMIT sqlc.arg(row_limit)::integer;
