@@ -1,34 +1,29 @@
-// 写真で出品：写真を選んでアップロードし、AI の下書き（任意）を確かめて POST /api/items。
+// 写真で出品・動画でしゃべって出品：ファイルを選んでアップロードし、AI の下書き（任意）を確かめて POST /api/items。
 // ホットの「この条件で出品する」から来たときは、URL のクエリ（category・color・gender・height）を先に入れておく。
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FlameIcon } from '../components/Icons'
-import { ItemForm, type ItemPrefill } from '../components/ItemForm'
+import { ItemForm } from '../components/ItemForm'
 import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
-import type { GenderTarget, ItemResponse } from '../lib/types'
-
-function prefillFrom(sp: URLSearchParams): ItemPrefill | undefined {
-  const p: ItemPrefill = {}
-  const category = sp.get('category')
-  const color = sp.get('color')
-  const gender = sp.get('gender')
-  const height = Number(sp.get('height'))
-  if (category) p.categoryCode = category
-  if (color) p.colorCode = color
-  if (gender === 'mens' || gender === 'womens' || gender === 'unisex') p.genderTarget = gender as GenderTarget
-  // 身長は「170cm前後」（5cm 刻みのまとまり）なので、合う身長の幅は前後 5cm にしておく（あとで直せる）
-  if (Number.isInteger(height) && height >= 105 && height <= 225) p.fitHeight = { min: height - 5, max: height + 5 }
-  return Object.keys(p).length > 0 ? p : undefined
-}
+import { prefillFrom } from '../lib/sellPrefill'
+import type { ItemResponse } from '../lib/types'
 
 export function SellPhotoScreen() {
+  return <SellScreen mode="photo" />
+}
+
+export function SellVideoScreen() {
+  return <SellScreen mode="video" />
+}
+
+function SellScreen({ mode }: { mode: 'photo' | 'video' }) {
   const navigate = useNavigate()
   const [sp] = useSearchParams()
   const prefill = prefillFrom(sp)
   const from = sp.get('from')
   return (
     <main className="screen tabbed">
-      <PageHeader title="写真で出品" back />
+      <PageHeader title={mode === 'video' ? '動画でしゃべって出品' : '写真で出品'} back />
       {prefill && (
         <p className="ai-note">
           <FlameIcon size={16} />
@@ -38,6 +33,7 @@ export function SellPhotoScreen() {
         </p>
       )}
       <ItemForm
+        mode={mode}
         submitLabel="出品する"
         enableAIDraft
         allowStandby
