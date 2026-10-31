@@ -1,12 +1,16 @@
 // 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。動画があれば「動画で見る」で再生できる。
 // 取引の当事者（買い手・出品者）には「取引画面へ」も出す。
 // DM：他人の商品なら「出品者にメッセージ」（すでに始めていればそのスレッドへ）。自分の商品なら、届いたメッセージがあれば「メッセージ（N）」。
+// 公開の「質問・コメント」（CommentPanel）。値下げは公開のコメントではなく「値下げをお願いする」ボタン（値下げ交渉を受け付ける
+// 商品だけ）から、下書きを入れた DM を開いて出品者だけに送る（送るのは本人。DM の仕組みはそのまま使う）。
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { CommentPanel } from '../components/CommentPanel'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
+import { discountDmPath } from '../lib/comments'
 import { threadsForItem } from '../lib/dm'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
 import type { DmThread, ItemDetail, ItemResponse } from '../lib/types'
@@ -17,6 +21,7 @@ export function ItemDetailScreen() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [threads, setThreads] = useState<DmThread[]>([]) // この商品の、自分が当事者の DM
+  const [commentCount, setCommentCount] = useState<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -158,6 +163,18 @@ export function ItemDetailScreen() {
         </div>
       </section>
 
+      <section className="stack-s" id="comments">
+        <h2 className="sec-h">質問・コメント{commentCount != null ? `（${commentCount}）` : ''}</h2>
+        <CommentPanel
+          key={item.id}
+          itemId={item.id}
+          isMine={item.isMine}
+          canPost={item.status === 'listed' || item.status === 'sold'}
+          source="detail"
+          onCount={setCommentCount}
+        />
+      </section>
+
       {error && (
         <p className="error" role="alert">
           {error}
@@ -182,9 +199,20 @@ export function ItemDetailScreen() {
             )}
           </>
         ) : item.status === 'listed' ? (
-          <Link to={`/items/${item.id}/purchase`} className="btn primary block">
-            購入手続きへ
-          </Link>
+          <>
+            <Link to={`/items/${item.id}/purchase`} className="btn primary block">
+              購入手続きへ
+            </Link>
+            {/* 値下げは専用のボタンから（受け付ける商品だけ）。公開のコメントでは頼めない */}
+            {item.priceNegotiation === 'ok' && (
+              <Link
+                to={discountDmPath(item.id, threads.find((t) => t.myRole === 'buyer')?.id)}
+                className="btn secondary block"
+              >
+                値下げをお願いする
+              </Link>
+            )}
+          </>
         ) : (
           <button type="button" className="btn primary block" disabled>
             売り切れました

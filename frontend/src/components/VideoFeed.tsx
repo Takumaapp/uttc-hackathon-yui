@@ -6,14 +6,15 @@
 //   - 動画をタップすると音のオン・オフ（全部の動画で共通）
 //   - 通信量を減らすため、動画を読み込むのは「いま・次」（preload=auto）と「前・2 本先」（preload=metadata）だけ。
 //     それより遠い動画は表紙の写真だけを出す
-//   - 重ねる情報：タイトル・価格・サイズ／ブランド・合う身長、いいね・保存（source: "feed"）・質問する（DM）・詳しく見る・購入へ
+//   - 重ねる情報：タイトル・価格・サイズ／ブランド・合う身長、いいね・保存（source: "feed"）・質問（公開の質問・コメントのシート）・詳しく見る・購入へ
 //
 // TODO(AI 字幕)：AI の字幕・見どころを重ねるのは段階 2（requirements.md）。
 //   - 2 秒見続けたら閲覧として数える（POST /items/{id}/views。閲覧数だけで、需要ログは書かない）。開いている間は 1 本 1 回
-// TODO(公開の質問・コメント)：まだないので、「質問する」は DM の画面を開く。
+//   - 「質問」は公開の「質問・コメント」のシート（CommentSheet）を開く。開いている間は動画を止める。出品者だけに聞く DM はシートの中から
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
+import { CommentSheet } from './CommentSheet'
 import { yen } from '../lib/labels'
 import { useReactions } from '../lib/reactions'
 import type { FeedItem, Page } from '../lib/types'
@@ -156,6 +157,9 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
   const [flash, setFlash] = useState(false)
   const [broken, setBroken] = useState(false) // 動画を読み込めなかった（ファイルがない・形式が読めない）
   const r = useReactions(item, 'feed')
+  const [commentsOpen, setCommentsOpen] = useState(false) // 質問・コメントのシートを開いている（その間は動画を止める）
+  const playing = active && !commentsOpen
+  const closeComments = useCallback(() => setCommentsOpen(false), [])
 
   // 画面の 6 割以上が見えたら「いま見えている 1 本」にする
   useEffect(() => {
@@ -176,7 +180,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
     const v = videoRef.current
     if (!v) return
     v.muted = muted
-    if (!active) {
+    if (!playing) {
       v.pause()
       return
     }
@@ -187,7 +191,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
         void v.play().catch(() => {})
       }
     })
-  }, [active, muted, load, onMutedByBrowser])
+  }, [playing, muted, load, onMutedByBrowser])
 
   // 2 秒見続けたら閲覧として数える（途中で次の動画に移ったら数えない）
   useEffect(() => {
@@ -282,12 +286,18 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
               </span>
               保存
             </button>
-            <Link to={`/items/${item.id}/dm`} className="reel-act ask" aria-label="出品者に質問する（DM）">
+            <button
+              type="button"
+              className="reel-act ask"
+              aria-haspopup="dialog"
+              aria-label="質問・コメント（みんなに公開）"
+              onClick={() => setCommentsOpen(true)}
+            >
               <span className="bub" aria-hidden="true">
                 <ChatIcon />
               </span>
-              質問する
-            </Link>
+              質問
+            </button>
           </div>
         </div>
         <div className="reel-btns">
@@ -299,6 +309,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
           </Link>
         </div>
       </div>
+      {commentsOpen && <CommentSheet itemId={item.id} onClose={closeComments} />}
     </article>
   )
 }

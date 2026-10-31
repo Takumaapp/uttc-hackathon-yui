@@ -338,3 +338,23 @@ export type FeedItem = {
   fitsMe: boolean
   listedAt: string
 }
+
+// ---------- 公開の「質問・コメント」（api-design.md 4.13） ----------
+
+/** コメント 1 件。名前は表示名だけ。消したコメントは body・author が null（返信が残っているときだけ一覧に出る） */
+export type ItemComment = {
+  id: string
+  authorKind: 'buyer' | 'seller' | 'ai'
+  author: { displayName: string } | null
+  body: string | null
+  deleted: boolean
+  createdAt: string
+  mine: boolean
+  canDelete: boolean
+  /** 質問への返信（出品者の返信・AI の回答など。古い順）。返信そのものにはない */
+  replies?: ItemComment[]
+}
+
+export type CommentPage = Page<ItemComment> & { count: number }
+
+export type CommentPostResponse = { comment: ItemComment; aiAnswer: ItemComment | null }

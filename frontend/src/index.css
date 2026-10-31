@@ -2783,3 +2783,183 @@ dl {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.8);
 }
+
+/* ---------- 公開の「質問・コメント」（docs/wireframe と同じ見た目） ---------- */
+.cm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cm-list {
+  display: flex;
+  flex-direction: column;
+}
+.cm-thread {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding: 4px 0;
+}
+.cm-thread:first-child {
+  border-top: 0;
+}
+.cm-reply {
+  padding-left: 42px;
+}
+.cm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.cm .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+  flex: none;
+}
+.cm.k-seller .avatar {
+  background: color-mix(in srgb, var(--good) 15%, transparent);
+  color: var(--good);
+}
+.cm.k-ai .avatar {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.cm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cm-head {
+  display: flex;
+  align-items: center;
+  gap: 4px 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.cm-head b {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cm-ago {
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.cm-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.cm-badge.seller {
+  background: color-mix(in srgb, var(--good) 15%, transparent);
+  color: var(--good);
+}
+.cm-badge.ai {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.cm-text {
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cm.k-ai .cm-text {
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  padding: 7px 11px;
+  margin-top: 2px;
+}
+.cm.deleted .cm-text {
+  color: var(--ink-3);
+  font-style: italic;
+}
+.cm-ainote {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+.cm-more {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin: -6px -8px 0 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+  font-size: 11px;
+  letter-spacing: -1px;
+  cursor: pointer;
+}
+.cm-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.cm-reply-btn {
+  align-self: flex-start;
+  margin-left: 42px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+.cm-reply .cm-reply-btn {
+  margin-left: 0;
+}
+.cm-empty {
+  font-size: 13px;
+  color: var(--ink-3);
+  padding: 6px 0;
+}
+.cm-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cm-wbox {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-s);
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+.cm-wbox > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cm-wbox .sub {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.cm-note {
+  font-size: 12px;
+}
+.cm-sheet {
+  height: 75dvh;
+}
+.cm-sheet .sheet-body {
+  flex: 1;
+  gap: 12px;
+}
