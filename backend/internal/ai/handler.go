@@ -38,6 +38,35 @@ func (h *Handler) DraftFromPhotos(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
+// DraftFromVideo は POST /api/ai/listing-drafts/video（しゃべるだけ出品。動画の解析は数十秒かかることがある）。
+// 解析が終わるまでこのリクエストの中で待ち、下書きをそのまま返す（Cloud Run は応答のあと CPU を止めるため、裏では動かさない）。
+func (h *Handler) DraftFromVideo(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+		return
+	}
+	var body struct {
+		MediaID string `json:"mediaId"`
+	}
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	res, err := h.uc.DraftFromVideo(r.Context(), uid, body.MediaID)
+	switch {
+	case err == nil:
+		httpx.WriteJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "この動画は使えません", nil)
+	case errors.Is(err, ErrVideoRateLimited):
+		httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED",
+			"動画からのAIの下書きは1時間に10回までです。しばらくしてからお試しください", nil)
+	default:
+		writeError(w, r, err)
+	}
+}
+
 // writeError は usecase のエラーを HTTP のステータスと共通のエラー形式に置きかえる。
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
