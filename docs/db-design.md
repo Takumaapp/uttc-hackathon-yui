@@ -940,6 +940,16 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 
 PK `(comment_id, reporter_id)`：同じ人・同じコメントは 1 回だけ。運営の画面はまだない。
 
+### item_comment_likes（コメントへのいいね。2026-10-31 追加、010 の中）
+
+| 列 | 型 | 意味 |
+| --- | --- | --- |
+| comment_id | uuid → item_comments（CASCADE） | |
+| user_id | uuid → users（CASCADE） | いいねした人 |
+| created_at | timestamptz | |
+
+PK `(comment_id, user_id)`：1 人 1 コメント 1 回。自分のコメント・AI の回答・消したコメントには付けられない（usecase で守る）。数は一覧のときに数える（`item_comments` に数の列は持たない）。**需要ログ（search_events）には書かない**（コメントへの共感で、商品を探した合図ではないため）。010 はまだ本番に流していないので、011 を作らず 010 の中に足した。
+
 ### 既存の表への足し算
 
 - `ai_jobs.job_type` に `comment_answer`（買い手の質問のチェック ＋ AI の回答を 1 回で）・`comment_moderation`（出品者の書き込み・返信のチェックだけ）。回数の上限（1 人 1 時間 20 回・30 回）もこの行で数える。

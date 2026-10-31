@@ -184,6 +184,7 @@
 | | `POST /items/{itemId}/comments` | ○ | ★ comment |
 | | `DELETE /comments/{commentId}` | ○ | |
 | | `POST /comments/{commentId}/report` | ○ | |
+| | `PUT /comments/{commentId}/like`・`DELETE /comments/{commentId}/like` | ○ | （記録しない） |
 | AI | `POST /ai/listing-drafts/photos` | ○ | |
 | | `POST /ai/listing-drafts/video` | ○ | |
 | | `GET /ai/jobs/{jobId}`（作らない。動画の下書きを同期にしたため） | ○ | |
@@ -545,11 +546,12 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
                "posterUrl": "https://storage.googleapis.com/<bucket>/media/u-1/m-1.jpg",
                "seller": { "displayName": "たくま" },
                "likeCount": 3, "likedByMe": false, "savedByMe": false,
-               "fitsMe": true,
+               "fitsMe": true, "commentCount": 2,
                "listedAt": "2026-10-31T03:00:00Z" } ],
   "nextCursor": "eyJ..." }
 ```
 
+- `commentCount`（2026-10-31 追加）は「質問」ボタンの数：人が書いた・消していない公開のコメント（質問 ＋ 返信）。AI の回答・消したコメントは数えない（4.13 の `count` と同じ数え方）。
 - `fitsMe` は「身長が合う」（画面の「✓ あなたに合う」）。`posterUrl` は 1 枚目の写真（動画で出品したときは動画の 1 コマ）。
 - フィードから押すいいね・保存は `source: "feed"`（4.5・3 章：同じカテゴリ・同じ色の別の商品にも反応していたときだけ需要に数える）。
 - 閲覧数は、2 秒見続けたら `POST /items/{itemId}/views` で数える（下）。AI 字幕・見どころは段階 2（TODO）。
@@ -1050,9 +1052,9 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 ```json
 { "id": "c-1", "authorKind": "buyer", "author": { "displayName": "ゆか" }, "body": "肩幅は何cmですか？",
-  "deleted": false, "createdAt": "2026-10-31T03:00:00Z", "mine": true, "canDelete": true,
+  "deleted": false, "createdAt": "2026-10-31T03:00:00Z", "mine": true, "canDelete": true, "likeCount": 2, "likedByMe": false,
   "replies": [ { "id": "c-2", "authorKind": "ai", "author": null, "body": "肩幅は46cmです。", "deleted": false,
-                 "createdAt": "...", "mine": false, "canDelete": false } ] }
+                 "createdAt": "...", "mine": false, "canDelete": false, "likeCount": 0, "likedByMe": false } ] }
 ```
 
 - `authorKind`：`buyer`（出品者以外）/ `seller`（その商品の出品者。画面は「出品者」の印）/ `ai`（AI の回答。画面は「AIの回答」）。
@@ -1062,7 +1064,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 #### `GET /items/{itemId}/comments?limit=20&cursor=...`（△）
 
-レスポンス：`{ "items": [Comment], "nextCursor": null, "count": 4 }`。`items` は質問（いちばん上の段）を**新しい順**に `limit` 件（既定 20・最大 50）、続きは `cursor`（keyset：作った時刻・ID）。`count` は消していないコメント（返信・AI の回答も含む）の数。
+レスポンス：`{ "items": [Comment], "nextCursor": null, "count": 3 }`。`items` は質問（いちばん上の段）を**新しい順**に `limit` 件（既定 20・最大 50）、続きは `cursor`（keyset：作った時刻・ID）。`count` は人が書いた・消していないコメント（質問 ＋ 返信）の数。**AI の回答は数えない**（動画フィードの `commentCount` と同じ）。
 
 - 見え方は商品詳細と同じ：出品中・売り切れは誰でも（ログインなしでも）読める。スタンバイ・停止中は出品者だけ。非表示・ない商品は 404。
 - ログインして 1 ページ目を開くと、その商品の自分あての通知（出品者：`item_comment`、質問した人：`comment_reply`）を既読にする。
@@ -1085,7 +1087,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | --- | --- | --- |
 | 電話番号・メールアドレス・LINE や SNS の ID・ほかのサイトの URL、アプリの外での取引の誘い（「直接取引」「振込」など） | `contact_info` | 連絡先や外部での取引のお誘いはできない、取引はアプリの中で |
 | 値下げのお願い（値下げ交渉を**受け付けない**商品） | `discount_not_accepted` | 出品者が「値下げ交渉は受け付けない」と設定している |
-| 値下げのお願い（値下げを**相談できる**商品） | `use_discount_button` | 「値下げをお願いする」ボタンから出品者だけに（画面はそのボタンも出す） |
+| 値下げのお願い（値下げを**相談できる**商品） | `discount_ask_privately` | 値下げの相談はみんなに見えるコメントではなく、出品者へのメッセージ（非公開）で（画面はメッセージ（DM）へのリンクも出す） |
 | 乱暴な言葉 | `abusive` | やわらかい言い方に書き直して |
 
 1. まず**決まったルール**（正規表現。`internal/comment/moderation.go`）。全角の数字・英字も半角にしてから見る。ここで止まれば Gemini は呼ばない。ふつうの質問を誤って止めないよう、はっきりした言葉だけにしている（「おまけ」「〜したばかり」などは止めない）。
@@ -1114,6 +1116,14 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 だれでも通報できる（`{ "reason": "..." }` は省略可・200 文字まで）。同じ人・同じコメントは何度押しても 1 回分。運営が見る画面はまだない（`item_comment_reports` に残るだけ）。エラー：400（`reason: too_long`）、404。
 
-#### 値下げのお願い（専用のボタン）
+#### コメントへのいいね（2026-10-31 追加）
 
-商品詳細で、値下げ交渉を**受け付ける**（`priceNegotiation = "ok"`）出品中の他人の商品だけ「値下げをお願いする」を出す。押すと DM（4.10）を開き、入力欄に「値下げのご相談です。いくらまでならお値下げいただけますか？」の下書きを入れる（画面の `?text=`。送るのは本人。すでにスレッドがあればそちら）。**新しい API は作らず、DM の仕組みをそのまま使う**（値下げの相談は非公開でよく、DM の AI は「〇円まで」より低い希望をすでに断れるため）。
+`PUT /comments/{commentId}/like`（○）でいいね、`DELETE /comments/{commentId}/like`（○）で外す。レスポンス 200：`{ "liked": true, "likeCount": 3 }`。何度呼んでも 1 回分（外すときは、いいねしていなくても 200）。
+
+- 人が書いたコメントだけ（**自分のコメントは 409 `CANNOT_LIKE_OWN_COMMENT`、AI の回答は 409 `CANNOT_LIKE_AI_ANSWER`**）。消したコメント・見えない商品のコメントは 404。出品者も、自分の商品のほかの人のコメントにはいいねできる。
+- Comment の `likeCount`・`likedByMe`（AI の回答・消したコメントはいつも 0・false）。商品詳細と動画フィードのシートの両方に出る。
+- **需要ログには書かない**（コメントへの共感で、その商品・ジャンルを探している合図ではないため）。
+
+#### 値下げのお願い（2026-10-31 見直し）
+
+専用の「値下げをお願いする」ボタンは**作らない**（オーナー決定）。公開のコメントでの値下げのお願いは、どの商品でも投稿の前のチェックで止める。値下げ交渉を受け付けない商品は「受け付けない設定です」、相談できる商品は「出品者へのメッセージ（DM。非公開）で相談して」と出し、画面はメッセージの画面へのリンクを出す（DM の AI は「〇円まで」より低い希望をすでに断れる）。
