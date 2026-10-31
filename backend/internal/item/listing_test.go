@@ -472,3 +472,35 @@ func TestCreateItemWithAIJob(t *testing.T) {
 		t.Errorf("SourceAIJobID should be nil without aiJobId")
 	}
 }
+
+func TestUploadCoverPhotoAndVideoTogether(t *testing.T) {
+	// しゃべるだけ出品：画面は「表紙の写真（動画の 1 コマ）＋ 動画」を 1 回で頼む。動画は 100MB・長さつきで受け付け、
+	// complete のときに 100MB を超えていたら断る（写真の 10MB の上限は動画には当てはめない）
+	e := newTestEnv()
+	d := 42
+	ups, err := e.uc.RequestUploads(context.Background(), "uid-alice", []UploadFile{
+		{MediaType: MediaPhoto, ContentType: "image/jpeg", SizeBytes: 200_000},
+		{MediaType: MediaVideo, ContentType: "video/quicktime", SizeBytes: 60 << 20, DurationSec: &d},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cover, video := e.repo.media[ups[0].MediaID], e.repo.media[ups[1].MediaID]
+	if !strings.HasSuffix(cover.StoragePath, ".jpg") || !strings.HasSuffix(video.StoragePath, ".mov") ||
+		video.DurationSec == nil || *video.DurationSec != 42 || video.Type != MediaVideo {
+		t.Fatalf("media rows: %+v %+v", cover, video)
+	}
+
+	e.store.uploaded[video.StoragePath] = 60 << 20 // 写真の上限（10MB）より大きいが、動画なので OK
+	if _, err := e.uc.CompleteUpload(context.Background(), "uid-alice", ups[1].MediaID.String()); err != nil {
+		t.Fatalf("complete video: %v", err)
+	}
+	ups2, _ := e.uc.RequestUploads(context.Background(), "uid-alice",
+		[]UploadFile{{MediaType: MediaVideo, ContentType: "video/mp4", SizeBytes: 1, DurationSec: &d}})
+	e.store.uploaded[e.repo.media[ups2[0].MediaID].StoragePath] = maxVideoBytes + 1
+	_, err = e.uc.CompleteUpload(context.Background(), "uid-alice", ups2[0].MediaID.String())
+	var verr *ValidationError
+	if !errors.As(err, &verr) || verr.Fields["file"] != "too_large" {
+		t.Errorf("got %v, want file too_large", err)
+	}
+}
