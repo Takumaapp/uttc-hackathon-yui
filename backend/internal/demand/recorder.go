@@ -17,6 +17,7 @@ const (
 	EventLike           = "like"            // いいね（重み 2）
 	EventItemSave       = "item_save"       // 商品の保存（重み 3）
 	EventView           = "view"            // 商品を見た（重み 1）
+	EventComment        = "comment"         // 商品への公開の質問（重み 2。010。comment モジュールが書く）
 )
 
 // いいね・保存をどの画面から押したか（search_events.source）。
@@ -56,7 +57,7 @@ type SearchEvent struct {
 // ItemEvent は商品へのいいね・保存・閲覧を需要ログにするための中身（商品のジャンル）。
 type ItemEvent struct {
 	UserID       uuid.UUID
-	Type         string // EventLike / EventItemSave / EventView
+	Type         string // EventLike / EventItemSave / EventView / EventComment
 	Source       string // SourceSearch など。わからなければ ""
 	ItemID       uuid.UUID
 	CategoryCode string
@@ -171,7 +172,8 @@ func (r *Recorder) RecordItemEvent(ctx context.Context, ev ItemEvent) (bool, err
 		return false, err
 	}
 
-	if ev.Source == SourceFeed && ev.Type != EventView {
+	// 公開の質問（comment）は文字を打って書くもので偶然ではないので、フィードからでもそのまま数える
+	if ev.Source == SourceFeed && ev.Type != EventView && ev.Type != EventComment {
 		has, err := r.repo.HasGenreAffinity(ctx, ev.UserID, ev.ItemID, ev.CategoryCode, ev.ColorCode, r.now().Add(-feedAffinityWindow))
 		if err != nil {
 			return false, fmt.Errorf("check genre affinity: %w", err)
