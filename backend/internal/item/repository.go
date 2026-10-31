@@ -504,6 +504,10 @@ func (r *PostgresRepository) TouchView(ctx context.Context, itemID, userID uuid.
 	return newToday, err
 }
 
+func (r *PostgresRepository) AddFeedView(ctx context.Context, itemID, userID uuid.UUID) error {
+	return r.q.AddFeedView(ctx, itemdb.AddFeedViewParams{ItemID: itemID, UserID: userID})
+}
+
 func (r *PostgresRepository) ListReacted(ctx context.Context, kind string, userID uuid.UUID, cursor *Cursor, limit int) ([]Summary, error) {
 	arg := itemdb.ListReactedItemsParams{Kind: kind, UserID: userID, RowLimit: int32(limit)}
 	if cursor != nil {

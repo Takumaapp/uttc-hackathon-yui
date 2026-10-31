@@ -33,7 +33,9 @@ func (s *gsStore) GSURI(key string) string { return "gs://test-bucket/" + key }
 // tooLargeStore は手元の置き場所で、動画が 20MB を超えているときの偽物。
 type tooLargeStore struct{}
 
-func (tooLargeStore) Read(context.Context, string, int64) ([]byte, error) { return nil, storage.ErrTooLarge }
+func (tooLargeStore) Read(context.Context, string, int64) ([]byte, error) {
+	return nil, storage.ErrTooLarge
+}
 
 // addVideo は動画の行を置く。
 func (e *testEnv) addVideo(owner uuid.UUID, status string) uuid.UUID {

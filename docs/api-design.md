@@ -150,6 +150,7 @@
 | | `GET /items/{itemId}/demand` | ○（出品者のみ） | |
 | | `GET /feed/from-my-searches` | ○ | |
 | | `GET /feed/videos`（動画フィード） | △ | |
+| | `POST /items/{itemId}/views`（フィードで見た。閲覧数だけ） | ○ | |
 | いいね | `PUT /items/{itemId}/like` | ○ | ★ like |
 | | `DELETE /items/{itemId}/like` | ○ | |
 | | `GET /users/me/likes` | ○ | |
@@ -458,7 +459,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 
 #### `GET /items/{itemId}` — 商品詳細
 
-レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ ログイン中・他人の商品なら、応答のあとに閲覧数（`item_views`。同じ人は 1 回）を数え、その日はじめてなら `view` を記録する（3 章）。
+レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ ログイン中・他人の商品なら、応答の前に閲覧数（`item_views`。同じ人は 1 回）を数え、その日はじめてなら `view` を記録する（3 章）。
 
 ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`createdAt` も入る。スタンバイ品は `price`・`shippingMethod`・`listedAt` が null のことがある。`seller.reviewSummary` は reviews の数。
 
@@ -545,10 +546,20 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 - `fitsMe` は「身長が合う」（画面の「✓ あなたに合う」）。`posterUrl` は 1 枚目の写真（動画で出品したときは動画の 1 コマ）。
 - フィードから押すいいね・保存は `source: "feed"`（4.5・3 章：同じカテゴリ・同じ色の別の商品にも反応していたときだけ需要に数える）。
-- 閲覧数は数えない（閲覧だけを数える API がまだないため。`GET /items/{id}` は詳細を開いたときの閲覧と需要ログを書くので、フィードからは呼ばない。TODO）。AI 字幕・見どころも段階 2（TODO）。
+- 閲覧数は、2 秒見続けたら `POST /items/{itemId}/views` で数える（下）。AI 字幕・見どころは段階 2（TODO）。
 - 需要ログ（search_events）は記録しない。
 
 エラー：400（`limit` が範囲の外・`cursor` が壊れている / ほかの一覧のカーソル → `"cursor": "invalid"`）
+
+#### `POST /items/{itemId}/views` — 動画フィードで見た（閲覧数だけを数える。2026-10-31 追加）
+
+ログイン必須。ボディなし。成功は 204。
+
+- 閲覧数（item_views。同じ人は 1 回）だけを数え、需要ログ（view）は書かない。フィードは流れてくる物を見ているだけで、探した記録ではないため。
+- フィードだけで見た人の `last_viewed_at` は `-infinity` にしておく。あとで詳細（`GET /items/{id}`）を開けば、その日の view の需要ログがふつうに書かれる。
+- 自分の商品は数えない（何もせずに 204）。
+
+エラー：404（見られない商品・ない ID）、403 `USER_NOT_REGISTERED`
 
 ### 4.5 いいね・商品の保存
 

@@ -136,6 +136,7 @@ func run() error {
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
 	mux.Handle("PUT /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Like)))
 	mux.Handle("DELETE /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Unlike)))
+	mux.Handle("POST /api/items/{itemId}/views", requireAuth(http.HandlerFunc(itemHandler.FeedView)))
 	mux.Handle("PUT /api/items/{itemId}/save", requireAuth(http.HandlerFunc(itemHandler.Save)))
 	mux.Handle("DELETE /api/items/{itemId}/save", requireAuth(http.HandlerFunc(itemHandler.Unsave)))
 	mux.Handle("GET /api/users/me/likes", requireAuth(http.HandlerFunc(itemHandler.ListLikes)))

@@ -60,6 +60,8 @@ type Repository interface {
 	RemoveSave(ctx context.Context, userID, itemID uuid.UUID) error
 	// TouchView は「この人がこの商品を見た」を記録し、今日（日本時間）はじめてなら true。
 	TouchView(ctx context.Context, itemID, userID uuid.UUID) (newToday bool, err error)
+	// AddFeedView は動画フィードで見たことを記録する（閲覧数だけ。すでに見ていれば何もしない）。
+	AddFeedView(ctx context.Context, itemID, userID uuid.UUID) error
 	// ListReacted は、いいね（kind = like）・保存（kind = save）した商品を押した順に最大 limit 件返す。
 	ListReacted(ctx context.Context, kind string, userID uuid.UUID, cursor *Cursor, limit int) ([]Summary, error)
 }
@@ -89,8 +91,6 @@ type Usecase struct {
 	demand DemandDeps
 	// notifier は値下げの通知に使う（UseNotifier で渡す。nil なら通知しない）
 	notifier Notifier
-	// runAsync は需要ログの記録を応答のあとに回すためのもの（テストではその場で実行する）
-	runAsync func(func())
 	now      func() time.Time
 
 	// マスタはマイグレーションでしか変わらないので、最初に 1 回読んだら覚えておく（変えたらサーバーを再起動する）
@@ -100,7 +100,7 @@ type Usecase struct {
 
 func NewUsecase(repo Repository, users UserDirectory, store storage.Storage, aiJobs AIJobs) *Usecase {
 	return &Usecase{repo: repo, users: users, store: store, aiJobs: aiJobs,
-		runAsync: func(f func()) { go f() }, now: time.Now}
+		now: time.Now}
 }
 
 // MediaByIDs は写真・動画の行をそのまま返す（ない ID は結果に入らない）。
@@ -465,7 +465,7 @@ func (u *Usecase) GetItem(ctx context.Context, uid, itemID string) (Detail, erro
 	}
 
 	// 閲覧（api-design.md 3 章）：ログイン中で他人の商品なら、閲覧数（同じ人は 1 回）を数え、
-	// その日はじめてなら需要ログに view（重み 1）を書く。どちらも応答のあとに行う
+	// その日はじめてなら需要ログに view（重み 1）を書く（応答の前に書く。demand.go の record）
 	if viewerID != nil && !d.IsMine {
 		u.recordView(ctx, *viewerID, id)
 	}

@@ -419,6 +419,14 @@ SET last_viewed_at = now()
 WHERE v.last_viewed_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')
 RETURNING true AS new_today;
 
+-- name: AddFeedView :exec
+-- 動画フィードで 2 秒見たことを記録する（閲覧数だけ。需要ログは書かない）。すでに見ていれば何もしない。
+-- last_viewed_at は「今日はじめて詳細を見たか」の判定用なので、フィードだけで見た人は -infinity にしておく
+-- （あとで詳細を開けば、その日の view の需要ログが書かれる）。
+INSERT INTO item_views (item_id, user_id, last_viewed_at)
+VALUES (sqlc.arg(item_id), sqlc.arg(user_id), '-infinity')
+ON CONFLICT (item_id, user_id) DO NOTHING;
+
 -- name: ListReactedItems :many
 -- いいねした商品（kind = 'like'）・保存した商品（kind = 'save'）の一覧。押した順（新しい順）。
 -- 出品中と売り切れだけを出す（スタンバイに戻った・非表示の商品は出さない）。

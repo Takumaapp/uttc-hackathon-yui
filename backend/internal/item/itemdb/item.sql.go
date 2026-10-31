@@ -12,6 +12,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const addFeedView = `-- name: AddFeedView :exec
+INSERT INTO item_views (item_id, user_id, last_viewed_at)
+VALUES ($1, $2, '-infinity')
+ON CONFLICT (item_id, user_id) DO NOTHING
+`
+
+type AddFeedViewParams struct {
+	ItemID uuid.UUID
+	UserID uuid.UUID
+}
+
+// 動画フィードで 2 秒見たことを記録する（閲覧数だけ。需要ログは書かない）。すでに見ていれば何もしない。
+// last_viewed_at は「今日はじめて詳細を見たか」の判定用なので、フィードだけで見た人は -infinity にしておく
+// （あとで詳細を開けば、その日の view の需要ログが書かれる）。
+func (q *Queries) AddFeedView(ctx context.Context, arg AddFeedViewParams) error {
+	_, err := q.db.Exec(ctx, addFeedView, arg.ItemID, arg.UserID)
+	return err
+}
+
 const addLike = `-- name: AddLike :execrows
 INSERT INTO likes (user_id, item_id)
 VALUES ($1, $2)

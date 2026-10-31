@@ -9,8 +9,7 @@
 //   - 重ねる情報：タイトル・価格・サイズ／ブランド・合う身長、いいね・保存（source: "feed"）・質問する（DM）・詳しく見る・購入へ
 //
 // TODO(AI 字幕)：AI の字幕・見どころを重ねるのは段階 2（requirements.md）。
-// TODO(閲覧数)：2 秒見たら閲覧として数えたいが、閲覧だけを数える API はまだない（GET /items/{id} は詳細を開いたときの閲覧と
-// 需要ログ（view）も一緒に書くので、フィードからは呼ばない）。API ができたら、ここで 2 秒見続けたときに呼ぶ。
+//   - 2 秒見続けたら閲覧として数える（POST /items/{id}/views。閲覧数だけで、需要ログは書かない）。開いている間は 1 本 1 回
 // TODO(公開の質問・コメント)：まだないので、「質問する」は DM の画面を開く。
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -20,6 +19,10 @@ import { useReactions } from '../lib/reactions'
 import type { FeedItem, Page } from '../lib/types'
 
 const PAGE_SIZE = 10
+const VIEW_AFTER_MS = 2000 // これだけ見続けたら閲覧として数える
+
+// もう閲覧として送った商品（ページを開いている間は同じ商品を何度も送らない。サーバー側でも同じ人は 1 回）
+const viewed = new Set<string>()
 
 function fetchFeed(cursor: string | null): Promise<Page<FeedItem>> {
   const q = new URLSearchParams({ limit: String(PAGE_SIZE) })
@@ -185,6 +188,18 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
       }
     })
   }, [active, muted, load, onMutedByBrowser])
+
+  // 2 秒見続けたら閲覧として数える（途中で次の動画に移ったら数えない）
+  useEffect(() => {
+    if (!active || viewed.has(item.id)) return
+    const t = window.setTimeout(() => {
+      viewed.add(item.id)
+      api<void>('POST', `/items/${item.id}/views`).catch(() => {
+        viewed.delete(item.id) // 送れなかったら、次に見たときにまた送る
+      })
+    }, VIEW_AFTER_MS)
+    return () => window.clearTimeout(t)
+  }, [active, item.id])
 
   function tap() {
     onToggleSound()

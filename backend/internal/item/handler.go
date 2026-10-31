@@ -345,6 +345,20 @@ func (h *Handler) Unsave(w http.ResponseWriter, r *http.Request) {
 	h.react(w, r, func(uid, itemID string, _ ReactionInput) (any, error) { return h.uc.Unsave(r.Context(), uid, itemID) })
 }
 
+// FeedView は POST /api/items/{itemId}/views（動画フィードで 2 秒見た。閲覧数だけを数える）。成功は 204。
+func (h *Handler) FeedView(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	if err := h.uc.RecordFeedView(r.Context(), uid, r.PathValue("itemId")); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // react はいいね・保存の 4 つの API に共通の手順（ログインの確認・ボディの読み取り・エラーの変換）。
 func (h *Handler) react(w http.ResponseWriter, r *http.Request, do func(uid, itemID string, in ReactionInput) (any, error)) {
 	uid, ok := auth.UID(r.Context())
