@@ -2963,3 +2963,26 @@ dl {
   flex: 1;
   gap: 12px;
 }
+.cm-like {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cm-like[aria-pressed='true'] {
+  color: var(--hot);
+}
+.cm-like.mine {
+  cursor: default;
+}

@@ -3,9 +3,10 @@
 //
 //   - 質問を新しい順に並べ、その下に返信（出品者の返信・AIの回答）を古い順に出す。「もっと見る」で前の質問を読む
 //   - 書くと、サーバーが投稿の前にチェックする（連絡先・外部での取引・値下げのお願い・乱暴な言葉は 422 で止まる）。
-//     止まったら理由をやさしい文で出し、値下げなら「値下げをお願いする」（DM）へ案内する
+//     止まったら理由をやさしい文で出す。値下げを相談できる商品への値下げのお願いなら、出品者へのメッセージ（DM。非公開）へのリンクも出す
 //   - 買い手の質問は、説明文などから答えられれば、同じ応答で「AIの回答」が返ってくる（待っている間は「AIが確認しています」）
 //   - 出品者は質問に返信でき、自分の商品のコメントを消せる。書いた人は自分のコメントを消せる。だれでも通報できる
+//   - 人が書いたコメントにはいいねできる（自分のコメント・AI の回答・消したコメントはできない。需要ログには書かない）
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../lib/api'
@@ -13,8 +14,8 @@ import {
   agoLabel,
   COMMENT_MAX,
   deleteComment,
-  discountDmPath,
   fetchComments,
+  likeComment,
   postComment,
   reportComment,
 } from '../lib/comments'
@@ -89,7 +90,7 @@ export function CommentPanel({ itemId, isMine, canPost, source, pageSize = 5, on
     } else {
       setItems((prev) => [{ ...c, replies: c.replies ?? (ai ? [ai] : []) }, ...prev])
     }
-    setCount((n) => n + 1 + (ai ? 1 : 0))
+    setCount((n) => n + 1) // 数は人が書いたものだけ（AI の回答は数えない。サーバーと同じ）
   }
 
   return (
@@ -219,6 +220,7 @@ function CommentRow({ c, onChanged }: { c: ItemComment; onChanged: () => void })
         </div>
         <p className="cm-text">{c.body}</p>
         {ai && <p className="cm-ainote">商品の説明などから回答しました。出品者の回答もお待ちください</p>}
+        {!ai && <LikeButton c={c} />}
         {menu && (
           <div className="cm-menu">
             {!c.mine && (
@@ -347,9 +349,9 @@ function Composer({ itemId, isMine, source, parent, onAdded, onCancel }: Compose
               >
                 書き直す
               </button>
-              {rejected.reason === 'use_discount_button' && (
-                <Link to={discountDmPath(itemId)} className="btn primary sm">
-                  値下げをお願いする
+              {rejected.reason === 'discount_ask_privately' && (
+                <Link to={`/items/${itemId}/dm`} className="btn primary sm">
+                  出品者にメッセージで相談する
                 </Link>
               )}
             </div>
@@ -357,5 +359,51 @@ function Composer({ itemId, isMine, source, parent, onAdded, onCancel }: Compose
         </div>
       )}
     </div>
+  )
+}
+
+/** コメントへのいいね。自分のコメントは数だけ（押せない）。押したらすぐ見た目を変え、失敗したら戻す */
+function LikeButton({ c }: { c: ItemComment }) {
+  const [liked, setLiked] = useState(c.likedByMe)
+  const [count, setCount] = useState(c.likeCount)
+  const [busy, setBusy] = useState(false)
+
+  async function toggle() {
+    if (busy) return
+    const next = !liked
+    setBusy(true)
+    setLiked(next)
+    setCount((n) => n + (next ? 1 : -1))
+    try {
+      const r = await likeComment(c.id, next)
+      setLiked(r.liked)
+      setCount(r.likeCount)
+    } catch (err) {
+      setLiked(!next)
+      setCount((n) => n + (next ? -1 : 1))
+      showToast(err instanceof Error ? err.message : 'いいねできませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (c.mine) {
+    return (
+      <span className="cm-like mine" aria-label={`いいね ${count}件`}>
+        <span aria-hidden="true">♡</span> {count}
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className="cm-like"
+      aria-pressed={liked}
+      aria-label={`このコメントにいいね（${count}件）`}
+      disabled={busy}
+      onClick={() => void toggle()}
+    >
+      <span aria-hidden="true">{liked ? '♥' : '♡'}</span> {count}
+    </button>
   )
 }

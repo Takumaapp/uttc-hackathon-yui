@@ -3,7 +3,6 @@
 //   /items/:itemId/dm      … 商品詳細の「出品者にメッセージ」から。スレッドがまだなければ、最初のメッセージを送ったときに作る
 //                            （空のスレッドを作らないため）。すでにあれば /dm/:threadId に置きかえる
 // 開いている間は 5 秒ごとに新しいメッセージだけ（after）を読みに行く。
-// ?text=… があれば入力欄に下書きとして入れる（商品詳細の「値下げをお願いする」から。送るのは本人）。
 // TODO(WebSocket): 段階2 で WebSocket（api-design.md 5 章の dm.message）に置きかえ、定期的な読み込みをやめる。
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -49,7 +48,6 @@ export function DmChatScreen({ me }: { me: Me }) {
 
 function NewChat({ itemId }: { itemId: string }) {
   const navigate = useNavigate()
-  const prefill = new URLSearchParams(useLocation().search).get('text') ?? '' // 値下げのお願いなどの下書き
   const [header, setHeader] = useState<Header | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -60,7 +58,7 @@ function NewChat({ itemId }: { itemId: string }) {
       const threads = await threadsForItem(itemId)
       const mine = threads.find((t) => t.myRole === 'buyer')
       if (mine) {
-        if (alive) navigate(`/dm/${mine.id}${window.location.search}`, { replace: true }) // 下書き（?text=）も引きつぐ
+        if (alive) navigate(`/dm/${mine.id}`, { replace: true })
         return
       }
       const { item } = await api<ItemResponse>('GET', `/items/${itemId}`)
@@ -101,7 +99,7 @@ function NewChat({ itemId }: { itemId: string }) {
               メッセージは買い手（あなた）からだけ始められます。出品者から先に連絡が来ることはありません。
             </p>
           </div>
-          <Composer onSend={send} initialText={prefill} />
+          <Composer onSend={send} />
         </>
       )}
     </ChatLayout>
@@ -122,7 +120,6 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
   const [aiStatus, setAiStatus] = useState<{ after: string; state: 'checking' | 'none' } | null>(null)
   const location = useLocation()
   const askAiFor = (location.state as ChatState | null)?.askAiFor
-  const prefill = new URLSearchParams(location.search).get('text') ?? '' // 値下げのお願いなどの下書き
 
   const markRead = useCallback(() => {
     api<void>('POST', `/dm-threads/${threadId}/read`).catch(() => {
@@ -325,7 +322,7 @@ function ThreadChat({ me, threadId }: { me: Me; threadId: string }) {
             )}
             <div ref={endRef} />
           </div>
-          <Composer onSend={send} initialText={prefill} />
+          <Composer onSend={send} />
         </>
       )}
     </ChatLayout>
@@ -356,9 +353,8 @@ function ChatLayout({ header, error, children }: { header: Header | null; error:
 }
 
 /** 入力欄。パソコンでは Enter で送信・Shift+Enter で改行。スマホでは Enter は改行で、送信はボタン */
-/** initialText は入力欄に最初から入れておく下書き（商品詳細の「値下げをお願いする」から。送るのは本人） */
-function Composer({ onSend, initialText = '' }: { onSend: (body: string) => Promise<void>; initialText?: string }) {
-  const [text, setText] = useState(initialText)
+function Composer({ onSend }: { onSend: (body: string) => Promise<void> }) {
+  const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const body = text.trim()

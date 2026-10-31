@@ -1,6 +1,6 @@
 // 動画フィードの「質問」：下からせり上がるシートで、公開の「質問・コメント」を出す（docs/wireframe の openComments）。
 // 中身は商品詳細と同じ CommentPanel。出品者だけに聞きたいときのために、DM への入口も残す。
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { CommentPanel } from './CommentPanel'
@@ -8,11 +8,20 @@ import { CommentPanel } from './CommentPanel'
 type Props = {
   itemId: string
   onClose: () => void
+  /** 数が変わったら知らせる（フィードの「質問」ボタンの数を合わせる） */
+  onCount?: (n: number) => void
 }
 
-export function CommentSheet({ itemId, onClose }: Props) {
+export function CommentSheet({ itemId, onClose, onCount }: Props) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const [count, setCount] = useState<number | null>(null)
+  const changed = useCallback(
+    (n: number) => {
+      setCount(n)
+      onCount?.(n)
+    },
+    [onCount],
+  )
 
   // 開いたらシートにフォーカス、Esc で閉じる、後ろの画面はスクロールさせない（FilterSheet と同じ）
   useEffect(() => {
@@ -42,7 +51,7 @@ export function CommentSheet({ itemId, onClose }: Props) {
         </div>
         <div className="sheet-body">
           {/* フィードには自分の出品は出ないので、見ている人はいつも出品者以外 */}
-          <CommentPanel itemId={itemId} isMine={false} canPost source="feed" pageSize={20} onCount={setCount} />
+          <CommentPanel itemId={itemId} isMine={false} canPost source="feed" pageSize={20} onCount={changed} />
           <Link to={`/items/${itemId}/dm`} className="btn ghost block">
             出品者だけに聞く（非公開のメッセージ）
           </Link>

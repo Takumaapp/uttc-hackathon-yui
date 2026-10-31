@@ -158,6 +158,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
   const [broken, setBroken] = useState(false) // 動画を読み込めなかった（ファイルがない・形式が読めない）
   const r = useReactions(item, 'feed')
   const [commentsOpen, setCommentsOpen] = useState(false) // 質問・コメントのシートを開いている（その間は動画を止める）
+  const [commentCount, setCommentCount] = useState(item.commentCount) // 「質問」ボタンの数（シートで書いたら合わせる）
   const playing = active && !commentsOpen
   const closeComments = useCallback(() => setCommentsOpen(false), [])
 
@@ -290,13 +291,13 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
               type="button"
               className="reel-act ask"
               aria-haspopup="dialog"
-              aria-label="質問・コメント（みんなに公開）"
+              aria-label={`質問・コメント（みんなに公開。${commentCount}件）`}
               onClick={() => setCommentsOpen(true)}
             >
               <span className="bub" aria-hidden="true">
                 <ChatIcon />
               </span>
-              質問
+              <span aria-hidden="true">質問 {commentCount}</span>
             </button>
           </div>
         </div>
@@ -309,7 +310,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
           </Link>
         </div>
       </div>
-      {commentsOpen && <CommentSheet itemId={item.id} onClose={closeComments} />}
+      {commentsOpen && <CommentSheet itemId={item.id} onClose={closeComments} onCount={setCommentCount} />}
     </article>
   )
 }

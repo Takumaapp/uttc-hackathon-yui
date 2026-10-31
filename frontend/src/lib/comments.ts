@@ -26,11 +26,9 @@ export function reportComment(id: string): Promise<void> {
   return api<void>('POST', `/comments/${id}/report`)
 }
 
-/** 値下げのお願いの DM を開く URL（入力欄に下書きを入れておく。送るのは本人） */
-export function discountDmPath(itemId: string, threadId?: string): string {
-  const text = '値下げのご相談です。いくらまでならお値下げいただけますか？'
-  const base = threadId ? `/dm/${threadId}` : `/items/${itemId}/dm`
-  return `${base}?text=${encodeURIComponent(text)}`
+/** コメントにいいねする・外す（自分のコメント・AI の回答はできない。需要ログには書かない） */
+export function likeComment(id: string, on: boolean): Promise<{ liked: boolean; likeCount: number }> {
+  return api<{ liked: boolean; likeCount: number }>(on ? 'PUT' : 'DELETE', `/comments/${id}/like`)
 }
 
 /** 「3分前」「2時間前」「10/28」のような短い時刻 */
