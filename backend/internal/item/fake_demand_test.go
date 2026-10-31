@@ -89,6 +89,15 @@ func (f *fakeRepository) TouchView(_ context.Context, itemID, userID uuid.UUID) 
 	return true, nil
 }
 
+// AddFeedView は閲覧数だけを 1 にする（すでに見ていればそのまま。「今日見た」の印はつけない）。
+func (f *fakeRepository) AddFeedView(_ context.Context, itemID, userID uuid.UUID) error {
+	k := reactionKey{userID, itemID}
+	if f.reactions().views[k] == 0 {
+		f.reactions().views[k] = 1
+	}
+	return nil
+}
+
 func (f *fakeRepository) ListReacted(_ context.Context, kind string, userID uuid.UUID, _ *Cursor, limit int) ([]Summary, error) {
 	set := f.reactions().likes
 	if kind == reactionSave {
@@ -151,4 +160,10 @@ type fakeProfiles map[uuid.UUID]struct {
 func (f fakeProfiles) BodyProfile(_ context.Context, id uuid.UUID) (*int, string, bool, error) {
 	p, ok := f[id]
 	return p.height, p.gender, ok, nil
+}
+
+// VideoFeed は動画フィードの偽物。feed に置いた行を、渡された条件ごと覚えて返す。
+func (f *fakeRepository) VideoFeed(_ context.Context, p FeedParams) ([]feedRow, error) {
+	f.lastFeed = p
+	return f.feed[:min(len(f.feed), p.Limit)], nil
 }

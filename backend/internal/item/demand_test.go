@@ -17,7 +17,6 @@ func demandEnv() (*testEnv, *fakeRecorder, *fakeNormalizer) {
 	e := newTestEnv()
 	rec, norm := &fakeRecorder{}, &fakeNormalizer{}
 	e.uc.UseDemand(DemandDeps{Recorder: rec, Normalizer: norm, Profiles: fakeProfiles{}})
-	e.uc.runAsync = func(f func()) { f() }
 	return e, rec, norm
 }
 
@@ -251,6 +250,41 @@ func TestViewIsCountedOncePerDayAndNotForOwner(t *testing.T) {
 	}
 	if n := e.repo.reactions().views[reactionKey{e.alice, created.ID}]; n != 0 {
 		t.Error("the owner's own views must not be counted")
+	}
+}
+
+func TestFeedViewCountsViewsOnlyWithoutDemand(t *testing.T) {
+	e, rec, _ := demandEnv()
+	listed := e.addTarget(e.alice, StatusListed)
+	standby := e.addTarget(e.alice, StatusStandby)
+
+	for i := 0; i < 2; i++ {
+		if err := e.uc.RecordFeedView(context.Background(), "uid-bob", listed.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := e.repo.reactions().views[reactionKey{e.bob, listed}]; n != 1 {
+		t.Errorf("views = %d, want 1", n)
+	}
+	if len(rec.items) != 0 {
+		t.Errorf("feed views must not write demand logs: %+v", rec.items)
+	}
+	// フィードで見たあとでも、その日に詳細を開けば view の需要ログが書かれる
+	if e.repo.reactions().viewDay[reactionKey{e.bob, listed}] {
+		t.Error("a feed view must not mark 'viewed today'")
+	}
+
+	// 自分の商品は数えない（成功）。見られない商品・ない ID は 404
+	if err := e.uc.RecordFeedView(context.Background(), "uid-alice", listed.String()); err != nil {
+		t.Errorf("own item: %v", err)
+	}
+	if n := e.repo.reactions().views[reactionKey{e.alice, listed}]; n != 0 {
+		t.Error("the owner's own feed views must not be counted")
+	}
+	for _, id := range []string{standby.String(), "abc"} {
+		if err := e.uc.RecordFeedView(context.Background(), "uid-bob", id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", id, err)
+		}
 	}
 }
 

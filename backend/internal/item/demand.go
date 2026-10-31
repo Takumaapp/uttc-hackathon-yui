@@ -16,7 +16,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/user"
 )
 
-// recordTimeout は需要ログを 1 回書くときの上限（応答のあとに行うので、画面は待たない）。
+// recordTimeout は需要ログを 1 回書くときの上限（応答の前に書くので、遅いときも画面を長く待たせない）。
 const recordTimeout = 3 * time.Second
 
 // DemandRecorder は需要ログを書くもの。search_events の持ち主は demand なので、item はこの小さなインターフェースで頼む
@@ -148,24 +148,23 @@ func searchEventOf(userID uuid.UUID, p SearchParams, total int) demand.SearchEve
 	}
 }
 
-// background は f を応答のあとに（別の goroutine で）動かす。リクエストが終わっても止まらないよう、
-// 取り消しを外した context に上限時間をつけて渡す。失敗はログに出すだけ（需要ログは「あると良い」もの）。
-func (u *Usecase) background(ctx context.Context, what string, f func(ctx context.Context) error) {
-	bg := context.WithoutCancel(ctx)
-	u.runAsync(func() {
-		c, cancel := context.WithTimeout(bg, recordTimeout)
-		defer cancel()
-		if err := f(c); err != nil {
-			slog.WarnContext(c, "demand log failed", "what", what, "err", err)
-		}
-	})
+// record は需要ログ・閲覧数を、応答を返す前に書く。応答のあとに別の goroutine で書くと、Cloud Run は
+// 応答のあと CPU をほぼ止めるので途中で切れることがある（DM の AI 回答で起きたのと同じ）。
+// 速い DB の書き込みだけなので待たせても数ミリ秒。上限時間をつけ、失敗はログに出すだけ
+// （需要ログは「あると良い」もの。探す・見る操作そのものは失敗させない）。
+func (u *Usecase) record(ctx context.Context, what string, f func(ctx context.Context) error) {
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
+	if err := f(c); err != nil {
+		slog.WarnContext(c, "demand log failed", "what", what, "err", err)
+	}
 }
 
 func (u *Usecase) recordSearch(ctx context.Context, ev demand.SearchEvent) {
 	if u.demand.Recorder == nil {
 		return
 	}
-	u.background(ctx, "search", func(c context.Context) error {
+	u.record(ctx, "search", func(c context.Context) error {
 		_, err := u.demand.Recorder.RecordSearch(c, ev)
 		return err
 	})
@@ -173,7 +172,7 @@ func (u *Usecase) recordSearch(ctx context.Context, ev demand.SearchEvent) {
 
 // recordView は閲覧数を数え（同じ人は 1 回）、その日はじめて見たなら需要ログに view を書く。
 func (u *Usecase) recordView(ctx context.Context, viewerID, itemID uuid.UUID) {
-	u.background(ctx, "view", func(c context.Context) error {
+	u.record(ctx, "view", func(c context.Context) error {
 		newToday, err := u.repo.TouchView(c, itemID, viewerID)
 		if err != nil || !newToday || u.demand.Recorder == nil {
 			return err
@@ -191,10 +190,31 @@ func (u *Usecase) recordItemEvent(ctx context.Context, ev demand.ItemEvent) {
 	if u.demand.Recorder == nil {
 		return
 	}
-	u.background(ctx, ev.Type, func(c context.Context) error {
+	u.record(ctx, ev.Type, func(c context.Context) error {
 		_, err := u.demand.Recorder.RecordItemEvent(c, ev)
 		return err
 	})
+}
+
+// RecordFeedView は動画フィードで 2 秒見たことを数える（POST /api/items/{itemId}/views）。
+// 閲覧数だけを数え、需要ログは書かない（フィードは流れてくる物を見ているだけで、探した記録ではないため）。
+// 自分の商品は数えない（何もせずに成功）。見られない商品は 404。
+func (u *Usecase) RecordFeedView(ctx context.Context, uid, itemID string) error {
+	userID, err := u.userID(ctx, uid)
+	if err != nil {
+		return err
+	}
+	id, t, err := u.reactionTarget(ctx, userID, itemID, false, nil)
+	if err != nil {
+		return err
+	}
+	if t.SellerID == userID {
+		return nil
+	}
+	if err := u.repo.AddFeedView(ctx, id, userID); err != nil {
+		return fmt.Errorf("add feed view: %w", err)
+	}
+	return nil
 }
 
 func itemEventOf(userID, itemID uuid.UUID, eventType, source string, t ReactionTarget) demand.ItemEvent {

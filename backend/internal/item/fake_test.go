@@ -28,6 +28,9 @@ type fakeRepository struct {
 	react   *fakeReactions       // いいね・保存・閲覧（fake_demand_test.go）
 	// dropRecipients は値下げの通知の送り先（PriceDropRecipients が返す）
 	dropRecipients []PriceDropRecipient
+	// 動画フィード（VideoFeed）用：返す行と、頼まれた条件
+	feed     []feedRow
+	lastFeed FeedParams
 }
 
 func newFakeRepository() *fakeRepository {

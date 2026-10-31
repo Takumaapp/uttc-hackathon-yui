@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-31（動画で出品：しゃべるだけ出品を同期の API に） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-31（動画で出品：しゃべるだけ出品を同期の API に／動画フィード `GET /feed/videos`） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -149,6 +149,8 @@
 | | `GET /users/me/items` | ○ | |
 | | `GET /items/{itemId}/demand` | ○（出品者のみ） | |
 | | `GET /feed/from-my-searches` | ○ | |
+| | `GET /feed/videos`（動画フィード） | △ | |
+| | `POST /items/{itemId}/views`（フィードで見た。閲覧数だけ） | ○ | |
 | いいね | `PUT /items/{itemId}/like` | ○ | ★ like |
 | | `DELETE /items/{itemId}/like` | ○ | |
 | | `GET /users/me/likes` | ○ | |
@@ -457,7 +459,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 
 #### `GET /items/{itemId}` — 商品詳細
 
-レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ ログイン中・他人の商品なら、応答のあとに閲覧数（`item_views`。同じ人は 1 回）を数え、その日はじめてなら `view` を記録する（3 章）。
+レスポンス：`{ "item": ItemDetail }`。スタンバイ品・停止中の商品は出品者本人にしか見えない（他人には 404）。非表示にした商品（`hidden_at`）は本人にも 404。★ ログイン中・他人の商品なら、応答の前に閲覧数（`item_views`。同じ人は 1 回）を数え、その日はじめてなら `view` を記録する（3 章）。
 
 ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`createdAt` も入る。スタンバイ品は `price`・`shippingMethod`・`listedAt` が null のことがある。`seller.reviewSummary` は reviews の数。
 
@@ -514,6 +516,50 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
                "becauseOf": { "label": "ブラック・ジャケット・170cm前後", "searchedAt": "2026-10-20T10:00:00Z" } } ],
   "nextCursor": null }
 ```
+
+#### `GET /feed/videos?limit=10&cursor=...` — 動画フィード（ホームの「動画で探す」。2026-10-31 追加）
+
+出品中で動画のある商品を、リール・ショートのように 1 本ずつ流すための一覧。`GET /items` の ItemSummary には動画の URL がなく、並び順も検索とは違うので、専用の API にした。**見ている人の出品は出さない**。
+
+並び順：**見ている人に合う商品が先** → 新しい順（出品時刻）→ ID。合う点数（0〜2）は次の合計：
+
+| 点 | 条件 |
+| --- | --- |
+| 1 | 対象が合う：商品が男女兼用か、本人の好み（プロフィールの性別。男性→メンズ・女性→レディース）と同じ。好みが「どちらも」・未ログインなら全部 1 |
+| 1 | 身長が合う：本人の身長が「合う身長の幅 ±5cm」に入る（幅のない商品・身長が未登録・未ログインは 0） |
+
+点数は見ている人だけで決まり時間で変わらないので、カーソル（keyset）には「点数・出品時刻・ID」を入れる。`limit` は 1〜20（既定 10）。
+
+```json
+// レスポンス 200
+{ "items": [ { "id": "i-1", "title": "デニム シャツジャケット", "price": 4800,
+               "brand": "KARAKU", "sizeLabel": "L", "genderTarget": "mens",
+               "fitHeight": { "min": 170, "max": 180 },
+               "video": { "url": "https://storage.googleapis.com/<bucket>/media/u-1/m-9.mp4", "durationSec": 24 },
+               "posterUrl": "https://storage.googleapis.com/<bucket>/media/u-1/m-1.jpg",
+               "seller": { "displayName": "たくま" },
+               "likeCount": 3, "likedByMe": false, "savedByMe": false,
+               "fitsMe": true,
+               "listedAt": "2026-10-31T03:00:00Z" } ],
+  "nextCursor": "eyJ..." }
+```
+
+- `fitsMe` は「身長が合う」（画面の「✓ あなたに合う」）。`posterUrl` は 1 枚目の写真（動画で出品したときは動画の 1 コマ）。
+- フィードから押すいいね・保存は `source: "feed"`（4.5・3 章：同じカテゴリ・同じ色の別の商品にも反応していたときだけ需要に数える）。
+- 閲覧数は、2 秒見続けたら `POST /items/{itemId}/views` で数える（下）。AI 字幕・見どころは段階 2（TODO）。
+- 需要ログ（search_events）は記録しない。
+
+エラー：400（`limit` が範囲の外・`cursor` が壊れている / ほかの一覧のカーソル → `"cursor": "invalid"`）
+
+#### `POST /items/{itemId}/views` — 動画フィードで見た（閲覧数だけを数える。2026-10-31 追加）
+
+ログイン必須。ボディなし。成功は 204。
+
+- 閲覧数（item_views。同じ人は 1 回）だけを数え、需要ログ（view）は書かない。フィードは流れてくる物を見ているだけで、探した記録ではないため。
+- フィードだけで見た人の `last_viewed_at` は `-infinity` にしておく。あとで詳細（`GET /items/{id}`）を開けば、その日の view の需要ログがふつうに書かれる。
+- 自分の商品は数えない（何もせずに 204）。
+
+エラー：404（見られない商品・ない ID）、403 `USER_NOT_REGISTERED`
 
 ### 4.5 いいね・商品の保存
 

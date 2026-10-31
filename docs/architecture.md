@@ -155,7 +155,7 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 ## 追記（2026-10-30）：需要の PR で決めたこと
 
 - **需要ログを書く**：demand の `Recorder`（`RecordSearch`・`RecordItemEvent`）。item は小さなインターフェース `item.DemandRecorder` で呼ぶ（きまり 1・2）。「需要に含めない」・身長と対象の補い方・フィードからのいいねの判定は Recorder（demand）の中、「ログイン中・何か条件がある・1 ページ目か」は item の usecase が決める。
-- **検索を遅くしない**：需要ログ・閲覧数の記録は、item の usecase が**応答のあとに別の goroutine で**行う（`context.WithoutCancel` ＋ 3 秒の打ち切り。失敗はログだけ）。テストでは `runAsync` を差し替えてその場で実行する。
+- **需要ログを取りこぼさない**：需要ログ・閲覧数の記録は、item の usecase が**応答を返す前に**行う（`context.WithoutCancel` ＋ 3 秒の打ち切り。失敗はログだけで、探す・見る操作は失敗させない）。速い DB の書き込みだけなので待ち時間は数ミリ秒。2026-10-31 まで応答のあとの goroutine で書いていたが、Cloud Run は応答のあと CPU をほぼ止めるのでやめた（DM の AI 回答と同じ理由）。
 - **キーワードの正規化**：ai モジュールの `Normalizer`（ルール → キャッシュ → Gemini 2 秒）。Gemini を呼ぶので ai に置いた。**依存の向きは ai → item のまま**にするため、item は `item.KeywordNormalizer` インターフェースだけを知り、main.go が作ったあとに `itemUsecase.UseDemand(...)` で渡す（NewUsecase の引数は増やさない）。正規化の結果の型（`item.Normalization`）は item に置く（ai が item を import してよい向きなので）。マスタ（カテゴリ・色・素材）は ai の SQL が読む（読み取り専用の共通の表）。
 - **`platform/gemini`**：`Request.Fast`（考える量を最小 `MINIMAL` にする）を足した。正規化のように検索の途中で待たせたくない短い仕事に使う。手元の計測で 1 回 0.8〜1.7 秒・入力約 1,000 トークン・出力約 30 トークン。
 - **demand → user**：demand は `user.User`（身長・性別・オプトアウト）を `demand.Users` インターフェースで読む（user の usecase に `UserByID`・`UserByFirebaseUID` を足した）。性別 → 対象の変換は `user.TargetForGender` 1 か所（その他・回答しない → nil ＝「どちらも」）。
