@@ -104,6 +104,34 @@ func TestBuildCallPutsImagesBeforePrompt(t *testing.T) {
 	}
 }
 
+func TestBuildCallPassesFilesByURI(t *testing.T) {
+	// 動画は gs:// の場所のまま渡す（Go はダウンロードしない）。画像 → ファイル → 指示の順
+	contents, _ := buildCall(Request{Prompt: "p", Images: []Image{{MIMEType: "image/jpeg", Data: []byte{1}}},
+		Files: []File{{URI: "gs://b/media/u/m.mp4", MIMEType: "video/mp4"}}})
+	parts := contents[0].Parts
+	if len(parts) != 3 || parts[0].InlineData == nil || parts[1].FileData == nil ||
+		parts[1].FileData.FileURI != "gs://b/media/u/m.mp4" || parts[1].FileData.MIMEType != "video/mp4" || parts[2].Text != "p" {
+		t.Errorf("parts: %+v", parts)
+	}
+}
+
+func TestGenerateJSONUsesRequestTimeout(t *testing.T) {
+	// Request.Timeout を付けたら、30 秒（ここでは 1 秒）ではなくその長さで打ち切る
+	var got time.Duration
+	c := &Client{model: "test-model", timeout: time.Second, wait: time.Millisecond}
+	c.generate = func(ctx context.Context, _ string, _ []*genai.Content, _ *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+		dl, _ := ctx.Deadline()
+		got = time.Until(dl)
+		return okResponse(`{}`), nil
+	}
+	if _, err := c.GenerateJSON(context.Background(), Request{Prompt: "p", Timeout: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	if got < 50*time.Second {
+		t.Errorf("deadline = %v, want about 1m", got)
+	}
+}
+
 func TestBuildCallHasNoTools(t *testing.T) {
 	// GenerateJSON（下書き・DM の自動回答・価格提案）はウェブを検索しない。検索は SearchWeb だけ
 	_, config := buildCall(Request{Prompt: "p"})

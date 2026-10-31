@@ -112,3 +112,10 @@ func (g *GCS) Read(ctx context.Context, key string, maxBytes int64) ([]byte, err
 func (g *GCS) PublicURL(key string) string {
 	return "https://storage.googleapis.com/" + g.bucket + "/" + (&url.URL{Path: key}).EscapedPath()
 }
+
+// GSURI は gs://バケット/場所 の形の住所（動画を Gemini に渡すため。Go はダウンロードしない）。
+// Vertex AI がこの住所からファイルを読む（バケットは読み取りが公開なので、追加の権限はいらない）。
+// Local にはこのメソッドがない（ai モジュールは「GSURI があるか」で、場所を渡すか中身を渡すかを決める）。
+func (g *GCS) GSURI(key string) string {
+	return "gs://" + g.bucket + "/" + key
+}

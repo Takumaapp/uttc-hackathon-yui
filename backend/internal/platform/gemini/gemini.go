@@ -4,7 +4,7 @@
 //
 //   - 認証：Application Default Credentials（Cloud Run ならサービスアカウント、
 //     手元なら `gcloud auth application-default login`）。鍵ファイルはいらない
-//   - 1 回の呼び出しは 30 秒で打ち切る（attemptTimeout）
+//   - 1 回の呼び出しは 30 秒で打ち切る（attemptTimeout）。動画のように長くかかるものは Request.Timeout で延ばす
 //   - 混み合っている・一時的な失敗（429・500・502・503・504）なら 1 回だけやり直す
 //
 // 使う側（ai モジュール）は Generator インターフェースだけを知っているので、テストでは偽物に差し替えられる。
@@ -26,10 +26,17 @@ const (
 	retryWait      = 1 * time.Second  // やり直す前に少し待つ
 )
 
-// Image は Gemini に渡す画像 1 枚。
+// Image は Gemini に中身（バイト）ごと渡すファイル 1 つ。ふつうは画像だが、手元の開発では小さな動画もこれで渡す。
 type Image struct {
-	MIMEType string // image/jpeg など
+	MIMEType string // image/jpeg・video/mp4 など
 	Data     []byte
+}
+
+// File は Cloud Storage に置いたファイル（動画など）を、gs://バケット/場所 のまま渡すもの。
+// Go はダウンロードせず、Vertex AI が直接読む（大きな動画をサーバーのメモリに載せないため）。
+type File struct {
+	URI      string // gs://... の場所
+	MIMEType string // video/mp4 など
 }
 
 // Request は 1 回の呼び出しで渡すもの。
@@ -37,9 +44,12 @@ type Request struct {
 	System string         // システムの指示（役割・ルール）
 	Prompt string         // ユーザーとしての指示
 	Images []Image        // 画像（指示の前に並べる）
+	Files  []File         // Cloud Storage のファイル（画像のあと・指示の前に並べる）
 	Schema map[string]any // 返してほしい JSON の形（JSON Schema）。enum で選択肢を絞れる
 	// Fast は「ほとんど考えさせず、すぐ答えてもらう」（キーワードの正規化のように、検索の途中で待たせたくない短い仕事用）
 	Fast bool
+	// Timeout は 1 回の呼び出しの上限。0 なら 30 秒（attemptTimeout）。動画の解析のように長くかかるものだけ延ばす
+	Timeout time.Duration
 }
 
 // Result は Gemini の答え。
@@ -97,14 +107,18 @@ func (c *Client) Model() string { return c.model }
 func (c *Client) GenerateJSON(ctx context.Context, req Request) (Result, error) {
 	contents, config := buildCall(req)
 
-	res, err := c.attempt(ctx, contents, config)
+	timeout := c.timeout
+	if req.Timeout > 0 {
+		timeout = req.Timeout
+	}
+	res, err := c.attempt(ctx, contents, config, timeout)
 	if err != nil && isTransient(err) && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return Result{}, ctx.Err()
 		case <-time.After(c.wait):
 		}
-		res, err = c.attempt(ctx, contents, config)
+		res, err = c.attempt(ctx, contents, config, timeout)
 	}
 	if err != nil {
 		return Result{}, err
@@ -112,9 +126,9 @@ func (c *Client) GenerateJSON(ctx context.Context, req Request) (Result, error) 
 	return parseResponse(res)
 }
 
-// attempt は 1 回だけ呼ぶ（30 秒で打ち切り）。
-func (c *Client) attempt(ctx context.Context, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+// attempt は 1 回だけ呼ぶ（timeout で打ち切り。ふつうは 30 秒）。
+func (c *Client) attempt(ctx context.Context, contents []*genai.Content, config *genai.GenerateContentConfig, timeout time.Duration) (*genai.GenerateContentResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	res, err := c.generate(ctx, c.model, contents, config)
 	if err != nil {
@@ -125,9 +139,12 @@ func (c *Client) attempt(ctx context.Context, contents []*genai.Content, config 
 
 // buildCall は Request を genai の形にする。画像を先に、指示を後ろに置く（画像についての質問は、この順のほうが答えが安定する）。
 func buildCall(req Request) ([]*genai.Content, *genai.GenerateContentConfig) {
-	parts := make([]*genai.Part, 0, len(req.Images)+1)
+	parts := make([]*genai.Part, 0, len(req.Images)+len(req.Files)+1)
 	for _, img := range req.Images {
 		parts = append(parts, genai.NewPartFromBytes(img.Data, img.MIMEType))
+	}
+	for _, f := range req.Files {
+		parts = append(parts, genai.NewPartFromURI(f.URI, f.MIMEType))
 	}
 	parts = append(parts, genai.NewPartFromText(req.Prompt))
 
