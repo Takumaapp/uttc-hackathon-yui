@@ -2773,3 +2773,13 @@ dl {
   border-color: rgba(255, 255, 255, 0.4);
   color: #ffffff;
 }
+.reel-broken {
+  position: absolute;
+  top: 35%;
+  left: 24px;
+  right: 24px;
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.8);
+}

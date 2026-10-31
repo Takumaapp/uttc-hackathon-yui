@@ -151,6 +151,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
   const videoRef = useRef<HTMLVideoElement>(null)
   const [progress, setProgress] = useState(0)
   const [flash, setFlash] = useState(false)
+  const [broken, setBroken] = useState(false) // 動画を読み込めなかった（ファイルがない・形式が読めない）
   const r = useReactions(item, 'feed')
 
   // 画面の 6 割以上が見えたら「いま見えている 1 本」にする
@@ -208,12 +209,14 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
           muted={muted}
           playsInline
           loop
+          onError={() => setBroken(true)}
           onTimeUpdate={(e) => {
             const v = e.currentTarget
             if (v.duration > 0) setProgress(v.currentTime / v.duration)
           }}
         />
       )}
+      {broken && <p className="reel-broken">動画を読み込めませんでした。「詳しく見る」から写真を見られます。</p>}
       <button type="button" className="reel-tap" onClick={tap} aria-label={muted ? '音声をオンにする' : 'ミュートする'} />
       <span className="reel-scrim-t" aria-hidden="true" />
       <span className="reel-scrim-b" aria-hidden="true" />
