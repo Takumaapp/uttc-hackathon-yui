@@ -334,7 +334,32 @@ export type FeedItem = {
   likeCount: number
   likedByMe: boolean
   savedByMe: boolean
+  /** 「質問」ボタンの数：人が書いた・消していないコメント（質問 ＋ 返信）。AI の回答は数えない */
+  commentCount: number
   /** 見ている人の身長が、合う身長の幅 ±5cm に入る */
   fitsMe: boolean
   listedAt: string
 }
+
+// ---------- 公開の「質問・コメント」（api-design.md 4.13） ----------
+
+/** コメント 1 件。名前は表示名だけ。消したコメントは body・author が null（返信が残っているときだけ一覧に出る） */
+export type ItemComment = {
+  id: string
+  authorKind: 'buyer' | 'seller' | 'ai'
+  author: { displayName: string } | null
+  body: string | null
+  deleted: boolean
+  createdAt: string
+  mine: boolean
+  canDelete: boolean
+  /** いいねの数と、自分がいいねしているか（AI の回答・消したコメントはいつも 0・false） */
+  likeCount: number
+  likedByMe: boolean
+  /** 質問への返信（出品者の返信・AI の回答など。古い順）。返信そのものにはない */
+  replies?: ItemComment[]
+}
+
+export type CommentPage = Page<ItemComment> & { count: number }
+
+export type CommentPostResponse = { comment: ItemComment; aiAnswer: ItemComment | null }

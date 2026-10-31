@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/uttc-hackathon/backend/internal/ai"
+	"github.com/uttc-hackathon/backend/internal/comment"
 	"github.com/uttc-hackathon/backend/internal/demand"
 	"github.com/uttc-hackathon/backend/internal/dm"
 	"github.com/uttc-hackathon/backend/internal/item"
@@ -113,6 +114,13 @@ func run() error {
 	dmUsecase := dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store)
 	dmUsecase.UseAutoAnswer(ai.NewDMAnswerer(aiRepo, gen))
 	dmHandler := dm.NewHandler(dmUsecase)
+	// 公開の「質問・コメント」：コメントは comment の持ち物。通知は notification、需要ログ（comment）は demand の Recorder に頼む。
+	// 投稿の前のチェックと AI の回答は ai が comment.AIChecker を満たす（依存の向きは ai → comment。DM と同じく
+	// 商品のデータだけで答え、ウェブは検索しない）。どちらも投稿のリクエストの中で終える（応答のあとの goroutine は使わない）
+	commentUsecase := comment.NewUsecase(comment.NewRepository(pool), userUsecase, notifier)
+	commentUsecase.UseAI(ai.NewCommentReviewer(aiRepo, gen))
+	commentUsecase.UseDemand(demand.NewRecorder(demandRepo, userUsecase))
+	commentHandler := comment.NewHandler(commentUsecase)
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -155,6 +163,12 @@ func run() error {
 	mux.Handle("POST /api/dm-threads/{threadId}/read", requireAuth(http.HandlerFunc(dmHandler.MarkRead)))
 	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/escalate", requireAuth(http.HandlerFunc(dmHandler.Escalate)))
 	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/auto-answer", requireAuth(http.HandlerFunc(dmHandler.AutoAnswer)))
+	mux.Handle("GET /api/items/{itemId}/comments", optionalAuth(http.HandlerFunc(commentHandler.List)))
+	mux.Handle("POST /api/items/{itemId}/comments", requireAuth(http.HandlerFunc(commentHandler.Post)))
+	mux.Handle("DELETE /api/comments/{commentId}", requireAuth(http.HandlerFunc(commentHandler.Delete)))
+	mux.Handle("POST /api/comments/{commentId}/report", requireAuth(http.HandlerFunc(commentHandler.Report)))
+	mux.Handle("PUT /api/comments/{commentId}/like", requireAuth(http.HandlerFunc(commentHandler.Like)))
+	mux.Handle("DELETE /api/comments/{commentId}/like", requireAuth(http.HandlerFunc(commentHandler.Unlike)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("POST /api/ai/listing-drafts/video", requireAuth(http.HandlerFunc(aiHandler.DraftFromVideo)))
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))

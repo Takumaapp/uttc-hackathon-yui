@@ -1,8 +1,10 @@
 // 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。動画があれば「動画で見る」で再生できる。
 // 取引の当事者（買い手・出品者）には「取引画面へ」も出す。
 // DM：他人の商品なら「出品者にメッセージ」（すでに始めていればそのスレッドへ）。自分の商品なら、届いたメッセージがあれば「メッセージ（N）」。
+// 公開の「質問・コメント」（CommentPanel）。値下げのお願いは公開のコメントでは止まり、相談できる商品なら出品者へのメッセージ（DM）へ案内する。
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { CommentPanel } from '../components/CommentPanel'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { ReactionButtons } from '../components/ReactionButtons'
@@ -17,6 +19,7 @@ export function ItemDetailScreen() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [threads, setThreads] = useState<DmThread[]>([]) // この商品の、自分が当事者の DM
+  const [commentCount, setCommentCount] = useState<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -156,6 +159,18 @@ export function ItemDetailScreen() {
             <span className="muted"> 良い {item.seller.reviewSummary.good} ・ 普通 {item.seller.reviewSummary.normal} ・ 悪い {item.seller.reviewSummary.bad}</span>
           </span>
         </div>
+      </section>
+
+      <section className="stack-s" id="comments">
+        <h2 className="sec-h">質問・コメント{commentCount != null ? `（${commentCount}）` : ''}</h2>
+        <CommentPanel
+          key={item.id}
+          itemId={item.id}
+          isMine={item.isMine}
+          canPost={item.status === 'listed' || item.status === 'sold'}
+          source="detail"
+          onCount={setCommentCount}
+        />
       </section>
 
       {error && (

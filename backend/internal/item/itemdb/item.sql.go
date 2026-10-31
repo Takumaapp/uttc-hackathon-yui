@@ -879,6 +879,10 @@ WITH feed AS (
         (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
         EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $5::uuid) AS liked_by_me,
         EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = $5::uuid) AS saved_by_me,
+        -- 「質問」ボタンの数：人が書いた・消していないコメント（質問 ＋ 返信）。AI の回答は数えない（010。item_comments は
+        -- comment の持ち物なので、読み取り専用の例外）。GET /items/{id}/comments の count と同じ数え方
+        (SELECT count(*) FROM item_comments ic
+         WHERE ic.item_id = i.id AND ic.deleted_at IS NULL AND ic.author_kind = 'user')::integer AS comment_count,
         ($6::smallint IS NOT NULL
          AND $6::smallint BETWEEN i.fit_height_min - 5 AND i.fit_height_max + 5) AS fits_me,
         (CASE WHEN $7::text IS NULL OR i.gender_target = 'unisex'
@@ -893,7 +897,7 @@ WITH feed AS (
       AND i.hidden_at IS NULL
       AND ($5::uuid IS NULL OR i.seller_id <> $5::uuid)
 )
-SELECT id, title, price, brand, size_label, gender_target, fit_height_min, fit_height_max, listed_at, seller_name, video_path, video_duration_sec, poster_path, like_count, liked_by_me, saved_by_me, fits_me, match_score
+SELECT id, title, price, brand, size_label, gender_target, fit_height_min, fit_height_max, listed_at, seller_name, video_path, video_duration_sec, poster_path, like_count, liked_by_me, saved_by_me, comment_count, fits_me, match_score
 FROM feed f
 WHERE $1::uuid IS NULL
    OR (f.match_score, f.listed_at, f.id)
@@ -929,6 +933,7 @@ type ListVideoFeedRow struct {
 	LikeCount        int32
 	LikedByMe        bool
 	SavedByMe        bool
+	CommentCount     int32
 	FitsMe           *bool
 	MatchScore       int32
 }
@@ -975,6 +980,7 @@ func (q *Queries) ListVideoFeed(ctx context.Context, arg ListVideoFeedParams) ([
 			&i.LikeCount,
 			&i.LikedByMe,
 			&i.SavedByMe,
+			&i.CommentCount,
 			&i.FitsMe,
 			&i.MatchScore,
 		); err != nil {

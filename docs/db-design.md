@@ -1,6 +1,6 @@
 # DB 設計書：需要が見えるフリマ
 
-最終更新：2026-10-30（需要の PR） ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`007_demand_multicolor_likes_saves.up.sql`
+最終更新：2026-10-31（公開の「質問・コメント」010） ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`010_item_comments.up.sql`
 
 この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
 
@@ -907,3 +907,51 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 ## 追記（2026-10-30）：公式の情報をAIで調べる（migration 009）
 
 - `ai_jobs.job_type` に `official_info`（出品のときに Gemini ＋ Google 検索で公式の情報を調べた記録）。input は入力（brand・title・categoryCode・modelNumber）、output は Gemini の生の答え・返した facts・捨てた行の数・検索した言葉。1 人 1 時間・アプリ全体の 1 日の回数もこの行で数える（既存の `ai_jobs_type_created_idx`）。新しい表は作らない。
+
+## 追記（2026-10-31）：公開の「質問・コメント」（migration 010_item_comments）
+
+持ち主は comment モジュール（`internal/comment`）。API は api-design.md 4.13。
+
+### item_comments（質問・コメント）
+
+| 列 | 型 | 意味 |
+| --- | --- | --- |
+| id | uuid PK | |
+| item_id | uuid NOT NULL → items（ON DELETE CASCADE） | どの商品のコメントか |
+| parent_id | uuid → item_comments（CASCADE） | 返信なら質問の ID。NULL ならいちばん上の段（質問）。返信は 1 段だけ（usecase で守る） |
+| author_kind | text NOT NULL `'user'` / `'ai'` | AI の回答は `'ai'` |
+| author_id | uuid → users（CASCADE） | 書いた人。AI の回答は NULL。出品者かどうかは `items.seller_id` と比べて決める（列に持たない） |
+| body | text NOT NULL（1〜300 文字） | 本文 |
+| ai_job_id | uuid → ai_jobs（SET NULL） | AI の回答を作った呼び出し |
+| deleted_at | timestamptz | 消した時刻。行は残す（返信が残っていれば「削除されたコメント」と出すため）。本文は API では返さない |
+| created_at | timestamptz NOT NULL | |
+
+- CHECK `item_comments_author_pair`：人なら `author_id` がある／AI なら `author_id` が NULL でいつも返信（`parent_id` がある）。
+- 索引：`(item_id, created_at DESC, id DESC) WHERE parent_id IS NULL`（商品ごとの質問を新しい順・keyset）、`(parent_id, created_at) WHERE parent_id IS NOT NULL`（返信）、`(author_id, created_at DESC)`（1 人 1 時間 20 件の数え上げ）。
+
+### item_comment_reports（通報）
+
+| 列 | 型 | 意味 |
+| --- | --- | --- |
+| comment_id | uuid → item_comments（CASCADE） | |
+| reporter_id | uuid → users（CASCADE） | |
+| reason | text（200 文字まで） | 省略可 |
+| created_at | timestamptz | |
+
+PK `(comment_id, reporter_id)`：同じ人・同じコメントは 1 回だけ。運営の画面はまだない。
+
+### item_comment_likes（コメントへのいいね。2026-10-31 追加、010 の中）
+
+| 列 | 型 | 意味 |
+| --- | --- | --- |
+| comment_id | uuid → item_comments（CASCADE） | |
+| user_id | uuid → users（CASCADE） | いいねした人 |
+| created_at | timestamptz | |
+
+PK `(comment_id, user_id)`：1 人 1 コメント 1 回。自分のコメント・AI の回答・消したコメントには付けられない（usecase で守る）。数は一覧のときに数える（`item_comments` に数の列は持たない）。**需要ログ（search_events）には書かない**（コメントへの共感で、商品を探した合図ではないため）。010 はまだ本番に流していないので、011 を作らず 010 の中に足した。
+
+### 既存の表への足し算
+
+- `ai_jobs.job_type` に `comment_answer`（買い手の質問のチェック ＋ AI の回答を 1 回で）・`comment_moderation`（出品者の書き込み・返信のチェックだけ）。回数の上限（1 人 1 時間 20 回・30 回）もこの行で数える。
+- `notifications.type` に `item_comment`（出品者へ：新しい質問）・`comment_reply`（質問した人へ：出品者の返信）。`dedupe_key` は `item_comment:{commentId}`・`comment_reply:{commentId}`。
+- `demand_event_weights` に `comment`（重み 2、「商品への公開の質問」）。いいね（2）と同じ強さにした：文字を打って聞くのは「見ただけ（1）」より強いが、保存（3）ほどはっきりした「欲しい」ではないため。既存の行動の重みは変えていない。`search_events.event_type` は外部キーなので、行を足すだけで記録できる（004 と同じ）。

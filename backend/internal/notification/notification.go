@@ -22,6 +22,10 @@ const (
 	TypePriceDrop   = "price_drop"  // いいね・保存した商品が値下げされた（008）
 	// TypeDMEscalation は DM で買い手が「出品者本人にも聞く」を押した（AI の自動回答のあと。008）
 	TypeDMEscalation = "dm_escalation"
+	// TypeItemComment は出品者へ：自分の商品に公開の質問・コメントが届いた（010）
+	TypeItemComment = "item_comment"
+	// TypeCommentReply は質問した人へ：出品者が質問に返信した（010）
+	TypeCommentReply = "comment_reply"
 )
 
 // New は入れる通知 1 件。

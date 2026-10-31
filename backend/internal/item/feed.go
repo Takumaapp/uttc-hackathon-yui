@@ -48,7 +48,9 @@ type FeedItem struct {
 	LikedByMe    bool       `json:"likedByMe"`
 	SavedByMe    bool       `json:"savedByMe"`
 	FitsMe       bool       `json:"fitsMe"` // 本人の身長が合う身長の幅 ±5cm に入る（画面の「あなたに合う」）
-	ListedAt     time.Time  `json:"listedAt"`
+	// CommentCount は「質問」ボタンの数：人が書いた・消していない公開のコメント（質問 ＋ 返信）。AI の回答は数えない
+	CommentCount int       `json:"commentCount"`
+	ListedAt     time.Time `json:"listedAt"`
 
 	matchScore int
 }
