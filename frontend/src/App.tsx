@@ -18,7 +18,7 @@ import { PurchaseScreen } from './screens/PurchaseScreen'
 import { SearchScreen } from './screens/SearchScreen'
 import { SellDoneScreen } from './screens/SellDoneScreen'
 import { SellMenuScreen } from './screens/SellMenuScreen'
-import { SellPhotoScreen } from './screens/SellPhotoScreen'
+import { SellPhotoScreen, SellVideoScreen } from './screens/SellPhotoScreen'
 import { TransactionScreen } from './screens/TransactionScreen'
 
 export default function App() {
@@ -66,6 +66,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="search" element={<SearchScreen me={me} />} />
         <Route path="sell" element={<SellMenuScreen />} />
         <Route path="sell/photo" element={<SellPhotoScreen />} />
+        <Route path="sell/video" element={<SellVideoScreen />} />
         <Route path="sell/done/:itemId" element={<SellDoneScreen />} />
         <Route path="hot" element={<HotScreen />} />
         <Route path="hot/genre" element={<GenreScreen />} />

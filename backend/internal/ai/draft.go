@@ -147,28 +147,32 @@ const systemPrompt = `あなたは日本のフリマアプリ（メルカリの�
 func buildPrompt(m item.Masters, photoCount int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "商品の写真が%d枚あります。次の選択肢から選び、決められた JSON の形で下書きを返してください。\n\n", photoCount)
+	writeChoices(&b, m)
+	return b.String()
+}
 
+// writeChoices はマスタの選択肢（カテゴリ・色・素材・状態・対象）を指示に書く（写真・動画で共通）。
+func writeChoices(b *strings.Builder, m item.Masters) {
 	_, catLines := childCategories(m)
 	b.WriteString("## カテゴリ（categoryCode。必ずこの中から 1 つ）\n")
 	b.WriteString(strings.Join(catLines, "\n"))
 
 	b.WriteString("\n\n## 色（colorCode。わからなければ unknown）\n")
 	for _, c := range m.Colors {
-		fmt.Fprintf(&b, "- %s: %s\n", c.Code, c.NameJa)
+		fmt.Fprintf(b, "- %s: %s\n", c.Code, c.NameJa)
 	}
 
 	b.WriteString("\n## 素材（materialCode。わからなければ unknown）\n")
 	for _, c := range m.Materials {
-		fmt.Fprintf(&b, "- %s: %s\n", c.Code, c.NameJa)
+		fmt.Fprintf(b, "- %s: %s\n", c.Code, c.NameJa)
 	}
 
 	b.WriteString("\n## 状態（condition。数字が小さいほど良い）\n")
 	for i, l := range conditionLabels {
-		fmt.Fprintf(&b, "- %d: %s\n", i+1, l)
+		fmt.Fprintf(b, "- %d: %s\n", i+1, l)
 	}
 
 	b.WriteString("\n## どちら向けか（genderTarget）\n- mens: メンズ\n- womens: レディース\n- unisex: 男女兼用・判断できない\n")
-	return b.String()
 }
 
 // parseDraft は Gemini の答え（JSON の文字列）を読み、マスタと照らして下書きにする。

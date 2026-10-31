@@ -1,5 +1,5 @@
 // Package ai は Gemini を使う機能（docs/api-design.md 4.11）と、その記録（ai_jobs）を持つ。
-// いまあるのは「写真から出品の下書き」（POST /api/ai/listing-drafts/photos）だけ。
+// 出品の下書き（写真・動画）、キーワードの正規化、価格提案の説明、DM の自動回答、公式の情報の検索がある。
 package ai
 
 import (
@@ -116,6 +116,8 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrRateLimited は 1 時間の回数の上限を超えたこと（→ 429）。
 	ErrRateLimited = errors.New("rate limited")
+	// ErrVideoRateLimited は動画の下書きの 1 時間の回数の上限（10 回）を超えたこと（→ 429）。
+	ErrVideoRateLimited = errors.New("video draft rate limited")
 	// ErrUnavailable は Gemini が失敗・時間切れ・おかしな答えを返したこと（→ 502 AI_UNAVAILABLE）。
 	ErrUnavailable = errors.New("ai unavailable")
 )

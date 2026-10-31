@@ -154,6 +154,7 @@ func run() error {
 	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/escalate", requireAuth(http.HandlerFunc(dmHandler.Escalate)))
 	mux.Handle("POST /api/dm-threads/{threadId}/messages/{messageId}/auto-answer", requireAuth(http.HandlerFunc(dmHandler.AutoAnswer)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
+	mux.Handle("POST /api/ai/listing-drafts/video", requireAuth(http.HandlerFunc(aiHandler.DraftFromVideo)))
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))

@@ -112,24 +112,62 @@ func (u *Usecase) DraftFromPhotos(ctx context.Context, uid string, rawIDs []stri
 		"usedMediaIds": usedIDs,
 		"storagePaths": pathsOf(used),
 	})
-	jobID, err := u.repo.CreateJob(ctx, JobStart{UserID: userID, JobType: JobListingDraftPhoto, Model: u.gen.Model(),
-		PromptVersion: promptVersion, Input: input})
+	out, err := u.runDraft(ctx, draftCall{
+		userID: userID, jobType: JobListingDraftPhoto, promptVersion: promptVersion, input: input,
+		req: gemini.Request{
+			System: systemPrompt,
+			Prompt: buildPrompt(masters, len(images)),
+			Images: images,
+			Schema: draftSchema(masters),
+		},
+		parse: func(raw string) (Draft, string, error) {
+			d, err := parseDraft(raw, masters)
+			return d, "", err
+		},
+	})
 	if err != nil {
-		return DraftResult{}, fmt.Errorf("create ai job: %w", err)
+		return DraftResult{}, err
+	}
+	return DraftResult{JobID: out.jobID, Draft: out.draft, UsedMediaIDs: usedIDs}, nil
+}
+
+// draftCall は下書き 1 回分の Gemini の呼び出し（写真・動画で同じ記録のしかたにするため）。
+type draftCall struct {
+	userID        uuid.UUID
+	jobType       string // JobListingDraftPhoto / JobListingDraftVideo
+	promptVersion string
+	input         []byte // ai_jobs.input（画像・動画そのものは入れない）
+	req           gemini.Request
+	// parse は Gemini の答えを下書きにする。2 つ目は聞き取った話の内容（動画だけ。写真は ""）
+	parse func(raw string) (Draft, string, error)
+}
+
+type draftOutcome struct {
+	jobID      uuid.UUID
+	draft      Draft
+	transcript string
+}
+
+// runDraft は ai_jobs に「実行中」で記録してから Gemini を呼び、結果（トークン数・かかった時間も）を書く。
+// Gemini の失敗・読めない答えは ErrUnavailable（→ 502）。どちらの場合も ai_jobs に記録が残る。
+// 応答を返す前（リクエストの中）で最後まで行う。Cloud Run は応答のあと CPU をほぼ止めるので、裏（goroutine）では動かさない。
+func (u *Usecase) runDraft(ctx context.Context, c draftCall) (draftOutcome, error) {
+	jobID, err := u.repo.CreateJob(ctx, JobStart{UserID: c.userID, JobType: c.jobType, Model: u.gen.Model(),
+		PromptVersion: c.promptVersion, Input: c.input})
+	if err != nil {
+		return draftOutcome{}, fmt.Errorf("create ai job: %w", err)
 	}
 
 	start := u.now()
-	res, genErr := u.gen.GenerateJSON(ctx, gemini.Request{
-		System: systemPrompt,
-		Prompt: buildPrompt(masters, len(images)),
-		Images: images,
-		Schema: draftSchema(masters),
-	})
+	res, genErr := u.gen.GenerateJSON(ctx, c.req)
 	latency := int(u.now().Sub(start).Milliseconds())
 
-	var draft Draft
+	var (
+		draft      Draft
+		transcript string
+	)
 	if genErr == nil {
-		draft, genErr = parseDraft(res.JSON, masters)
+		draft, transcript, genErr = c.parse(res.JSON)
 	}
 
 	finish := JobFinish{ID: jobID, LatencyMs: latency}
@@ -142,25 +180,31 @@ func (u *Usecase) DraftFromPhotos(ctx context.Context, uid string, rawIDs []stri
 		if res.JSON != "" {
 			finish.Output, _ = json.Marshal(map[string]any{"raw": res.JSON}) // 読めなかった答えも、原因を調べるために残す
 		}
-		// 記録に失敗しても、利用者には Gemini の失敗として返す（記録の失敗はログに出す）
+		// 記録に失敗しても、利用者には Gemini の失敗として返す（記録の失敗はログに出す）。
+		// 時間切れでリクエストの ctx が切れていても書けるように、切れない ctx を使う
 		if err := u.repo.FinishJob(context.WithoutCancel(ctx), finish); err != nil {
 			slog.Error("finish ai job", "jobId", jobID, "err", err)
 		}
-		slog.Warn("ai draft failed", "jobId", jobID, "latencyMs", latency, "err", genErr)
-		return DraftResult{}, fmt.Errorf("%w: %v", ErrUnavailable, genErr)
+		slog.Warn("ai draft failed", "jobId", jobID, "jobType", c.jobType, "latencyMs", latency, "err", genErr)
+		return draftOutcome{}, fmt.Errorf("%w: %v", ErrUnavailable, genErr)
 	}
 
 	finish.Status = StatusSucceeded
-	finish.Output, _ = json.Marshal(map[string]any{
+	output := map[string]any{
 		"raw":          json.RawMessage(res.JSON), // Gemini の生の答え（プロンプトを直すときに比べる用）
 		"draft":        draft,                     // マスタと照らしたあと（画面に返したもの）
 		"modelVersion": res.ModelVersion,
-	})
-	if err := u.repo.FinishJob(ctx, finish); err != nil {
-		// 成功の記録がないと、出品のときに aiJobId を確かめられないので失敗にする
-		return DraftResult{}, fmt.Errorf("finish ai job: %w", err)
 	}
-	return DraftResult{JobID: jobID, Draft: draft, UsedMediaIDs: usedIDs}, nil
+	if transcript != "" {
+		output["transcript"] = transcript
+	}
+	finish.Output, _ = json.Marshal(output)
+	if err := u.repo.FinishJob(context.WithoutCancel(ctx), finish); err != nil {
+		// 成功の記録がないと、出品のときに aiJobId を確かめられないので失敗にする
+		return draftOutcome{}, fmt.Errorf("finish ai job: %w", err)
+	}
+	slog.Info("ai draft succeeded", "jobId", jobID, "jobType", c.jobType, "latencyMs", latency)
+	return draftOutcome{jobID: jobID, draft: draft, transcript: transcript}, nil
 }
 
 // ListingDraftUsable は jobID が「userID 本人の・成功した・出品の下書き」のジョブか（item モジュールが出品のときに呼ぶ）。

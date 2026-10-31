@@ -152,6 +152,9 @@ export type AIDraft = {
 /** POST /api/ai/listing-drafts/photos のレスポンス */
 export type AIDraftResponse = { jobId: string; draft: AIDraft; usedMediaIds: string[] }
 
+/** POST /api/ai/listing-drafts/video のレスポンス。transcript は動画で話した内容の AI の聞き取り */
+export type VideoDraftResponse = { jobId: string; status: 'succeeded'; draft: AIDraft; transcript: string; mediaId: string }
+
 /** AI が Google 検索で調べた公式の情報 1 つ（POST /ai/official-info）。出典はサーバーが検索の根拠から取ったもの */
 export type OfficialFact = { label: string; value: string; sourceTitle: string; sourceUrl: string }
 /** Google 検索の候補。根拠つきの答えを見せるときは、Google の決まりで必ず一緒に見せる */

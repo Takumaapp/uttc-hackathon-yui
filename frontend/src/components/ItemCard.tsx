@@ -11,6 +11,8 @@ type Props = {
   title: string
   price: number | null
   thumbnailUrl: string | null
+  /** 動画つきの商品なら、写真の右上に小さな「▶ 動画」の札を出す */
+  hasVideo?: boolean
   status?: ItemStatus
   showStatus?: boolean
   /** 写真の下に出す小さな札（例：「探している人 8人」） */
@@ -18,12 +20,17 @@ type Props = {
   reactions?: { source: ReactionSource; likeCount: number; likedByMe?: boolean; savedByMe?: boolean }
 }
 
-export function ItemCard({ id, title, price, thumbnailUrl, status, showStatus, badge, reactions }: Props) {
+export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, showStatus, badge, reactions }: Props) {
   return (
     <div className="item-card">
       <Link to={`/items/${id}`} className="item-link">
         <span className="ph">
           {thumbnailUrl ? <img src={thumbnailUrl} alt="" loading="lazy" /> : <span className="ph-none">写真なし</span>}
+          {hasVideo && (
+            <span className="ph-badge">
+              <span aria-hidden="true">▶</span> 動画
+            </span>
+          )}
           <span className="ph-price">{yen(price)}</span>
           {status === 'sold' && <span className="ph-sold">SOLD</span>}
         </span>

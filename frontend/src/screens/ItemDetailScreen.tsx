@@ -1,4 +1,4 @@
-// 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。
+// 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。動画があれば「動画で見る」で再生できる。
 // 取引の当事者（買い手・出品者）には「取引画面へ」も出す。
 // DM：他人の商品なら「出品者にメッセージ」（すでに始めていればそのスレッドへ）。自分の商品なら、届いたメッセージがあれば「メッセージ（N）」。
 import { useEffect, useRef, useState } from 'react'
@@ -73,6 +73,7 @@ export function ItemDetailScreen() {
   }
 
   const photos = item.media.filter((m) => m.type === 'photo')
+  const video = item.media.find((m) => m.type === 'video')
   return (
     <main className="screen tabbed detail">
       <PageHeader title="商品詳細" back />
@@ -107,6 +108,17 @@ export function ItemDetailScreen() {
           </div>
         )}
       </section>
+
+      {video && (
+        <section className="stack-s">
+          <h2 className="sec-h">動画で見る</h2>
+          {/* 自動では再生しない。音は出品者の声なので、ミュートにもしない（再生ボタンを押したときだけ流れる） */}
+          <video className="detail-video" src={video.url} poster={photos[0]?.url} controls playsInline preload="metadata" />
+          <p className="hint">
+            出品者が話しながら撮った動画です{video.durationSec ? `（約${video.durationSec}秒）` : ''}
+          </p>
+        </section>
+      )}
 
       {item.isMine && item.status === 'listed' && item.price != null && (
         <PriceSuggestionCard

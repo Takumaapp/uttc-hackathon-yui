@@ -118,6 +118,7 @@ export function MyPageScreen({ me }: { me: Me }) {
               title={it.title}
               price={it.price}
               thumbnailUrl={it.thumbnailUrl}
+              hasVideo={it.hasVideo}
               status={it.status}
               showStatus
             />

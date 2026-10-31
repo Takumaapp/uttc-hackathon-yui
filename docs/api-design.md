@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-30（需要の PR：需要ログ・キーワードの正規化・いいね・保存・並び替え・急上昇） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-10-31（動画で出品：しゃべるだけ出品を同期の API に） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -179,7 +179,7 @@
 | | `POST /dm-threads/{threadId}/read` | ○ | |
 | AI | `POST /ai/listing-drafts/photos` | ○ | |
 | | `POST /ai/listing-drafts/video` | ○ | |
-| | `GET /ai/jobs/{jobId}` | ○ | |
+| | `GET /ai/jobs/{jobId}`（作らない。動画の下書きを同期にしたため） | ○ | |
 | | `POST /ai/normalize-search` | ○ | |
 | | `POST /ai/official-info`（公式の情報を調べる） | ○ | |
 | 内部ジョブ | `POST /internal/jobs/refresh-demand` | Cloud Scheduler | |
@@ -333,6 +333,8 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 読み出しは、商品の写真は誰でも見られるものなので**バケットを公開読み取り**にして普通の URL で表示します（署名は書き込みだけ）。
 注意：Cloud Run で署名付き URL を作るには、実行用サービスアカウントに「サービス アカウント トークン作成者」の権限が必要です。
 
+**動画で出品（しゃべるだけ出品）のとき**：出品には写真が 1 枚以上いるので、画面が動画の 1 秒目あたりの 1 コマを（`<canvas>` で）JPEG にし、**表紙の写真として動画と一緒に 1 回の `upload-urls` で頼む**（`files` は `[表紙の写真, 動画]`）。表紙は写真の 1 枚目になり、一覧のカードはこれを使う。ブラウザが読めない形式（パソコンの Chrome での一部の .mov など）で表紙を作れなかったときは、画面が写真を 1 枚足してもらう。動画の長さ（`durationSec`）は画面が動画を読み込んで調べた値（四捨五入、1〜180）。動画の変換（圧縮・形式の変換）はしない（有料のサービスを使わないため）。
+
 #### `POST /media/upload-urls`
 
 ```json
@@ -393,7 +395,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 | `genderTarget` | | `mens` / `womens` / `unisex`（省略すると `unisex`） |
 | `fitHeight` | | `min`・`max` は両方 100〜230 で `min <= max`。`source` は `ai` / `seller`（省略すると `seller`） |
 | `mediaIds` | 出品なら写真 1 枚以上 | 写真 10 枚・動画 1 本まで。自分の・`uploaded` の・まだどの商品にも使っていないものだけ |
-| `aiJobId` | | AI の下書き（`POST /ai/listing-drafts/photos`）の `jobId`。**本人の・成功した下書きのジョブ**だけ受け付け、`items.source_ai_job_id` に入れる。形が違う・他人の・ない・失敗したジョブはどれも `"aiJobId": "invalid"`（400。他人のジョブがあるかを教えないため同じにする）。編集（PATCH）では送れない（`not_allowed`） |
+| `aiJobId` | | AI の下書き（`POST /ai/listing-drafts/photos`・`/video`）の `jobId`。**本人の・成功した下書きのジョブ**だけ受け付け、`items.source_ai_job_id` に入れる。形が違う・他人の・ない・失敗したジョブはどれも `"aiJobId": "invalid"`（400。他人のジョブがあるかを教えないため同じにする）。編集（PATCH）では送れない（`not_allowed`） |
 
 エラー：400（上の表のとおり。写真の数は `"mediaIds": "photo_required"`・`"too_many_photos"`・`"too_many_videos"`）、403 `FORBIDDEN`（他人のメディア ID・存在しない ID）、409 `MEDIA_NOT_UPLOADED`（`complete` がまだ）、409 `MEDIA_ALREADY_ATTACHED`、403 `USER_NOT_REGISTERED`
 
@@ -791,9 +793,9 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 - すべて `ai_jobs` に記録（モデル名・プロンプトの版・入出力・トークン数・かかった時間）。
 - Gemini には**構造化出力（JSON スキーマ指定）**を使い、カテゴリ・色はマスタのコードの中からしか選べないようにする（`enum` 指定）。
-- **写真**は Go が置き場所（`platform/storage` の `Read`）から読んで、画像のバイトとして Gemini に渡す（画面で長い辺 1600px に縮めてあり小さいため。手元の `local` でも同じ形で動く）。**動画**は大きいので、作るときは Cloud Storage の `gs://` の場所をそのまま渡す予定（Go がダウンロードしない）。
-- 使いすぎ防止：1 人 1 時間あたり下書き 30 回まで（超えたら 429。`ai_jobs` の行数で数える。失敗した回も数える）。
-- モデルは環境変数 `GEMINI_MODEL`（既定 `gemini-3.5-flash`）、リージョンは `GOOGLE_CLOUD_LOCATION`（既定 `asia-northeast1`）。1 回 30 秒で打ち切り、一時的な失敗（429・5xx・通信切れ）なら 1 回だけやり直す。
+- **写真**は Go が置き場所（`platform/storage` の `Read`）から読んで、画像のバイトとして Gemini に渡す（画面で長い辺 1600px に縮めてあり小さいため。手元の `local` でも同じ形で動く）。**動画**は大きいので、本番は Cloud Storage の `gs://` の場所をそのまま渡す（Go がダウンロードしない）。手元の `local` だけ、20MB までの動画を中身で渡す。
+- 使いすぎ防止：1 人 1 時間あたり写真の下書き 30 回・動画の下書き 10 回まで（超えたら 429。`ai_jobs` の行数で数える。失敗した回も数える）。
+- モデルは環境変数 `GEMINI_MODEL`（既定 `gemini-3.5-flash`）、リージョンは `GOOGLE_CLOUD_LOCATION`（既定 `asia-northeast1`）。1 回 30 秒（動画の下書きだけ 110 秒）で打ち切り、一時的な失敗（429・5xx・通信切れ）なら 1 回だけやり直す。
 - `GOOGLE_CLOUD_PROJECT` がない設定で起動したときは、AI の API は 502 `AI_UNAVAILABLE` を返す。
 
 #### `POST /ai/listing-drafts/photos` — 写真から出品の下書き（同期）
@@ -834,35 +836,39 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - 呼ぶたびに `ai_jobs` に 1 行（`listing_draft_photo`）。Gemini を呼ぶ直前に `running` で作り、終わったら `succeeded` / `failed`、トークン数、かかった時間を書く（入力のチェックで断ったときは記録しない）。
 - 下書きを使って出品するときは、画面が `jobId` を `POST /items` の `aiJobId` に入れる。
 
-#### `POST /ai/listing-drafts/video` — しゃべるだけ出品（非同期）
+#### `POST /ai/listing-drafts/video` — しゃべるだけ出品（同期。2026-10-31 に非同期の案から変更）
 
-動画の解析は数十秒かかることがあるので、**受け付けだけしてすぐ返し、画面は `GET /ai/jobs/{jobId}` を 2 秒おきに見に行く**。
+出品者が商品を映しながら話した動画から、写真の下書きと同じ形の下書きを作る。映像に加えて**話した内容**（サイズ感・傷や汚れ・購入時期・着用回数・自分の身長で着たときの感じ など）も説明文などに入れる。映像にも話にもないことは作らない。
+
+**解析が終わるまでこのリクエストの中で待ち、下書きをそのまま返す**（数秒〜数十秒。画面はその間「AIが解析中…」を出す）。
+
+> 設計の変更：以前は「受け付けだけして 202 を返し、Go の goroutine で解析、画面は `GET /ai/jobs/{jobId}` を 2 秒おきに見る」案だった。
+> しかし Cloud Run は**応答を返したあと CPU をほぼ止める**ので、応答のあとの goroutine は途中で止まる（DM の AI 回答で実際に起きた。`internal/dm/ai.go` のコメントと PR #15）。
+> 「CPU を常に割り当てる」設定や Cloud Tasks は費用・手間が増えるので使わず、リクエストの中で終える。Cloud Run のリクエストの上限（300 秒）より十分短い **120 秒**で打ち切る（Gemini の 1 回の呼び出しは 110 秒まで）。
+> 手元の実測（2026-10-31、約 16 秒の 720px の動画・手元のファイルを中身で渡す）：約 4 秒・入力 約 4,100 トークン。
 
 ```json
-// リクエスト
+// リクエスト（アップロード済みの動画の ID）
 { "mediaId": "m-9" }
-// レスポンス 202
-{ "jobId": "j-2", "status": "pending" }
-```
-
-エラー：400（動画ではない）、403、429
-
-> 実装メモ：受け付けたあと Go の goroutine で処理するので、Cloud Run は「CPU を常に割り当てる」設定にする（レスポンスを返したあとも CPU が止まらないように）。数が増えたら Cloud Tasks に移す。
-
-#### `GET /ai/jobs/{jobId}` — AI ジョブの状態
-
-```json
-// 実行中
-{ "jobId": "j-2", "status": "running" }
-// 成功
+// レスポンス 200
 { "jobId": "j-2", "status": "succeeded",
-  "draft": { "...": "写真の下書きと同じ項目" },
-  "transcript": "これは去年買った黒のジャケットで、2回だけ着ました…" }
-// 失敗
-{ "jobId": "j-2", "status": "failed", "error": { "code": "AI_UNAVAILABLE", "message": "解析に失敗しました。もう一度お試しください" } }
+  "draft": { "...": "写真の下書きと同じ項目（POST /ai/listing-drafts/photos の draft）" },
+  "transcript": "これは去年買った紺色のデニムのシャツジャケットです。サイズはLで…",
+  "mediaId": "m-9" }
 ```
 
-エラー：404（他人のジョブ）
+- `transcript` は動画で話した内容の AI の聞き取り（話していなければ `""`）。画面は「AIが聞き取った内容」として折りたたんで見せる。`ai_jobs.output` にも残す。
+- 説明文の見出しは写真と同じ順に【出品者のコメント】（話した内容。話していなければ見出しごとなし）を足したもの。話した内容は「（出品者より）」と付けて、映像で確かめたことと区別する。
+- 動画の渡し方：**本番（`STORAGE_BACKEND=gcs`）は `gs://<バケット>/media/...` の場所をそのまま Gemini に渡す**（Go はダウンロードしない。Vertex AI がバケットから読む。バケットは読み取りが公開なので権限の追加はいらない）。**手元（`local`）は Gemini が手元のファイルを読めないので、20MB までの動画だけ中身（バイト）を渡す**（それより大きいと 502。手元では短い・小さい動画で試す）。
+- 下書きを使って出品するときは、写真と同じく `jobId` を `POST /items` の `aiJobId` に入れる。
+- 呼ぶたびに `ai_jobs` に 1 行（`listing_draft_video`、プロンプトの版 `listing_draft_video_v1`）。入力（`input`）には動画の ID・保存場所・長さ・渡し方（`gs_uri` / `inline`）だけを入れ、動画そのものは入れない。
+- 使いすぎ防止：**1 人 1 時間 10 回まで**（写真より重いので少なめ。失敗した回も数える）。
+
+エラー：400（`mediaId` が空 `required`・形が違う `invalid`・写真 `video_only`・アップロード未完了 `not_uploaded`）、403 `FORBIDDEN`（他人の・ない動画）、403 `USER_NOT_REGISTERED`、429 `RATE_LIMITED`、502 `AI_UNAVAILABLE`（Gemini の失敗・時間切れ・読めない答え・手元で 20MB を超える動画。画面は「もう一度」ボタンと手入力を出す）
+
+#### `GET /ai/jobs/{jobId}` — AI ジョブの状態（作らない）
+
+動画の下書きを同期にしたので、この API はいらなくなった（2026-10-31）。ジョブの記録は `ai_jobs` に残る。
 
 #### `POST /ai/normalize-search` — キーワードの正規化（確認・デモ用）
 

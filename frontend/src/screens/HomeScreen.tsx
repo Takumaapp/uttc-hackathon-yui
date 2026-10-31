@@ -73,6 +73,7 @@ export function HomeScreen() {
               title={it.title}
               price={it.price}
               thumbnailUrl={it.thumbnailUrl}
+              hasVideo={it.hasVideo}
               status={it.status}
               reactions={{ source: 'search', likeCount: it.likeCount, likedByMe: it.likedByMe, savedByMe: it.savedByMe }}
             />

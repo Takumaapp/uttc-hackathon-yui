@@ -56,7 +56,7 @@ PowerShell の場合：`$env:DATABASE_URL="postgres://app:app@localhost:5432/fle
 | `ALLOWED_ORIGINS` | ブラウザからのアクセスを許す画面の URL（カンマ区切り） | `http://localhost:5173` |
 | `STORAGE_BACKEND` | 写真・動画の置き場所。`local`（手元の開発用。このサーバーが受け取って `backend/.local-media/` に置く）か `gcs`（本番の Cloud Storage）。Cloud Run の上では `local` だと起動しない | `local` |
 | `GCS_BUCKET` | `STORAGE_BACKEND=gcs` のときのバケット名（そのときは必須） | なし |
-| `PUBLIC_BASE_URL` | このサーバーの URL。`local` のとき、アップロード先と写真の URL に使う | `http://localhost:<PORT>` |
+| `PUBLIC_BASE_URL` | このサーバーの URL。`local` のとき、アップロード先と写真・動画の URL に使う | `http://localhost:<PORT>` |
 | `LOCAL_MEDIA_DIR` | `local` のときにファイルを置くフォルダ（`backend/` から見た場所） | `.local-media` |
 | `GOOGLE_CLOUD_PROJECT` | AI（Vertex AI の Gemini）を使う GCP のプロジェクト ID。**空なら AI なしで起動**し、AI の下書きは「作れませんでした」（502）になる | なし |
 | `GOOGLE_CLOUD_LOCATION` | Vertex AI のリージョン | `asia-northeast1`（東京） |
@@ -74,6 +74,8 @@ go run .
 ```
 
 Cloud Run では鍵ファイルはいらず、実行用サービスアカウントに「Vertex AI ユーザー」の権限を付けるだけです。AI を呼んだ記録（モデル・トークン数・かかった時間・結果）はすべて `ai_jobs` テーブルに残ります。
+
+**動画で出品（しゃべるだけ出品）を手元で試すとき**：`STORAGE_BACKEND=local` では Gemini が手元のファイルを読めないので、サーバーが動画の中身を Gemini に送ります。そのため手元では **20MB までの短い動画**で試してください（それより大きいと「AIの下書きを作れませんでした」になります。動画のアップロード・再生は 100MB まで手元でも動きます）。本番（`gcs`）では Cloud Storage の `gs://` の場所を渡すので、100MB・3 分まで使えます。
 
 **検索キーワードの正規化（AI）**：`GET /api/items?q=...` のキーワードは、まず辞書（色名・素材名・カテゴリ名・「170cm」など）で読み取り、わからない言葉（「ボルドー」「ライダース」など）が残ったときだけ Gemini に聞きます（2 秒で打ち切り。結果は `search_keyword_normalizations` に覚えるので、同じキーワードで Gemini を呼ぶのは 1 回だけ）。`GOOGLE_CLOUD_PROJECT` がなくても、辞書とキャッシュだけで検索は動きます。
 

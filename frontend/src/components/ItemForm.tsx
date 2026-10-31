@@ -1,15 +1,27 @@
-// 出品フォーム（写真 ＋ 商品の情報）。「写真で出品」と「編集」で同じものを使う。
+// 出品フォーム（写真・動画 ＋ 商品の情報）。「写真で出品」「動画でしゃべって出品」と「編集」で同じものを使う。
 // 写真は選んだらすぐにアップロードを始め、1 枚ずつ進み具合を出す。
 // 「写真で出品」では、写真がそろったら AI（POST /ai/listing-drafts/photos）に下書きを作ってもらい、各項目に入れる。
+// 「動画でしゃべって出品」（mode="video"）では、動画を選ぶと 1 コマを表紙の写真にして動画と一緒に送り、
+// 送り終わったら AI（POST /ai/listing-drafts/video）が映像と話した内容から下書きを作る（数十秒。その間は「解析中」）。
 // ブランドを入れると「公式の情報をAIで調べる」（OfficialInfoPanel）が使え、チェックした情報だけを説明文に足せる（編集でも使える）。
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError } from '../lib/api'
-import { requestPhotoDraft } from '../lib/aiDraft'
+import { requestPhotoDraft, requestVideoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import { OfficialInfoPanel } from './OfficialInfoPanel'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
-import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
+import {
+  completeUpload,
+  downscalePhoto,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_SECONDS,
+  putFile,
+  readVideoInfo,
+  requestPhotoUploads,
+  requestVideoUploads,
+  videoContentType,
+} from '../lib/upload'
 
 const MAX_PHOTOS = 10
 
@@ -41,15 +53,28 @@ type AIField =
 type AIState = { status: 'idle' } | { status: 'running' } | { status: 'error'; message: string } | { status: 'done' }
 
 // 「AIが解析中」の画面で順に見せる手順（docs/wireframe/index.html の試作と同じ）
-const AI_STEPS = ['写真から色・形・カテゴリを読み取り', 'タグの文字（サイズ・素材）を読み取り', '状態・合う身長の目安を推定']
+const AI_STEPS = {
+  photo: ['写真から色・形・カテゴリを読み取り', 'タグの文字（サイズ・素材）を読み取り', '状態・合う身長の目安を推定'],
+  video: ['映像から色・形・カテゴリを読み取り', '話した内容を聞き取り', '状態・サイズ・合う身長の目安を推定'],
+}
+
+/** 動画（しゃべるだけ出品）の状態 */
+type VideoState =
+  | { status: 'none' }
+  | { status: 'processing'; previewUrl: string }
+  | { status: 'uploading'; previewUrl: string; progress: number; durationSec: number }
+  | { status: 'done'; previewUrl: string; mediaId: string; durationSec: number }
+  | { status: 'error'; previewUrl: string | null; message: string }
 
 type Props = {
+  /** photo（写真で出品・編集）か video（動画でしゃべって出品）。video では動画を選ぶ欄が上に出て、AI は動画から下書きする */
+  mode?: 'photo' | 'video'
   /** 編集のときの今の中身。新しく出品するときは undefined */
   initial?: ItemDetail
   submitLabel: string
   /** 「スタンバイに登録」のボタンも出すか（新しく出品するときだけ） */
   allowStandby?: boolean
-  /** AI の下書きを使うか（「写真で出品」だけ。編集では使わない） */
+  /** AI の下書きを使うか（「写真で出品」「動画でしゃべって出品」だけ。編集では使わない） */
   enableAIDraft?: boolean
   onSubmit: (input: ItemInput) => Promise<void>
   /** 新しく出品するときに先に入れておく値（ホットの「この条件で出品する」から）。AI の下書きはこれを上書きしない */
@@ -66,7 +91,7 @@ export type ItemPrefill = {
 let keySeq = 0
 const newKey = () => `p${++keySeq}`
 
-export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, onSubmit, prefill }: Props) {
+export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, enableAIDraft, onSubmit, prefill }: Props) {
   const { masters, error: mastersError } = useMasters()
 
   const [photos, setPhotos] = useState<Photo[]>(
@@ -76,8 +101,12 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
         .map((m) => ({ key: newKey(), previewUrl: m.url, mediaId: m.id, state: 'done', progress: 1, revoke: false })) ??
       [],
   )
-  // 動画は今回の画面では選べないが、編集のときに元の動画を消さないように覚えておく
+  // 編集のときは元の動画を消さないように覚えておく（動画の入れかえは編集ではできない）
   const keptVideoIds = initial?.media.filter((m) => m.type === 'video').map((m) => m.id) ?? []
+  // 動画でしゃべって出品：選んだ動画の状態
+  const [video, setVideo] = useState<VideoState>({ status: 'none' })
+  const [transcript, setTranscript] = useState<string | null>(null) // AI が聞き取った話の内容
+  const videoInput = useRef<HTMLInputElement>(null)
 
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
@@ -113,18 +142,24 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
 
   // 画面を離れるときに、作ったプレビュー URL を片付ける
   const photosRef = useRef(photos)
+  const videoRef = useRef(video)
   useEffect(() => {
     photosRef.current = photos
-  }, [photos])
+    videoRef.current = video
+  }, [photos, video])
   useEffect(
     () => () => {
       for (const p of photosRef.current) if (p.revoke) URL.revokeObjectURL(p.previewUrl)
+      const v = videoRef.current
+      if (v.status !== 'none' && v.previewUrl) URL.revokeObjectURL(v.previewUrl)
     },
     [],
   )
 
-  const uploading = photos.some((p) => p.state === 'processing' || p.state === 'uploading')
+  const videoBusy = video.status === 'processing' || video.status === 'uploading'
+  const uploading = photos.some((p) => p.state === 'processing' || p.state === 'uploading') || videoBusy
   const donePhotoIds = photos.filter((p) => p.state === 'done' && p.mediaId).map((p) => p.mediaId!)
+  const videoMediaId = video.status === 'done' ? video.mediaId : null
 
   // 何も入力していない（AI が上書きしても困らない）か。ホットから先に入れておいた値は、入力していないものとみなす
   const formEmpty =
@@ -140,23 +175,36 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
     fitMin === (prefill?.fitHeight ? String(prefill.fitHeight.min) : '') &&
     fitMax === (prefill?.fitHeight ? String(prefill.fitHeight.max) : '')
 
-  // 写真が 1 枚以上上がり、フォームがまだ空なら、1 回だけ自動で AI に下書きを頼む。
+  // 写真（動画のときは動画）が上がり、フォームがまだ空なら、1 回だけ自動で AI に下書きを頼む。
   // ボタンを押す手間を省くため。入力を始めたあと・2 回目以降は、ボタンを押したときだけ動く（勝手に書きかえない）。
+  const aiReady = mode === 'video' ? videoMediaId != null && !uploading : donePhotoIds.length > 0 && !uploading
   useEffect(() => {
-    if (!enableAIDraft || autoRan.current || uploading || donePhotoIds.length === 0 || !formEmpty) return
+    if (!enableAIDraft || autoRan.current || !aiReady || !formEmpty) return
     autoRan.current = true
     void runAIDraft()
   })
 
   async function runAIDraft() {
-    if (donePhotoIds.length === 0 || ai.status === 'running') return
+    if (!aiReady || ai.status === 'running') return
     autoRan.current = true
     setAI({ status: 'running' })
     try {
-      const res = await requestPhotoDraft(donePhotoIds)
-      applyDraft(res.draft)
-      setAIJobId(res.jobId)
-      setAIDraft(res.draft)
+      let draft: AIDraft
+      let jobId: string
+      if (mode === 'video' && videoMediaId) {
+        // 動画の解析は数十秒かかることがある（サーバーは終わるまで待ってから返す）
+        const res = await requestVideoDraft(videoMediaId)
+        draft = res.draft
+        jobId = res.jobId
+        setTranscript(res.transcript || null)
+      } else {
+        const res = await requestPhotoDraft(donePhotoIds)
+        draft = res.draft
+        jobId = res.jobId
+      }
+      applyDraft(draft)
+      setAIJobId(jobId)
+      setAIDraft(draft)
       setAI({ status: 'done' })
     } catch (err) {
       const message =
@@ -169,6 +217,81 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
               : 'AIの下書きを作れませんでした。'
       setAI({ status: 'error', message })
     }
+  }
+
+  /**
+   * 動画を選んだら：長さ・大きさを確かめ、1 コマを表紙の写真にして、表紙と動画を一緒にアップロードする。
+   * 表紙は写真の 1 枚目に入る（一覧のカードの写真になる。出品には写真が 1 枚以上いるため）。
+   */
+  async function pickVideo(file: File | undefined) {
+    if (!file) return
+    setFormError(null)
+    const prev = video
+    if (prev.status !== 'none' && prev.previewUrl) URL.revokeObjectURL(prev.previewUrl)
+    const contentType = videoContentType(file)
+    if (!contentType) {
+      setVideo({ status: 'error', previewUrl: null, message: 'この形式の動画は使えません（MP4・MOV・WebM）。' })
+      return
+    }
+    if (file.size > MAX_VIDEO_BYTES) {
+      setVideo({ status: 'error', previewUrl: null, message: '動画は100MBまでです。短く撮り直すか、画質を下げてください。' })
+      return
+    }
+    const previewUrl = URL.createObjectURL(file)
+    setVideo({ status: 'processing', previewUrl })
+    try {
+      const info = await readVideoInfo(file)
+      if (info.durationSec > MAX_VIDEO_SECONDS) {
+        setVideo({ status: 'error', previewUrl, message: `動画は${MAX_VIDEO_SECONDS / 60}分までです（この動画は約${info.durationSec}秒）。` })
+        return
+      }
+      const targets = await requestVideoUploads(file, info.durationSec, info.cover)
+      const videoTarget = targets[targets.length - 1]
+      const coverTarget = info.cover ? targets[0] : null
+      setVideo({ status: 'uploading', previewUrl, progress: 0, durationSec: info.durationSec })
+
+      // 表紙の写真（小さい）を先に送って、写真の 1 枚目に入れる
+      let coverKey: string | null = null
+      if (coverTarget && info.cover) {
+        const cover = info.cover
+        coverKey = newKey()
+        const coverUrl = URL.createObjectURL(cover)
+        setPhotos((ps) => [{ key: coverKey!, previewUrl: coverUrl, mediaId: null, state: 'uploading', progress: 0, revoke: true }, ...ps])
+        try {
+          await putFile(coverTarget, cover, () => {})
+          await completeUpload(coverTarget.mediaId)
+          patchPhoto(coverKey, { state: 'done', progress: 1, mediaId: coverTarget.mediaId })
+        } catch {
+          patchPhoto(coverKey, { state: 'error' })
+        }
+      }
+
+      await putFile(videoTarget, file, (r) =>
+        setVideo((v) => (v.status === 'uploading' ? { ...v, progress: r } : v)),
+      )
+      await completeUpload(videoTarget.mediaId)
+      setVideo({ status: 'done', previewUrl, mediaId: videoTarget.mediaId, durationSec: info.durationSec })
+      if (!info.cover) {
+        setFormError('動画から表紙の写真を作れませんでした。写真を1枚追加してください（一覧の表紙になります）。')
+      }
+    } catch (err) {
+      setVideo({
+        status: 'error',
+        previewUrl,
+        message:
+          err instanceof ApiError && err.code === 'VALIDATION_ERROR'
+            ? 'この動画は使えません（MP4・MOV・WebM、100MB・3分まで）。'
+            : err instanceof Error
+              ? err.message
+              : '動画を送れませんでした。',
+      })
+    }
+  }
+
+  function removeVideo() {
+    if (video.status !== 'none' && video.previewUrl) URL.revokeObjectURL(video.previewUrl)
+    setVideo({ status: 'none' })
+    setTranscript(null)
   }
 
   /**
@@ -297,8 +420,10 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
       errs.priceNegotiationMin = '下限は300円以上の整数で入れてください。'
     else if (minNum !== null && priceNum !== undefined && minNum > priceNum)
       errs.priceNegotiationMin = '下限は価格以下にしてください。'
-    if (uploading) errs.photos = '写真のアップロードが終わるまでお待ちください。'
-    else if (status === 'listed' && donePhotoIds.length === 0) errs.photos = '写真を1枚以上入れてください。'
+    if (uploading) errs.photos = mode === 'video' ? '動画・写真のアップロードが終わるまでお待ちください。' : '写真のアップロードが終わるまでお待ちください。'
+    else if (status === 'listed' && donePhotoIds.length === 0)
+      errs.photos = mode === 'video' ? '表紙の写真が必要です。写真を1枚追加してください。' : '写真を1枚以上入れてください。'
+    if (mode === 'video' && !videoMediaId && !uploading) errs.video = '動画を選んでください。'
 
     let fitHeight: ItemInput['fitHeight']
     if (fitMin !== '' || fitMax !== '') {
@@ -325,7 +450,7 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
       priceNegotiation: negotiation,
       priceNegotiationMin: minNum,
       fitHeight,
-      mediaIds: [...donePhotoIds, ...keptVideoIds],
+      mediaIds: [...donePhotoIds, ...(videoMediaId ? [videoMediaId] : keptVideoIds)],
     }
     if (colorCode) input.colorCode = colorCode
     if (materialCode) input.materialCode = materialCode
@@ -382,7 +507,7 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
       </span>
     ) : null
   const checkNote = (field: AIField) =>
-    aiCheck.has(field) ? <p className="ai-check-note">AIの自信が低い項目です。写真と見比べて確認してください。</p> : null
+    aiCheck.has(field) ? <p className="ai-check-note">AIの自信が低い項目です。{mode === 'video' ? '動画' : '写真'}と見比べて確認してください。</p> : null
   const fieldClass = (field: AIField, base = 'field') => (aiCheck.has(field) ? `${base} ai-check` : base)
 
   const aiRunning = ai.status === 'running'
@@ -390,9 +515,63 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
 
   return (
     <form className="stack" onSubmit={handleSubmit} noValidate>
+      {mode === 'video' && (
+        <section className="field">
+          <span className="flabel">
+            動画<span className="hint">3分・100MBまで。縦向き・30秒くらいがおすすめ</span>
+          </span>
+          {video.status === 'none' || (video.status === 'error' && !video.previewUrl) ? (
+            <div className="vpick">
+              <p className="vpick-t">商品を映しながら、話して撮るだけ</p>
+              <ul className="vpick-list">
+                <li>いつ買ったか・何回くらい着たか</li>
+                <li>サイズ感（自分の身長で着たときの感じ）</li>
+                <li>傷や汚れ・気になるところ</li>
+              </ul>
+              <button type="button" className="btn primary block" onClick={() => videoInput.current?.click()}>
+                動画を撮る・選ぶ
+              </button>
+            </div>
+          ) : (
+            <div className="vprev">
+              {video.previewUrl && <video src={video.previewUrl} controls playsInline muted preload="metadata" />}
+              {video.status === 'processing' && <p className="hint">動画を読み込んでいます…</p>}
+              {video.status === 'uploading' && (
+                <span className="pprog vbar" aria-label={`アップロード中 ${Math.round(video.progress * 100)}%`}>
+                  <span style={{ width: `${Math.round(video.progress * 100)}%` }} />
+                </span>
+              )}
+              {video.status === 'done' && <p className="hint">アップロードしました（約{video.durationSec}秒）</p>}
+              <button type="button" className="btn ghost sm" disabled={videoBusy || aiRunning} onClick={removeVideo}>
+                別の動画にする
+              </button>
+            </div>
+          )}
+          {video.status === 'error' && (
+            <p className="field-error" role="alert">
+              {video.message}
+            </p>
+          )}
+          <input
+            ref={videoInput}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm,video/*"
+            hidden
+            onChange={(e) => {
+              void pickVideo(e.target.files?.[0])
+              e.target.value = '' // 同じ動画をもう一度選べるように
+            }}
+          />
+          {err('video')}
+        </section>
+      )}
+
       <section className="field">
         <span className="flabel">
-          写真<span className="hint">最大{MAX_PHOTOS}枚。1枚目が一覧の表紙になります</span>
+          写真
+          <span className="hint">
+            最大{MAX_PHOTOS}枚。1枚目が一覧の表紙になります{mode === 'video' ? '（動画の1コマを表紙にします）' : ''}
+          </span>
         </span>
         <div className="pgrid">
           {photos.map((p, i) => (
@@ -441,11 +620,18 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
 
       {enableAIDraft && (
         <AIPanel
+          mode={mode}
           state={ai}
-          canRun={donePhotoIds.length > 0 && !uploading}
+          canRun={aiReady}
           hasDraft={aiDraft != null}
           onRun={() => void runAIDraft()}
         />
+      )}
+      {transcript && ai.status === 'done' && (
+        <details className="transcript">
+          <summary>AIが聞き取った内容</summary>
+          <p>{transcript}</p>
+        </details>
       )}
 
       <fieldset className={`stack ai-fields${aiRunning ? ' ai-loading' : ''}`} disabled={aiRunning} aria-busy={aiRunning}>
@@ -679,8 +865,20 @@ export function ItemForm({ initial, submitLabel, allowStandby, enableAIDraft, on
 }
 
 /** AI の下書きのボタン・「AIが解析中」・結果の注意書き・失敗とやり直し */
-function AIPanel({ state, canRun, hasDraft, onRun }: { state: AIState; canRun: boolean; hasDraft: boolean; onRun: () => void }) {
-  if (state.status === 'running') return <AIAnalyzing />
+function AIPanel({
+  mode,
+  state,
+  canRun,
+  hasDraft,
+  onRun,
+}: {
+  mode: 'photo' | 'video'
+  state: AIState
+  canRun: boolean
+  hasDraft: boolean
+  onRun: () => void
+}) {
+  if (state.status === 'running') return <AIAnalyzing mode={mode} />
 
   let body: ReactNode
   if (state.status === 'error') {
@@ -707,7 +905,7 @@ function AIPanel({ state, canRun, hasDraft, onRun }: { state: AIState; canRun: b
       <div className="ai-banner">
         <span className="ai-tag">AI</span>
         <div>
-          <b>写真からAIが下書きします</b>
+          <b>{mode === 'video' ? '動画の映像と話した内容からAIが下書きします' : '写真からAIが下書きします'}</b>
           <span>タイトル・説明・カテゴリ・色・素材・状態・サイズ・合う身長の目安・価格の目安</span>
         </div>
       </div>
@@ -720,27 +918,35 @@ function AIPanel({ state, canRun, hasDraft, onRun }: { state: AIState; canRun: b
       <button type="button" className="btn secondary block" onClick={onRun} disabled={!canRun}>
         {state.status === 'error' ? 'もう一度AIに頼む' : hasDraft ? 'AIにもう一度下書きしてもらう' : 'AIに下書きしてもらう'}
       </button>
-      {!canRun && <p className="hint center-text">写真のアップロードが終わると押せます</p>}
+      {!canRun && (
+        <p className="hint center-text">{mode === 'video' ? '動画のアップロードが終わると押せます' : '写真のアップロードが終わると押せます'}</p>
+      )}
     </section>
   )
 }
 
-/** 「AIが解析中」：手順を順に進めて見せる（実際の進み具合ではなく目安。ふつう数秒〜十数秒） */
-function AIAnalyzing() {
+/**
+ * 「AIが解析中」：手順を順に進めて見せる（実際の進み具合ではなく目安）。
+ * 写真はふつう数秒〜十数秒、動画は数十秒かかることがあるので、動画のときはゆっくり進める。
+ */
+function AIAnalyzing({ mode }: { mode: 'photo' | 'video' }) {
+  const steps = AI_STEPS[mode]
   const [step, setStep] = useState(0)
   useEffect(() => {
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, AI_STEPS.length - 1)), 1800)
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, steps.length - 1)), mode === 'video' ? 6000 : 1800)
     return () => clearInterval(t)
-  }, [])
+  }, [mode, steps.length])
   return (
     <section className="ai-analyzing" role="status" aria-live="polite">
       <div className="ai-orb" aria-hidden="true">
         AI
       </div>
       <p className="ai-analyzing-t">AIが解析中…</p>
-      <p className="hint">写真から出品情報を下書きしています</p>
+      <p className="hint">
+        {mode === 'video' ? '動画の映像と音声から出品情報を下書きしています（1分ほどかかることがあります）' : '写真から出品情報を下書きしています'}
+      </p>
       <ol className="ai-steps">
-        {AI_STEPS.map((s, i) => (
+        {steps.map((s, i) => (
           <li key={s} className={i < step ? 'done' : i === step ? 'doing' : ''}>
             {s}
           </li>
@@ -755,4 +961,3 @@ function without<T>(s: Set<T>, v: T): Set<T> {
   next.delete(v)
   return next
 }
-

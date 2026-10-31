@@ -20,11 +20,11 @@ export function sameGenre(g: DemandGenre, q: URLSearchParams): boolean {
   )
 }
 
-/** 「この条件で出品する」の行き先（出品フォームにカテゴリ・色・対象・身長を入れておく） */
+/** 「この条件で出品する」の行き先。出品のしかた（動画か写真か）を選ぶ画面に、カテゴリ・色・対象・身長を引き継ぐ */
 export function sellPath(g: DemandGenre): string {
   const q = genreQuery(g)
   q.set('from', g.label)
-  return `/sell/photo?${q}`
+  return `/sell?${q}`
 }
 
 /** ランキングの行に出す素材の 1 行：上位 2 つ・ほか・指定なし（試作の matLine と同じ）。少数なら出さない */

@@ -164,6 +164,7 @@ export function SearchScreen({ me }: { me: Me }) {
                 title={it.title}
                 price={it.price}
                 thumbnailUrl={it.thumbnailUrl}
+                hasVideo={it.hasVideo}
                 status={it.status}
                 badge={
                   state.sort === 'demand' && it.demandPeopleLabel ? (
