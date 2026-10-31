@@ -583,6 +583,7 @@ func (r *PostgresRepository) VideoFeed(ctx context.Context, p FeedParams) ([]fee
 			LikeCount:    int(row.LikeCount),
 			LikedByMe:    row.LikedByMe,
 			SavedByMe:    row.SavedByMe,
+			CommentCount: int(row.CommentCount),
 			FitsMe:       row.FitsMe != nil && *row.FitsMe,
 			matchScore:   int(row.MatchScore),
 		}

@@ -5,6 +5,8 @@
 --    親の親は作らない）。AI の回答は author_kind = 'ai'・author_id = NULL の返信として入れる。
 --    消したコメントは行を残して deleted_at を入れる（返信が残っていれば「削除されたコメント」と出すため）。
 -- 2. item_comment_reports：通報（1 人 1 コメント 1 回）。運営の画面はまだない。
+--    item_comment_likes：コメントへのいいね（1 人 1 コメント 1 回。自分のコメント・AI の回答・消したコメントには付けられない：
+--    usecase で守る）。需要ログ（search_events）には書かない（コメントへの共感で、商品を探した合図ではないため）。
 -- 3. ai_jobs.job_type に comment_answer（買い手の質問のチェック ＋ AI の回答を 1 回で）と
 --    comment_moderation（出品者・返信のチェックだけ）を足す。
 -- 4. notifications.type に item_comment（出品者へ：新しい質問）と comment_reply（質問した人へ：出品者が返信）を足す。
@@ -41,6 +43,13 @@ CREATE TABLE item_comment_reports (
     reason      text        CHECK (char_length(reason) <= 200),
     created_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (comment_id, reporter_id)
+);
+
+CREATE TABLE item_comment_likes (
+    comment_id uuid        NOT NULL REFERENCES item_comments (id) ON DELETE CASCADE,
+    user_id    uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (comment_id, user_id)
 );
 
 ALTER TABLE ai_jobs DROP CONSTRAINT ai_jobs_job_type_check;

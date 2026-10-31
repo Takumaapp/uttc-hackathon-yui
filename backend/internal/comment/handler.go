@@ -99,6 +99,28 @@ func (h *Handler) Report(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Like は PUT /api/comments/{commentId}/like、Unlike は DELETE（どちらも 200 { liked, likeCount }）。
+func (h *Handler) Like(w http.ResponseWriter, r *http.Request)   { h.like(w, r, true) }
+func (h *Handler) Unlike(w http.ResponseWriter, r *http.Request) { h.like(w, r, false) }
+
+func (h *Handler) like(w http.ResponseWriter, r *http.Request, on bool) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	f := h.uc.Unlike
+	if on {
+		f = h.uc.Like
+	}
+	res, err := f(r.Context(), uid, r.PathValue("commentId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
 // writeError は usecase のエラーを HTTP のステータスと共通のエラー形式に置きかえる。
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
@@ -113,6 +135,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "このコメントは消せません", nil)
+	case errors.Is(err, ErrCannotLikeOwn):
+		httpx.WriteError(w, http.StatusConflict, "CANNOT_LIKE_OWN_COMMENT", "自分のコメントにはいいねできません", nil)
+	case errors.Is(err, ErrCannotLikeAI):
+		httpx.WriteError(w, http.StatusConflict, "CANNOT_LIKE_AI_ANSWER", "AIの回答にはいいねできません", nil)
 	case errors.Is(err, ErrRateLimited):
 		httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED", "短い時間にたくさん書き込みました。少し時間をおいてからお試しください", nil)
 	case errors.Is(err, ErrNotFound):

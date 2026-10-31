@@ -12,6 +12,26 @@ import (
 	"github.com/google/uuid"
 )
 
+const addCommentLike = `-- name: AddCommentLike :execrows
+INSERT INTO item_comment_likes (comment_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT (comment_id, user_id) DO NOTHING
+`
+
+type AddCommentLikeParams struct {
+	CommentID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// コメントにいいねする。すでにいいね済みなら何もしない（0 行。何度呼んでも 1 回分）。需要ログには書かない。
+func (q *Queries) AddCommentLike(ctx context.Context, arg AddCommentLikeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addCommentLike, arg.CommentID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addCommentReport = `-- name: AddCommentReport :exec
 INSERT INTO item_comment_reports (comment_id, reporter_id, reason)
 VALUES ($1, $2, $3)
@@ -30,11 +50,23 @@ func (q *Queries) AddCommentReport(ctx context.Context, arg AddCommentReportPara
 	return err
 }
 
-const countComments = `-- name: CountComments :one
-SELECT count(*)::int FROM item_comments WHERE item_id = $1 AND deleted_at IS NULL
+const countCommentLikes = `-- name: CountCommentLikes :one
+SELECT count(*)::int FROM item_comment_likes WHERE comment_id = $1
 `
 
-// 画面の「質問・コメント（N）」の N：消していないコメント（返信・AI の回答も含む）の数。
+func (q *Queries) CountCommentLikes(ctx context.Context, commentID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countCommentLikes, commentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countComments = `-- name: CountComments :one
+SELECT count(*)::int FROM item_comments WHERE item_id = $1 AND deleted_at IS NULL AND author_kind = 'user'
+`
+
+// 画面の「質問・コメント（N）」と動画フィードの「質問」ボタンの N：人が書いた・消していないコメント（質問 ＋ 返信）の数。
+// AI の回答は数えない（item.sql の ListVideoFeed の comment_count と同じ数え方）。
 func (q *Queries) CountComments(ctx context.Context, itemID uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, countComments, itemID)
 	var column_1 int32
@@ -206,12 +238,19 @@ func (q *Queries) GetCommentItem(ctx context.Context, id uuid.UUID) (GetCommentI
 
 const listReplies = `-- name: ListReplies :many
 SELECT ic.id, ic.parent_id, ic.author_kind, ic.author_id, ic.body, ic.created_at,
-       COALESCE(u.display_name, '')::text AS author_name
+       COALESCE(u.display_name, '')::text AS author_name,
+       (SELECT count(*) FROM item_comment_likes l WHERE l.comment_id = ic.id)::integer AS like_count,
+       EXISTS (SELECT 1 FROM item_comment_likes l WHERE l.comment_id = ic.id AND l.user_id = $1::uuid) AS liked_by_me
 FROM item_comments ic
 LEFT JOIN users u ON u.id = ic.author_id
-WHERE ic.parent_id = ANY($1::uuid[]) AND ic.deleted_at IS NULL
+WHERE ic.parent_id = ANY($2::uuid[]) AND ic.deleted_at IS NULL
 ORDER BY ic.created_at, ic.id
 `
+
+type ListRepliesParams struct {
+	ViewerID  *uuid.UUID
+	ParentIds []uuid.UUID
+}
 
 type ListRepliesRow struct {
 	ID         uuid.UUID
@@ -221,11 +260,13 @@ type ListRepliesRow struct {
 	Body       string
 	CreatedAt  time.Time
 	AuthorName string
+	LikeCount  int32
+	LikedByMe  bool
 }
 
 // 質問への返信（消していないものだけ）を古い順に。1 回でそのページの質問の分をまとめて読む。
-func (q *Queries) ListReplies(ctx context.Context, parentIds []uuid.UUID) ([]ListRepliesRow, error) {
-	rows, err := q.db.Query(ctx, listReplies, parentIds)
+func (q *Queries) ListReplies(ctx context.Context, arg ListRepliesParams) ([]ListRepliesRow, error) {
+	rows, err := q.db.Query(ctx, listReplies, arg.ViewerID, arg.ParentIds)
 	if err != nil {
 		return nil, err
 	}
@@ -241,6 +282,8 @@ func (q *Queries) ListReplies(ctx context.Context, parentIds []uuid.UUID) ([]Lis
 			&i.Body,
 			&i.CreatedAt,
 			&i.AuthorName,
+			&i.LikeCount,
+			&i.LikedByMe,
 		); err != nil {
 			return nil, err
 		}
@@ -254,19 +297,22 @@ func (q *Queries) ListReplies(ctx context.Context, parentIds []uuid.UUID) ([]Lis
 
 const listTopComments = `-- name: ListTopComments :many
 SELECT ic.id, ic.author_kind, ic.author_id, ic.body, ic.deleted_at, ic.created_at,
-       COALESCE(u.display_name, '')::text AS author_name
+       COALESCE(u.display_name, '')::text AS author_name,
+       (SELECT count(*) FROM item_comment_likes l WHERE l.comment_id = ic.id)::integer AS like_count,
+       EXISTS (SELECT 1 FROM item_comment_likes l WHERE l.comment_id = ic.id AND l.user_id = $1::uuid) AS liked_by_me
 FROM item_comments ic
 LEFT JOIN users u ON u.id = ic.author_id
-WHERE ic.item_id = $1 AND ic.parent_id IS NULL
+WHERE ic.item_id = $2 AND ic.parent_id IS NULL
   AND (ic.deleted_at IS NULL OR EXISTS (
         SELECT 1 FROM item_comments r WHERE r.parent_id = ic.id AND r.deleted_at IS NULL))
-  AND ($2::timestamptz IS NULL
-       OR (ic.created_at, ic.id) < ($2::timestamptz, $3::uuid))
+  AND ($3::timestamptz IS NULL
+       OR (ic.created_at, ic.id) < ($3::timestamptz, $4::uuid))
 ORDER BY ic.created_at DESC, ic.id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListTopCommentsParams struct {
+	ViewerID *uuid.UUID
 	ItemID   uuid.UUID
 	CursorAt *time.Time
 	CursorID *uuid.UUID
@@ -281,12 +327,15 @@ type ListTopCommentsRow struct {
 	DeletedAt  *time.Time
 	CreatedAt  time.Time
 	AuthorName string
+	LikeCount  int32
+	LikedByMe  bool
 }
 
 // 商品の質問（いちばん上の段）を新しい順に。消したものは、消していない返信が残っているときだけ出す
 // （画面は「削除されたコメント」と出す）。続きは (created_at, id) の keyset。
 func (q *Queries) ListTopComments(ctx context.Context, arg ListTopCommentsParams) ([]ListTopCommentsRow, error) {
 	rows, err := q.db.Query(ctx, listTopComments,
+		arg.ViewerID,
 		arg.ItemID,
 		arg.CursorAt,
 		arg.CursorID,
@@ -307,6 +356,8 @@ func (q *Queries) ListTopComments(ctx context.Context, arg ListTopCommentsParams
 			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.AuthorName,
+			&i.LikeCount,
+			&i.LikedByMe,
 		); err != nil {
 			return nil, err
 		}
@@ -316,6 +367,20 @@ func (q *Queries) ListTopComments(ctx context.Context, arg ListTopCommentsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const removeCommentLike = `-- name: RemoveCommentLike :exec
+DELETE FROM item_comment_likes WHERE comment_id = $1 AND user_id = $2
+`
+
+type RemoveCommentLikeParams struct {
+	CommentID uuid.UUID
+	UserID    uuid.UUID
+}
+
+func (q *Queries) RemoveCommentLike(ctx context.Context, arg RemoveCommentLikeParams) error {
+	_, err := q.db.Exec(ctx, removeCommentLike, arg.CommentID, arg.UserID)
+	return err
 }
 
 const softDeleteAIReplies = `-- name: SoftDeleteAIReplies :exec

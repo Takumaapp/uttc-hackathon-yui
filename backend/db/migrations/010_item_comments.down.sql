@@ -11,6 +11,7 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN
     'likely_item', 'standby_demand', 'saved_search_match',
     'transaction', 'dm_message', 'review', 'price_drop', 'dm_escalation'));
 
+DROP TABLE IF EXISTS item_comment_likes;
 DROP TABLE IF EXISTS item_comment_reports;
 DROP TABLE IF EXISTS item_comments;
 

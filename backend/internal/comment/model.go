@@ -58,6 +58,9 @@ type Comment struct {
 	CreatedAt  time.Time `json:"createdAt"`
 	Mine       bool      `json:"mine"`      // 見ている人が書いたものか
 	CanDelete  bool      `json:"canDelete"` // 見ている人が消せるか（書いた人・その商品の出品者）
+	// LikeCount はいいねの数、LikedByMe は見ている人がいいねしているか（AI の回答・消したコメントはいつも 0・false）
+	LikeCount int  `json:"likeCount"`
+	LikedByMe bool `json:"likedByMe"`
 	// Replies は質問への返信（出品者の返信・AI の回答など。古い順）。返信そのものには入らない（null）
 	Replies []Comment `json:"replies,omitempty"`
 }
@@ -81,6 +84,12 @@ type PostInput struct {
 type PostResult struct {
 	Comment  Comment  `json:"comment"`
 	AIAnswer *Comment `json:"aiAnswer"`
+}
+
+// LikeResult は PUT・DELETE /api/comments/{commentId}/like のレスポンス。
+type LikeResult struct {
+	Liked     bool `json:"liked"`
+	LikeCount int  `json:"likeCount"`
 }
 
 // ReportInput は POST /api/comments/{commentId}/report の入力（省略可）。
@@ -123,6 +132,8 @@ type Record struct {
 	Body       string
 	DeletedAt  *time.Time
 	CreatedAt  time.Time
+	LikeCount  int  // 一覧のときだけ入る
+	LikedByMe  bool // 一覧のときだけ入る（見ている人がいいねしているか）
 }
 
 // NewRecord は入れるコメント。
@@ -164,6 +175,10 @@ var (
 	ErrNotFound      = errors.New("not found")
 	ErrForbidden     = errors.New("forbidden")
 	ErrRateLimited   = errors.New("too many comments")
+	// ErrCannotLikeOwn は自分のコメントにいいねしようとした（409 CANNOT_LIKE_OWN_COMMENT）。
+	ErrCannotLikeOwn = errors.New("cannot like own comment")
+	// ErrCannotLikeAI は AI の回答にいいねしようとした（409 CANNOT_LIKE_AI_ANSWER）。
+	ErrCannotLikeAI = errors.New("cannot like ai answer")
 )
 
 // ValidationError は入力の間違い（400）。Fields は「項目名 → 理由」。
@@ -175,10 +190,10 @@ func (e *ValidationError) Error() string { return "validation error" }
 
 // 投稿を止めた理由（RejectedError.Reason。JSON の fields.body に入る）。
 const (
-	ReasonContact     = "contact_info"          // 連絡先・アプリの外での取引の誘い
-	ReasonDiscountNG  = "discount_not_accepted" // 値下げを受け付けない商品への値下げのお願い
-	ReasonUseDiscount = "use_discount_button"   // 値下げを相談できる商品：専用のボタンを使ってもらう
-	ReasonAbusive     = "abusive"               // 乱暴な言葉
+	ReasonContact      = "contact_info"           // 連絡先・アプリの外での取引の誘い
+	ReasonDiscountNG   = "discount_not_accepted"  // 値下げを受け付けない商品への値下げのお願い
+	ReasonAskPrivately = "discount_ask_privately" // 値下げを相談できる商品：公開のコメントではなく、メッセージ（DM）で出品者に相談してもらう
+	ReasonAbusive      = "abusive"                // 乱暴な言葉
 )
 
 // RejectedError は投稿の前のチェックで止めた（422 COMMENT_REJECTED）。Message は利用者に見せるやさしい文。

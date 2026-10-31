@@ -167,6 +167,8 @@ func run() error {
 	mux.Handle("POST /api/items/{itemId}/comments", requireAuth(http.HandlerFunc(commentHandler.Post)))
 	mux.Handle("DELETE /api/comments/{commentId}", requireAuth(http.HandlerFunc(commentHandler.Delete)))
 	mux.Handle("POST /api/comments/{commentId}/report", requireAuth(http.HandlerFunc(commentHandler.Report)))
+	mux.Handle("PUT /api/comments/{commentId}/like", requireAuth(http.HandlerFunc(commentHandler.Like)))
+	mux.Handle("DELETE /api/comments/{commentId}/like", requireAuth(http.HandlerFunc(commentHandler.Unlike)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("POST /api/ai/listing-drafts/video", requireAuth(http.HandlerFunc(aiHandler.DraftFromVideo)))
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))

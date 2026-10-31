@@ -30,13 +30,18 @@ type Repository interface {
 	SoftDelete(ctx context.Context, id uuid.UUID) error
 	SoftDeleteAIReplies(ctx context.Context, parentID uuid.UUID) error
 	// ListTop は質問（いちばん上の段）を新しい順に最大 limit 件。消したものは、返信が残っているときだけ入る。
-	ListTop(ctx context.Context, itemID uuid.UUID, cursor *Cursor, limit int) ([]Record, error)
+	// viewer（未ログインなら nil）は LikedByMe を決めるのに使う。
+	ListTop(ctx context.Context, itemID uuid.UUID, viewer *uuid.UUID, cursor *Cursor, limit int) ([]Record, error)
 	// ListReplies は質問への返信（消していないもの）を古い順に。
-	ListReplies(ctx context.Context, parentIDs []uuid.UUID) ([]Record, error)
-	// Count は消していないコメントの数。
+	ListReplies(ctx context.Context, parentIDs []uuid.UUID, viewer *uuid.UUID) ([]Record, error)
+	// Count は人が書いた・消していないコメント（質問 ＋ 返信）の数。AI の回答は数えない。
 	Count(ctx context.Context, itemID uuid.UUID) (int, error)
 	// AddReport は通報を入れる（同じ人・同じコメントは 1 回だけ）。
 	AddReport(ctx context.Context, commentID, reporterID uuid.UUID, reason *string) error
+	// AddLike・RemoveLike はコメントへのいいね（何度呼んでも 1 回分）。CountLikes はその数。
+	AddLike(ctx context.Context, commentID, userID uuid.UUID) error
+	RemoveLike(ctx context.Context, commentID, userID uuid.UUID) error
+	CountLikes(ctx context.Context, commentID uuid.UUID) (int, error)
 }
 
 // UserDirectory は「Firebase の uid → users.id」（user の usecase が満たす。ほかのモジュールと同じ）。
@@ -124,7 +129,7 @@ func (u *Usecase) List(ctx context.Context, uid, itemID string, cursor *Cursor, 
 	if err != nil {
 		return ListResult{}, err
 	}
-	tops, err := u.repo.ListTop(ctx, item.ID, cursor, limit+1)
+	tops, err := u.repo.ListTop(ctx, item.ID, viewer, cursor, limit+1)
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list comments: %w", err)
 	}
@@ -141,7 +146,7 @@ func (u *Usecase) List(ctx context.Context, uid, itemID string, cursor *Cursor, 
 	}
 	byParent := map[uuid.UUID][]Comment{}
 	if len(ids) > 0 {
-		replies, err := u.repo.ListReplies(ctx, ids)
+		replies, err := u.repo.ListReplies(ctx, ids, viewer)
 		if err != nil {
 			return ListResult{}, fmt.Errorf("list replies: %w", err)
 		}
@@ -460,6 +465,9 @@ func view(r Record, item ItemRecord, viewer *uuid.UUID) Comment {
 	if r.AuthorKind == authorUser {
 		c.Author = &Author{DisplayName: r.AuthorName}
 	}
+	if r.AuthorKind == authorUser {
+		c.LikeCount, c.LikedByMe = r.LikeCount, r.LikedByMe
+	}
 	if viewer != nil {
 		c.Mine = r.AuthorID != nil && *r.AuthorID == *viewer
 		c.CanDelete = c.Mine || *viewer == item.SellerID
@@ -544,4 +552,52 @@ func (u *Usecase) optionalUserID(ctx context.Context, uid string) (*uuid.UUID, e
 		return nil, nil
 	}
 	return &id, nil
+}
+
+// Like は PUT /api/comments/{commentId}/like（コメントにいいね。何度押しても 1 回分）。
+// 自分のコメント・AI の回答には付けられない（409）。消したコメント・見えない商品のコメントは 404。
+// コメントへのいいねは需要ログに書かない（コメントへの共感で、商品を探した合図ではないため）。
+func (u *Usecase) Like(ctx context.Context, uid, commentID string) (LikeResult, error) {
+	me, err := u.userID(ctx, uid)
+	if err != nil {
+		return LikeResult{}, err
+	}
+	c, _, err := u.loadComment(ctx, commentID, me)
+	if err != nil {
+		return LikeResult{}, err
+	}
+	switch {
+	case c.AuthorKind == authorAI:
+		return LikeResult{}, ErrCannotLikeAI
+	case c.AuthorID != nil && *c.AuthorID == me:
+		return LikeResult{}, ErrCannotLikeOwn
+	}
+	if err := u.repo.AddLike(ctx, c.ID, me); err != nil {
+		return LikeResult{}, fmt.Errorf("add comment like: %w", err)
+	}
+	return u.likeResult(ctx, c.ID, true)
+}
+
+// Unlike は DELETE /api/comments/{commentId}/like（いいねを外す。いいねしていなくても成功）。
+func (u *Usecase) Unlike(ctx context.Context, uid, commentID string) (LikeResult, error) {
+	me, err := u.userID(ctx, uid)
+	if err != nil {
+		return LikeResult{}, err
+	}
+	c, _, err := u.loadComment(ctx, commentID, me)
+	if err != nil {
+		return LikeResult{}, err
+	}
+	if err := u.repo.RemoveLike(ctx, c.ID, me); err != nil {
+		return LikeResult{}, fmt.Errorf("remove comment like: %w", err)
+	}
+	return u.likeResult(ctx, c.ID, false)
+}
+
+func (u *Usecase) likeResult(ctx context.Context, id uuid.UUID, liked bool) (LikeResult, error) {
+	n, err := u.repo.CountLikes(ctx, id)
+	if err != nil {
+		return LikeResult{}, fmt.Errorf("count comment likes: %w", err)
+	}
+	return LikeResult{Liked: liked, LikeCount: n}, nil
 }

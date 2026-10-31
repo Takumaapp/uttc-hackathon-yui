@@ -116,7 +116,7 @@ func TestPostRejectedByRules(t *testing.T) {
 		{func(e *env) uuid.UUID { return e.itemID }, "LINE ID 教えてください", ReasonContact},
 		{func(e *env) uuid.UUID { return e.itemID }, "直接取引できますか", ReasonContact},
 		{func(e *env) uuid.UUID { return e.noNegotiation }, "値下げできますか？", ReasonDiscountNG},
-		{func(e *env) uuid.UUID { return e.itemID }, "8000円になりませんか", ReasonUseDiscount},
+		{func(e *env) uuid.UUID { return e.itemID }, "8000円になりませんか", ReasonAskPrivately},
 		{func(e *env) uuid.UUID { return e.itemID }, "ぼったくりですね", ReasonAbusive},
 	}
 	for _, c := range cases {
@@ -238,7 +238,7 @@ func TestListAndDelete(t *testing.T) {
 
 	// 未ログインでも読める。新しい順・表示名だけ
 	res, err := e.uc.List(context.Background(), "", e.itemID.String(), nil, 20)
-	if err != nil || len(res.Items) != 2 || res.Count != 4 {
+	if err != nil || len(res.Items) != 2 || res.Count != 3 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if res.Items[0].ID != q2.Comment.ID || len(res.Items[0].Replies) != 1 || res.Items[0].Replies[0].AuthorKind != KindSeller ||
@@ -307,5 +307,50 @@ func TestReport(t *testing.T) {
 	}
 	if err := e.uc.Report(context.Background(), "other", uuid.NewString(), ReportInput{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestCommentLikes(t *testing.T) {
+	e := newEnv()
+	e.ai.review = AIReview{Answer: "肩幅は48cmです。"}
+	q, _ := e.post("buyer", e.itemID, "肩幅は？", nil)
+	ctx := context.Background()
+
+	// ほかの人・出品者はいいねできる。何度押しても 1 回分
+	for range 2 {
+		res, err := e.uc.Like(ctx, "other", q.Comment.ID.String())
+		if err != nil || !res.Liked || res.LikeCount != 1 {
+			t.Fatalf("like: %+v %v", res, err)
+		}
+	}
+	if res, _ := e.uc.Like(ctx, "seller", q.Comment.ID.String()); res.LikeCount != 2 {
+		t.Errorf("seller like: %+v", res)
+	}
+	// 自分のコメント・AI の回答はできない
+	if _, err := e.uc.Like(ctx, "buyer", q.Comment.ID.String()); !errors.Is(err, ErrCannotLikeOwn) {
+		t.Errorf("own: %v", err)
+	}
+	if _, err := e.uc.Like(ctx, "other", q.AIAnswer.ID.String()); !errors.Is(err, ErrCannotLikeAI) {
+		t.Errorf("ai: %v", err)
+	}
+	// 一覧に数と「自分がいいねしたか」が出る
+	res, _ := e.uc.List(ctx, "other", e.itemID.String(), nil, 20)
+	if res.Items[0].LikeCount != 2 || !res.Items[0].LikedByMe || res.Items[0].Replies[0].LikeCount != 0 {
+		t.Errorf("list: %+v", res.Items[0])
+	}
+	// 外す（いいねしていなくても成功）。需要ログには書かない
+	if r, err := e.uc.Unlike(ctx, "other", q.Comment.ID.String()); err != nil || r.Liked || r.LikeCount != 1 {
+		t.Errorf("unlike: %+v %v", r, err)
+	}
+	if _, err := e.uc.Unlike(ctx, "other", q.Comment.ID.String()); err != nil {
+		t.Errorf("unlike twice: %v", err)
+	}
+	if len(e.demand.events) != 1 { // 質問の分だけ
+		t.Errorf("demand: %+v", e.demand.events)
+	}
+	// 消したコメントは 404
+	_ = e.uc.Delete(ctx, "buyer", q.Comment.ID.String())
+	if _, err := e.uc.Like(ctx, "other", q.Comment.ID.String()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted: %v", err)
 	}
 }

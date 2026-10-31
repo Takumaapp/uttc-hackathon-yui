@@ -44,7 +44,9 @@ WHERE parent_id = sqlc.arg(parent_id) AND author_kind = 'ai' AND deleted_at IS N
 -- 商品の質問（いちばん上の段）を新しい順に。消したものは、消していない返信が残っているときだけ出す
 -- （画面は「削除されたコメント」と出す）。続きは (created_at, id) の keyset。
 SELECT ic.id, ic.author_kind, ic.author_id, ic.body, ic.deleted_at, ic.created_at,
-       COALESCE(u.display_name, '')::text AS author_name
+       COALESCE(u.display_name, '')::text AS author_name,
+       (SELECT count(*) FROM item_comment_likes l WHERE l.comment_id = ic.id)::integer AS like_count,
+       EXISTS (SELECT 1 FROM item_comment_likes l WHERE l.comment_id = ic.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me
 FROM item_comments ic
 LEFT JOIN users u ON u.id = ic.author_id
 WHERE ic.item_id = sqlc.arg(item_id) AND ic.parent_id IS NULL
@@ -58,18 +60,33 @@ LIMIT sqlc.arg(row_limit);
 -- name: ListReplies :many
 -- 質問への返信（消していないものだけ）を古い順に。1 回でそのページの質問の分をまとめて読む。
 SELECT ic.id, ic.parent_id, ic.author_kind, ic.author_id, ic.body, ic.created_at,
-       COALESCE(u.display_name, '')::text AS author_name
+       COALESCE(u.display_name, '')::text AS author_name,
+       (SELECT count(*) FROM item_comment_likes l WHERE l.comment_id = ic.id)::integer AS like_count,
+       EXISTS (SELECT 1 FROM item_comment_likes l WHERE l.comment_id = ic.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me
 FROM item_comments ic
 LEFT JOIN users u ON u.id = ic.author_id
 WHERE ic.parent_id = ANY(sqlc.arg(parent_ids)::uuid[]) AND ic.deleted_at IS NULL
 ORDER BY ic.created_at, ic.id;
 
 -- name: CountComments :one
--- 画面の「質問・コメント（N）」の N：消していないコメント（返信・AI の回答も含む）の数。
-SELECT count(*)::int FROM item_comments WHERE item_id = sqlc.arg(item_id) AND deleted_at IS NULL;
+-- 画面の「質問・コメント（N）」と動画フィードの「質問」ボタンの N：人が書いた・消していないコメント（質問 ＋ 返信）の数。
+-- AI の回答は数えない（item.sql の ListVideoFeed の comment_count と同じ数え方）。
+SELECT count(*)::int FROM item_comments WHERE item_id = sqlc.arg(item_id) AND deleted_at IS NULL AND author_kind = 'user';
 
 -- name: AddCommentReport :exec
 -- 通報する。同じ人・同じコメントは 1 回だけ（2 回目は何もしない）。
 INSERT INTO item_comment_reports (comment_id, reporter_id, reason)
 VALUES (sqlc.arg(comment_id), sqlc.arg(reporter_id), sqlc.narg(reason))
 ON CONFLICT (comment_id, reporter_id) DO NOTHING;
+
+-- name: AddCommentLike :execrows
+-- コメントにいいねする。すでにいいね済みなら何もしない（0 行。何度呼んでも 1 回分）。需要ログには書かない。
+INSERT INTO item_comment_likes (comment_id, user_id)
+VALUES (sqlc.arg(comment_id), sqlc.arg(user_id))
+ON CONFLICT (comment_id, user_id) DO NOTHING;
+
+-- name: RemoveCommentLike :exec
+DELETE FROM item_comment_likes WHERE comment_id = sqlc.arg(comment_id) AND user_id = sqlc.arg(user_id);
+
+-- name: CountCommentLikes :one
+SELECT count(*)::int FROM item_comment_likes WHERE comment_id = sqlc.arg(comment_id);

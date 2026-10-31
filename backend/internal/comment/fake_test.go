@@ -17,12 +17,13 @@ type fakeRepository struct {
 	comments []Record
 	names    map[uuid.UUID]string
 	reports  map[[2]uuid.UUID]*string
+	likes    map[[2]uuid.UUID]bool
 	recent   int // CountRecentByAuthor が返す数
 	clock    time.Time
 }
 
 func newFakeRepository() *fakeRepository {
-	return &fakeRepository{items: map[uuid.UUID]ItemRecord{}, names: map[uuid.UUID]string{}, reports: map[[2]uuid.UUID]*string{},
+	return &fakeRepository{items: map[uuid.UUID]ItemRecord{}, names: map[uuid.UUID]string{}, reports: map[[2]uuid.UUID]*string{}, likes: map[[2]uuid.UUID]bool{},
 		clock: time.Date(2026, 10, 31, 3, 0, 0, 0, time.UTC)}
 }
 
@@ -97,7 +98,7 @@ func (f *fakeRepository) hasLiveReply(id uuid.UUID) bool {
 	return false
 }
 
-func (f *fakeRepository) ListTop(_ context.Context, itemID uuid.UUID, cursor *Cursor, limit int) ([]Record, error) {
+func (f *fakeRepository) ListTop(_ context.Context, itemID uuid.UUID, viewer *uuid.UUID, cursor *Cursor, limit int) ([]Record, error) {
 	var out []Record
 	for i := len(f.comments) - 1; i >= 0; i-- { // 新しい順（時刻は入れた順に進む）
 		c := f.comments[i]
@@ -107,7 +108,7 @@ func (f *fakeRepository) ListTop(_ context.Context, itemID uuid.UUID, cursor *Cu
 		if cursor != nil && !c.CreatedAt.Before(cursor.CreatedAt) {
 			continue
 		}
-		out = append(out, c)
+		out = append(out, f.withLikes(c, viewer))
 		if len(out) == limit {
 			break
 		}
@@ -115,11 +116,11 @@ func (f *fakeRepository) ListTop(_ context.Context, itemID uuid.UUID, cursor *Cu
 	return out, nil
 }
 
-func (f *fakeRepository) ListReplies(_ context.Context, parentIDs []uuid.UUID) ([]Record, error) {
+func (f *fakeRepository) ListReplies(_ context.Context, parentIDs []uuid.UUID, viewer *uuid.UUID) ([]Record, error) {
 	var out []Record
 	for _, c := range f.comments {
 		if c.ParentID != nil && slices.Contains(parentIDs, *c.ParentID) && c.DeletedAt == nil {
-			out = append(out, c)
+			out = append(out, f.withLikes(c, viewer))
 		}
 	}
 	return out, nil
@@ -128,7 +129,7 @@ func (f *fakeRepository) ListReplies(_ context.Context, parentIDs []uuid.UUID) (
 func (f *fakeRepository) Count(_ context.Context, itemID uuid.UUID) (int, error) {
 	n := 0
 	for _, c := range f.comments {
-		if c.ItemID == itemID && c.DeletedAt == nil {
+		if c.ItemID == itemID && c.DeletedAt == nil && c.AuthorKind == authorUser {
 			n++
 		}
 	}
@@ -182,4 +183,36 @@ type fakeAI struct {
 func (f *fakeAI) Review(_ context.Context, req AIRequest) (AIReview, error) {
 	f.calls = append(f.calls, req)
 	return f.review, f.err
+}
+
+func (f *fakeRepository) withLikes(c Record, viewer *uuid.UUID) Record {
+	for k := range f.likes {
+		if k[0] == c.ID {
+			c.LikeCount++
+			if viewer != nil && k[1] == *viewer {
+				c.LikedByMe = true
+			}
+		}
+	}
+	return c
+}
+
+func (f *fakeRepository) AddLike(_ context.Context, commentID, userID uuid.UUID) error {
+	f.likes[[2]uuid.UUID{commentID, userID}] = true
+	return nil
+}
+
+func (f *fakeRepository) RemoveLike(_ context.Context, commentID, userID uuid.UUID) error {
+	delete(f.likes, [2]uuid.UUID{commentID, userID})
+	return nil
+}
+
+func (f *fakeRepository) CountLikes(_ context.Context, commentID uuid.UUID) (int, error) {
+	n := 0
+	for k := range f.likes {
+		if k[0] == commentID {
+			n++
+		}
+	}
+	return n, nil
 }

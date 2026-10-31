@@ -118,6 +118,16 @@ func TestDBCommentsFlow(t *testing.T) {
 		len(res.Items[1].Replies) != 1 || res.Items[1].Replies[0].AuthorKind != KindSeller {
 		t.Errorf("after delete: %+v", res)
 	}
+	// いいね：数と likedByMe が一覧に出る（需要ログには書かない）
+	if _, err := uc.Like(ctx, "other", q3.Comment.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := uc.List(ctx, "other", itemID.String(), nil, 20); l.Items[0].LikeCount != 1 || !l.Items[0].LikedByMe {
+		t.Errorf("likes: %+v", l.Items[0])
+	}
+	if l, _ := uc.List(ctx, "", itemID.String(), nil, 20); l.Items[0].LikeCount != 1 || l.Items[0].LikedByMe {
+		t.Errorf("likes anonymous: %+v", l.Items[0])
+	}
 	// 通報は 1 人 1 回
 	for range 2 {
 		if err := uc.Report(ctx, "other", q3.Comment.ID.String(), ReportInput{}); err != nil {

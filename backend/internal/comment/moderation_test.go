@@ -30,8 +30,8 @@ func TestCheckRules(t *testing.T) {
 		{"他のサイトで安く売ってます", true, "ok", ReasonContact},
 		// 値下げ（出品者は止めない）
 		{"値下げできますか", false, "none", ReasonDiscountNG},
-		{"お値引きは可能ですか", false, "ok", ReasonUseDiscount},
-		{"8,000円になりませんか", false, "ok", ReasonUseDiscount},
+		{"お値引きは可能ですか", false, "ok", ReasonAskPrivately},
+		{"8,000円になりませんか", false, "ok", ReasonAskPrivately},
 		{"値下げは考えていません", true, "ok", ""},
 		// 乱暴な言葉
 		{"バカじゃないの", false, "ok", ReasonAbusive},
@@ -50,11 +50,11 @@ func TestCheckRules(t *testing.T) {
 
 func TestLooksGray(t *testing.T) {
 	for text, want := range map[string]bool{
-		"はい、付いています。":       false,
-		"ブランドは BEAMS です":     true,
-		"ゼロキューゼロの…":         true,
-		"肩幅は48cmです":         false,
-		"お手頃な値段になりませんか": true, // 出品者以外の値下げの言い換え
+		"はい、付いています。":     false,
+		"ブランドは BEAMS です": true,
+		"ゼロキューゼロの…":      true,
+		"肩幅は48cmです":      false,
+		"お手頃な値段になりませんか":  true, // 出品者以外の値下げの言い換え
 	} {
 		if got := looksGray(text, false); got != want {
 			t.Errorf("%q: got %v", text, got)

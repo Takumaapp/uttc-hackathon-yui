@@ -57,25 +57,26 @@ var (
 
 // 利用者に見せる文（やさしく、どうすればよいかがわかるように）。
 const (
-	msgContact     = "連絡先の書き込みや、アプリの外での取引のお誘いはできません。電話番号・メールアドレス・LINE や SNS のアカウント・ほかのサイトの URL などは書かずに、取引はアプリの中で行ってください。"
-	msgDiscountNG  = "この商品は、出品者が「値下げ交渉は受け付けない」と設定しています。申し訳ありませんが、いまの価格でご検討ください。"
-	msgUseDiscount = "値下げの相談は、コメントではなく「値下げをお願いする」ボタンから出品者だけに送ってください（コメントはみんなに公開されます）。"
-	msgAbusive     = "強い言い方になっているようです。やわらかい言い方に書き直してもらえると、出品者も答えやすくなります。"
+	msgContact      = "連絡先の書き込みや、アプリの外での取引のお誘いはできません。電話番号・メールアドレス・LINE や SNS のアカウント・ほかのサイトの URL などは書かずに、取引はアプリの中で行ってください。"
+	msgDiscountNG   = "この商品は、出品者が「値下げ交渉は受け付けない」と設定しています。申し訳ありませんが、いまの価格でご検討ください。"
+	msgAskPrivately = "値下げのご相談は、みんなに見えるコメントではなく、出品者へのメッセージ（ほかの人には見えません）でお願いします。"
+	msgAbusive      = "強い言い方になっているようです。やわらかい言い方に書き直してもらえると、出品者も答えやすくなります。"
 )
 
 // rejection は止めた理由から、利用者に見せる文のついたエラーを作る。
-// 値下げは、商品の設定（受け付けない／相談できる）で文を変える。出品者自身の書き込みは値下げでは止めない。
+// 値下げのお願いは、どの商品でも公開のコメントでは止める。文は商品の設定で変える：受け付けない商品は「受け付けない設定です」、
+// 相談できる商品は「出品者へのメッセージ（DM）で相談して」（画面はメッセージへのリンクも出す）。出品者自身の書き込みは値下げでは止めない。
 func rejection(reason string, negotiation string, by string) *RejectedError {
 	switch reason {
 	case ReasonContact:
 		return &RejectedError{Reason: ReasonContact, Message: msgContact, By: by}
 	case ReasonAbusive:
 		return &RejectedError{Reason: ReasonAbusive, Message: msgAbusive, By: by}
-	case ReasonDiscountNG, ReasonUseDiscount:
+	case ReasonDiscountNG, ReasonAskPrivately:
 		if negotiation == "none" {
 			return &RejectedError{Reason: ReasonDiscountNG, Message: msgDiscountNG, By: by}
 		}
-		return &RejectedError{Reason: ReasonUseDiscount, Message: msgUseDiscount, By: by}
+		return &RejectedError{Reason: ReasonAskPrivately, Message: msgAskPrivately, By: by}
 	}
 	return nil
 }

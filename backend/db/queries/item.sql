@@ -482,6 +482,10 @@ WITH feed AS (
         (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
         EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = sqlc.narg(viewer_id)::uuid) AS liked_by_me,
         EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = sqlc.narg(viewer_id)::uuid) AS saved_by_me,
+        -- 「質問」ボタンの数：人が書いた・消していないコメント（質問 ＋ 返信）。AI の回答は数えない（010。item_comments は
+        -- comment の持ち物なので、読み取り専用の例外）。GET /items/{id}/comments の count と同じ数え方
+        (SELECT count(*) FROM item_comments ic
+         WHERE ic.item_id = i.id AND ic.deleted_at IS NULL AND ic.author_kind = 'user')::integer AS comment_count,
         (sqlc.narg(viewer_height)::smallint IS NOT NULL
          AND sqlc.narg(viewer_height)::smallint BETWEEN i.fit_height_min - 5 AND i.fit_height_max + 5) AS fits_me,
         (CASE WHEN sqlc.narg(viewer_target)::text IS NULL OR i.gender_target = 'unisex'

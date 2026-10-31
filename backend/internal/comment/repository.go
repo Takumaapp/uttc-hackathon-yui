@@ -111,8 +111,8 @@ func (r *PostgresRepository) SoftDeleteAIReplies(ctx context.Context, parentID u
 	return r.queries(ctx).SoftDeleteAIReplies(ctx, &parentID)
 }
 
-func (r *PostgresRepository) ListTop(ctx context.Context, itemID uuid.UUID, cursor *Cursor, limit int) ([]Record, error) {
-	arg := commentdb.ListTopCommentsParams{ItemID: itemID, RowLimit: int32(limit)} //nolint:gosec // 上限 51
+func (r *PostgresRepository) ListTop(ctx context.Context, itemID uuid.UUID, viewer *uuid.UUID, cursor *Cursor, limit int) ([]Record, error) {
+	arg := commentdb.ListTopCommentsParams{ItemID: itemID, ViewerID: viewer, RowLimit: int32(limit)} //nolint:gosec // 上限 51
 	if cursor != nil {
 		at, id := cursor.CreatedAt, cursor.ID
 		arg.CursorAt, arg.CursorID = &at, &id
@@ -125,14 +125,14 @@ func (r *PostgresRepository) ListTop(ctx context.Context, itemID uuid.UUID, curs
 	for _, row := range rows {
 		out = append(out, Record{
 			ID: row.ID, ItemID: itemID, AuthorKind: row.AuthorKind, AuthorID: row.AuthorID, AuthorName: row.AuthorName,
-			Body: row.Body, DeletedAt: row.DeletedAt, CreatedAt: row.CreatedAt,
+			Body: row.Body, DeletedAt: row.DeletedAt, CreatedAt: row.CreatedAt, LikeCount: int(row.LikeCount), LikedByMe: row.LikedByMe,
 		})
 	}
 	return out, nil
 }
 
-func (r *PostgresRepository) ListReplies(ctx context.Context, parentIDs []uuid.UUID) ([]Record, error) {
-	rows, err := r.queries(ctx).ListReplies(ctx, parentIDs)
+func (r *PostgresRepository) ListReplies(ctx context.Context, parentIDs []uuid.UUID, viewer *uuid.UUID) ([]Record, error) {
+	rows, err := r.queries(ctx).ListReplies(ctx, commentdb.ListRepliesParams{ParentIds: parentIDs, ViewerID: viewer})
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (r *PostgresRepository) ListReplies(ctx context.Context, parentIDs []uuid.U
 	for _, row := range rows {
 		out = append(out, Record{
 			ID: row.ID, ParentID: row.ParentID, AuthorKind: row.AuthorKind, AuthorID: row.AuthorID, AuthorName: row.AuthorName,
-			Body: row.Body, CreatedAt: row.CreatedAt,
+			Body: row.Body, CreatedAt: row.CreatedAt, LikeCount: int(row.LikeCount), LikedByMe: row.LikedByMe,
 		})
 	}
 	return out, nil
@@ -160,4 +160,18 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func (r *PostgresRepository) AddLike(ctx context.Context, commentID, userID uuid.UUID) error {
+	_, err := r.queries(ctx).AddCommentLike(ctx, commentdb.AddCommentLikeParams{CommentID: commentID, UserID: userID})
+	return err
+}
+
+func (r *PostgresRepository) RemoveLike(ctx context.Context, commentID, userID uuid.UUID) error {
+	return r.queries(ctx).RemoveCommentLike(ctx, commentdb.RemoveCommentLikeParams{CommentID: commentID, UserID: userID})
+}
+
+func (r *PostgresRepository) CountLikes(ctx context.Context, commentID uuid.UUID) (int, error) {
+	n, err := r.queries(ctx).CountCommentLikes(ctx, commentID)
+	return int(n), err
 }
