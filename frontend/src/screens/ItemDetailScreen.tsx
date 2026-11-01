@@ -101,7 +101,7 @@ export function ItemDetailScreen() {
           {item.status !== 'listed' && <span className={`status-tag ${item.status}`}>{statusLabels[item.status]}</span>}
         </div>
         <h2 className="item-title">{item.title}</h2>
-        <DemandTag label={item.demandPeopleLabel} variant="lg" />
+        <DemandTag label={item.demandPeopleLabel} variant="lg" countUp />
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">
           {item.color && (

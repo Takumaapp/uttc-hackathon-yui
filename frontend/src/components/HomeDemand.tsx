@@ -9,6 +9,9 @@ import { api } from '../lib/api'
 import { genreQuery, growthText, sellPath } from '../lib/demand'
 import { yen } from '../lib/labels'
 import type { DemandGenre, DemandHighlight, ItemSummary, Page, RankingsResponse } from '../lib/types'
+import { CountUp } from './CountUp'
+import { DemandTag } from './DemandTag'
+import { FlameIcon } from './Icons'
 import { ItemCard } from './ItemCard'
 
 /** 読み込んで、失敗したら null のまま（ホームの需要は出せなくても新着は見られるので、エラーは出さない） */
@@ -40,10 +43,17 @@ export function DemandHighlightCard() {
   // 「持っていませんか？→ 探している人がいる → 使わないなら売りませんか？」の順で、出品に誘う
   return (
     <section className="demand-hl" aria-label="あなたのクローゼットに眠っていませんか">
-      <span className="eyebrow-hot">🔥 あなたのクローゼットに眠っていませんか？</span>
+      <span className="eyebrow-hot">
+        <FlameIcon size={16} />
+        あなたのクローゼットに眠っていませんか？
+      </span>
       <p className="demand-hl-ask">『{phraseOf(data.message, g)}』、持っていませんか？</p>
       <p className="demand-hl-main">
-        いま <b>{g.peopleCount}人</b>が探しています
+        いま{' '}
+        <b className="demand-n">
+          <CountUp value={`${g.peopleCount}人`} />
+        </b>
+        が探しています
       </p>
       <p className="demand-hl-push">
         最近着ていない・使っていないなら、断捨離ついでに売ってみませんか？
@@ -54,17 +64,17 @@ export function DemandHighlightCard() {
           </>
         )}
       </p>
-      <p className="note">
-        {data.reason ? `${reasonText[data.reason]} ・ ` : ''}ホット{g.rank}位
-      </p>
       <div className="btn-row">
         <Link to={sellPath(g)} className="btn primary grow">
           売ってみる
         </Link>
-        <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="btn secondary">
+        <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="btn ghost">
           探している人を見る
         </Link>
       </div>
+      <p className="note">
+        {data.reason ? `${reasonText[data.reason]} ・ ` : ''}ホット{g.rank}位
+      </p>
     </section>
   )
 }
@@ -103,11 +113,15 @@ export function SeekingTop3() {
               <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="seek-row">
                 <span className="rank-n">{g.rank}</span>
                 <span className="seek-body">
-                  <span>{g.label}</span>
-                  <span className="note">探している人 {g.peopleLabel}</span>
+                  <span className="seek-label">{g.label}</span>
+                  <DemandTag label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" countUp />
                 </span>
                 {a && (
-                  <span className={`trend ${a.cls}`} aria-label={`先週から：${a.aria}`}>
+                  <span
+                    className={`trend ${a.cls}`}
+                    aria-label={`先週から：${a.aria}`}
+                    title="先週（7日前の集計）からの増え方"
+                  >
                     {a.text}
                   </span>
                 )}
@@ -116,7 +130,6 @@ export function SeekingTop3() {
           )
         })}
       </ol>
-      <p className="note">↑ は先週（7日前の集計）からの、探している人の増え方です。</p>
     </section>
   )
 }
@@ -126,8 +139,10 @@ export function FromMySearches() {
   if (!data || data.items.length === 0) return null
   return (
     <section className="stack-s">
-      <h2 className="sec-h">あなたの検索から生まれた新着</h2>
-      <p className="note">あなたが探した条件に合う商品が、そのあとに出品されました。</p>
+      <div className="sec-h-wrap">
+        <h2 className="sec-h">あなたの検索から生まれた新着</h2>
+        <p className="sec-sub">探した条件に合う商品が、あとから出品されました。</p>
+      </div>
       <div className="hscroll">
         {data.items.map((it) => (
           <ItemCard

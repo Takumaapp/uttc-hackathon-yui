@@ -2,6 +2,7 @@
 // 「探している ○人の新着に表示されます」と出す（その人たちのホームの「あなたの検索から生まれた新着」に並ぶ）。
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { FlameIcon } from '../components/Icons'
 import { api } from '../lib/api'
 import type { ItemResponse } from '../lib/types'
 
@@ -42,7 +43,10 @@ export function SellDoneScreen() {
         <h1>{standby ? 'スタンバイに登録しました' : '出品しました'}</h1>
         {loaded && (
           <div className="reach-box" aria-live="polite">
-            <span className="eyebrow-hot">🔥 届く人</span>
+            <span className="eyebrow-hot">
+              <FlameIcon size={16} />
+              届く人
+            </span>
             <p className="reach-t">{text}</p>
             <p className="note">名前は出ません。この条件を検索・保存した人のホームの「あなたの検索から生まれた新着」に並びます。</p>
           </div>

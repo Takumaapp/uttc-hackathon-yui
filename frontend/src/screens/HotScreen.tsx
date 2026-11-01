@@ -3,7 +3,11 @@
 // 「人気」「急上昇」の切り替えと「あなたに合うものだけ」は URL のクエリに入れる（戻ったときに同じ表示になる）。
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { CountUp } from '../components/CountUp'
+import { DemandTag } from '../components/DemandTag'
+import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
+import { SkeletonRows } from '../components/Skeleton'
 import { api } from '../lib/api'
 import { genreQuery, growthText, materialLine, rankMove, sellPath } from '../lib/demand'
 import { agoLabel, yen } from '../lib/labels'
@@ -81,9 +85,14 @@ export function HotScreen() {
             {error}
           </p>
         )}
-        {!data && !error && <p className="muted">読み込み中…</p>}
+        {!data && !error && <SkeletonRows count={5} />}
         {data && data.items.length === 0 && (
-          <p className="muted">{forMe ? 'いまは、あなたに合うジャンルがランキングにありません。' : 'まだランキングがありません。'}</p>
+          <div className="empty-state">
+            <span className="empty-ic" aria-hidden="true">
+              <FlameIcon size={28} />
+            </span>
+            <p className="empty-t">{forMe ? 'いまは、あなたに合うジャンルがランキングにありません。' : 'まだランキングがありません。'}</p>
+          </div>
         )}
         {data && data.items.length > 0 && (
           <ol className="rank-list">
@@ -125,8 +134,10 @@ function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boo
           {g.label}
           {g.matchesMe && <span className="you-chip">あなたに合う</span>}
         </span>
+        {/* 需要の見た目はホームと同じ丸い札にそろえる（オーナー決定 2026-11-01） */}
+        <DemandTag label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" />
         <span className="rank-meta">
-          探している人 <b className={g.peopleCount == null ? 'few' : ''}>{g.peopleLabel}</b> ・ 予算の中心{' '}
+          予算の中心{' '}
           {g.budgetCenter != null ? yen(g.budgetCenter) : '—'}
           {growthMode && <> ・ 人気{g.rank}位</>}
         </span>
@@ -160,7 +171,7 @@ function LikelySection() {
   return (
     <section className="stack-s">
       <h2 className="sec-h">あなたが持っていそうな物</h2>
-      {!data && <p className="muted">読み込み中…</p>}
+      {!data && <SkeletonRows count={1} />}
       {data?.reason === 'HEIGHT_NOT_SET' && (
         <div className="act-card">
           <p>身長を登録すると、あなたと同じ体型の人に人気のジャンルが出ます。</p>
@@ -181,7 +192,9 @@ function LikelySection() {
           <p className="note">{message}</p>
           <div className="mine-stats">
             <div>
-              <span className="demand-n">{g.peopleLabel}</span>
+              <span className="demand-n">
+                <CountUp value={g.peopleLabel} />
+              </span>
               <span className="lbl-s">探している人</span>
             </div>
             <div>

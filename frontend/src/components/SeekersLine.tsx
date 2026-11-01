@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { yen } from '../lib/labels'
 import type { Seekers } from '../lib/types'
+import { FlameIcon } from './Icons'
 
 type Props = { categoryCode: string; colorCode: string; gender: string; fitMin: string; fitMax: string }
 
@@ -66,8 +67,11 @@ export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax }:
   }
   return (
     <p className="seek-line" aria-live="polite">
-      🔥 この条件を探している人 {s.peopleLabel}
-      {s.budgetCenter != null && <>／予算の中心 {yen(s.budgetCenter)}</>}
+      <FlameIcon size={16} />
+      <span>
+        この条件を探している人 <b className="hot-n">{s.peopleLabel}</b>
+        {s.budgetCenter != null && <>／予算の中心 {yen(s.budgetCenter)}</>}
+      </span>
     </p>
   )
 }

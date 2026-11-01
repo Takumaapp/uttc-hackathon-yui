@@ -134,7 +134,8 @@ export function OutlookChart({ days, forecast }: { days: DayPoint[]; forecast: D
           {md(last.date)}
         </text>
       )}
-      <text x={(todayX + PAD.l + PW) / 2} y={PAD.t + 10} className="pi-tick" textAnchor="middle">
+      {/* 「見通し」は下に置く（点線は上に向かうことが多く、重ならないように） */}
+      <text x={(todayX + PAD.l + PW) / 2} y={PAD.t + PH - 6} className="pi-tick" textAnchor="middle">
         見通し
       </text>
     </svg>

@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
 import { NotificationBell } from '../components/NotificationBell'
+import { SkeletonGrid } from '../components/Skeleton'
 import { VideoFeed } from '../components/VideoFeed'
 import { api } from '../lib/api'
 import type { ItemSummary, Page } from '../lib/types'
@@ -106,7 +107,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
   }
 
   return (
-    <main className="screen tabbed">
+    <main className="screen tabbed home">
       <header className="page-head">
         <div className="head-row">
           <h1>需要が見えるフリマ</h1>
@@ -119,9 +120,14 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
       <SeekingTop3 />
       <FromMySearches />
 
-      <section className="stack">
+      <section className="stack-s">
         <h2 className="sec-h">新着</h2>
-        {items.length === 0 && !loading && !error && <p className="muted">まだ商品がありません。</p>}
+        {items.length === 0 && !loading && !error && (
+          <div className="empty-state">
+            <p className="empty-t">まだ商品がありません。</p>
+          </div>
+        )}
+        {items.length === 0 && loading && <SkeletonGrid />}
         <div className="grid">
           {items.map((it) => (
             <ItemCard
@@ -142,7 +148,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
             {error}
           </p>
         )}
-        {loading && <p className="muted center-text">読み込み中…</p>}
+        {loading && items.length > 0 && <p className="muted center-text">読み込み中…</p>}
         {!loading && cursor && (
           <button type="button" className="btn secondary block" onClick={() => void more()}>
             もっと見る
