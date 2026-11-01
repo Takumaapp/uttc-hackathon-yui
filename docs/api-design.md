@@ -164,10 +164,9 @@
 | | `DELETE /users/me/saved-searches/{id}` | ○ | |
 | 需要 | `GET /demand/rankings` | △ | |
 | | `GET /users/me/likely-items` | ○ | |
-| 通知 | `GET /users/me/notifications` | ○ | |
-| | `GET /users/me/notifications/unread-count` | ○ | |
-| | `POST /users/me/notifications/{id}/read` | ○ | |
-| | `POST /users/me/notifications/read-all` | ○ | |
+| 通知 | `GET /notifications` | ○ | |
+| | `GET /notifications/unread-count` | ○ | |
+| | `POST /notifications/read`（ids か all） | ○ | |
 | 取引 | `POST /items/{itemId}/purchase` | ○ | |
 | | `GET /users/me/transactions` | ○ | |
 | | `GET /transactions/{txId}` | ○ | |
@@ -551,7 +550,7 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
   "nextCursor": "eyJ..." }
 ```
 
-- `commentCount`（2026-10-31 追加）は「質問」ボタンの数：人が書いた・消していない公開のコメント（質問 ＋ 返信）。AI の回答・消したコメントは数えない（4.13 の `count` と同じ数え方）。
+- `commentCount`（2026-10-31 追加）は「コメント」ボタンの数：人が書いた・消していない公開のコメント（質問 ＋ 返信）。AI の回答・消したコメントは数えない（4.13 の `count` と同じ数え方）。
 - `fitsMe` は「身長が合う」（画面の「✓ あなたに合う」）。`posterUrl` は 1 枚目の写真（動画で出品したときは動画の 1 コマ）。
 - フィードから押すいいね・保存は `source: "feed"`（4.5・3 章：同じカテゴリ・同じ色の別の商品にも反応していたときだけ需要に数える）。
 - 閲覧数は、2 秒見続けたら `POST /items/{itemId}/views` で数える（下）。AI 字幕・見どころは段階 2（TODO）。
@@ -682,20 +681,46 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 ### 4.8 通知
 
-#### `GET /users/me/notifications?limit=20&cursor=...`
+どれもログインが要り、**自分あての通知だけ**を読む・既読にする（ほかの人の通知の ID を送っても何もしない。あるかどうかも教えない）。
+はじめの案の `/users/me/notifications`・`{id}/read`・`read-all` は、この 3 つにまとめた（2026-11-01）。
+エラー：403 `USER_NOT_REGISTERED`、400 `VALIDATION_ERROR`。
+
+#### `GET /notifications?limit=20&cursor=...` — 一覧（新しい順）
+
+`limit` は 1〜50（初めは 20）。`cursor` は `(created_at, id)` の keyset（前回の `nextCursor`）。
 
 ```json
-{ "items": [ { "id": "n-1", "type": "likely_item", "title": "あなたが持っていそうな物が人気です",
-               "body": "あなたと同じ170cm前後・男性向けの黒ジャケットが今週1位です",
-               "linkPath": "/hot", "payload": { "rank": 1 }, "read": false, "createdAt": "..." } ],
+{ "items": [ { "id": "n-1", "type": "item_comment", "title": "商品に質問・コメントが届きました",
+               "body": "「黒いジャケット」に：肩幅は何cmですか？",
+               "linkPath": "/items/i-1", "payload": { "itemId": "i-1", "commentId": "c-1" },
+               "item": { "id": "i-1", "title": "黒いジャケット" }, "actorName": "はなこ",
+               "read": false, "createdAt": "..." },
+             { "id": "n-2", "type": "transaction", "event": "purchased", "title": "商品が購入されました", "...": "..." } ],
   "nextCursor": null }
 ```
 
-#### `GET /users/me/notifications/unread-count` → `{ "count": 3 }`
+- `item`：通知に関わる商品の**いまの**タイトル（`payload.itemId`、なければ `linkPath` の取引の商品）。わからなければ `null`。
+- `actorName`：相手の**表示名だけ**（ほかの個人情報は出さない）。わからなければ `""`（画面は名前なしの言い方にする）。
+  - `item_comment`・`comment_reply`：`payload.commentId` のコメントを書いた人（消されたコメント・AI の回答では `""`）
+  - `dm_message`：スレッドの相手。`dm_escalation`：スレッドの買い手
+  - `transaction`・`review`：取引の相手
+- `event`：`transaction`・`review` だけ。`dedupe_key`（`tx:{id}:purchased` など）の最後の部分 `purchased` / `shipped` / `received` / `completed`。
+- 画面の一言（「○○さんがあなたの商品『…』に質問しました」など）は画面で作る（requirements.md「お知らせの決定事項」）。`title`・`body` は名前を出さない予備の文。
 
-#### `POST /users/me/notifications/{id}/read` → 204（エラー：404）
+#### `GET /notifications/unread-count` → `{ "count": 3 }`
 
-#### `POST /users/me/notifications/read-all` → 204
+ホームのベルの数字。
+
+#### `POST /notifications/read` — 既読にする
+
+```json
+{ "ids": ["n-1", "n-2"] }   // そのうち自分の通知だけ（100 件まで）
+{ "all": true }             // 自分の未読すべて
+```
+
+レスポンス 200：`{ "unreadCount": 0 }`（既読にしたあとの未読の数）。どちらもない・両方ある・ID の形がおかしい → 400。
+
+これとは別に、商品のコメントを開く（4.13 `GET /items/{itemId}/comments`）・DM のスレッドを開く（`POST /dm-threads/{threadId}/read`）と、その画面の通知もまとめて既読になる。
 
 ### 4.9 取引
 
@@ -762,7 +787,7 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 **Review の形**：`{ "id", "rating": "good|normal|bad", "comment", "reviewerRole": "buyer|seller", "reviewer": { "id", "displayName" }, "createdAt" }`
 
-**通知**（4.8。いまは行を入れるだけで、一覧の API と画面はまだ）：購入 → 出品者に `transaction`、発送 → 買い手に `transaction`、受取評価 → 出品者に `review`、出品者評価 → 買い手に `review`。`linkPath` は `/transactions/{id}`、`dedupe_key` は `tx:{id}:purchased` などで、同じ通知は 2 回入らない。
+**通知**（4.8。一覧は `GET /notifications`）：購入 → 出品者に `transaction`、発送 → 買い手に `transaction`、受取評価 → 出品者に `review`、出品者評価 → 買い手に `review`。`linkPath` は `/transactions/{id}`、`dedupe_key` は `tx:{id}:purchased` などで、同じ通知は 2 回入らない。
 
 **商品詳細とのつながり**：`GET /items/{itemId}` の ItemDetail に `transactionId` を足した（見ている人がその商品の取引の買い手か出品者なら取引 ID、それ以外は null）。`seller.reviewSummary` は `{ good, normal, bad }`。
 
@@ -833,7 +858,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 自分側の `*_last_read_at` を今にする。**このスレッドの未読の `dm_message` 通知もまとめて既読にする**。エラー：404（当事者以外）
 
-**通知**（4.8。いまは行を入れるだけで、一覧の API と画面はまだ）：新しいメッセージ → 相手に `dm_message`（見出し「メッセージが届きました」、本文「「商品名」について：メッセージの先頭」、`linkPath` は `/dm/{threadId}`、`payload` は `{ threadId, itemId }`）。
+**通知**（4.8。一覧は `GET /notifications`）：新しいメッセージ → 相手に `dm_message`（見出し「メッセージが届きました」、本文「「商品名」について：メッセージの先頭」、`linkPath` は `/dm/{threadId}`、`payload` は `{ threadId, itemId }`）。
 
 - **連投しても通知は 1 件**：`dedupe_key` は `dm:{threadId}:{相手が最後に読んだ時刻（まだなら never）}`。相手が読む（`/read` を呼ぶか、返信する）までは同じキーなので、2 件目以降は入らない。相手が読んだあとの次のメッセージで、また 1 件入る。
 

@@ -7,9 +7,22 @@ package notificationdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const countUnreadNotifications = `-- name: CountUnreadNotifications :one
+SELECT count(*)::integer FROM notifications WHERE user_id = $1 AND read_at IS NULL
+`
+
+// 自分の未読の通知の数（GET /api/notifications/unread-count。部分インデックス notifications_user_unread_idx を使う）。
+func (q *Queries) CountUnreadNotifications(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUnreadNotifications, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
 
 const createNotification = `-- name: CreateNotification :exec
 
@@ -29,7 +42,7 @@ type CreateNotificationParams struct {
 	DedupeKey *string
 }
 
-// notification モジュールの SQL（通知）。いまは「入れる」と「まとめて既読にする」だけ（一覧・既読の API はまだ）。
+// notification モジュールの SQL（通知）。入れる・既読にする（ほかのモジュールから）と、一覧・未読数・既読（GET/POST /api/notifications）。
 // 通知を 1 件入れる。同じ (user_id, type, dedupe_key) がすでにあれば何もしない（同じ通知を 2 回送らない）。
 func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) error {
 	_, err := q.db.Exec(ctx, createNotification,
@@ -41,6 +54,140 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		arg.Payload,
 		arg.DedupeKey,
 	)
+	return err
+}
+
+const listNotifications = `-- name: ListNotifications :many
+SELECT
+    n.id, n.type, n.title, n.body, n.link_path, n.payload, n.dedupe_key, n.read_at, n.created_at,
+    COALESCE(i.id::text, '')::text AS item_id,
+    COALESCE(i.title, '')::text AS item_title,
+    COALESCE(CASE
+        WHEN n.type IN ('item_comment', 'comment_reply') THEN cu.display_name
+        WHEN n.type = 'dm_message' THEN CASE WHEN d.buyer_id = n.user_id THEN ds.display_name ELSE db.display_name END
+        WHEN n.type = 'dm_escalation' THEN db.display_name
+        WHEN n.type IN ('transaction', 'review') THEN CASE WHEN t.buyer_id = n.user_id THEN ts.display_name ELSE tb.display_name END
+    END, '')::text AS actor_name
+FROM notifications n
+LEFT JOIN item_comments c
+       ON n.type IN ('item_comment', 'comment_reply')
+      AND c.id = CASE WHEN n.payload->>'commentId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                      THEN (n.payload->>'commentId')::uuid END
+      AND c.deleted_at IS NULL AND c.author_kind = 'user'
+LEFT JOIN users cu ON cu.id = c.author_id
+LEFT JOIN dm_threads d
+       ON n.type IN ('dm_message', 'dm_escalation')
+      AND d.id = CASE WHEN n.payload->>'threadId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                      THEN (n.payload->>'threadId')::uuid END
+LEFT JOIN users db ON db.id = d.buyer_id
+LEFT JOIN users ds ON ds.id = d.seller_id
+LEFT JOIN transactions t
+       ON n.type IN ('transaction', 'review')
+      AND t.id = CASE WHEN n.link_path ~ '^/transactions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                      THEN substring(n.link_path FROM 15)::uuid END
+LEFT JOIN users tb ON tb.id = t.buyer_id
+LEFT JOIN users ts ON ts.id = t.seller_id
+LEFT JOIN items i
+       ON i.id = COALESCE(CASE WHEN n.payload->>'itemId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                               THEN (n.payload->>'itemId')::uuid END, t.item_id)
+WHERE n.user_id = $1
+  AND ($2::timestamptz IS NULL
+       OR (n.created_at, n.id) < ($2::timestamptz, $3::uuid))
+ORDER BY n.created_at DESC, n.id DESC
+LIMIT $4
+`
+
+type ListNotificationsParams struct {
+	UserID   uuid.UUID
+	CursorAt *time.Time
+	CursorID *uuid.UUID
+	RowLimit int32
+}
+
+type ListNotificationsRow struct {
+	ID        uuid.UUID
+	Type      string
+	Title     string
+	Body      string
+	LinkPath  *string
+	Payload   []byte
+	DedupeKey *string
+	ReadAt    *time.Time
+	CreatedAt time.Time
+	ItemID    string
+	ItemTitle string
+	ActorName string
+}
+
+// 自分（user_id）の通知を新しい順に（GET /api/notifications）。cursor は (created_at, id)。
+// 画面の一言（「○○さんが…」）のために、いまの商品名と相手の表示名を付ける（表示名だけ。ほかの個人情報は出さない）。
+//
+//	item_comment / comment_reply：payload.commentId のコメントを書いた人（消されたコメント・AI の回答なら付けない）
+//	dm_message：スレッドの相手。dm_escalation：スレッドの買い手
+//	transaction / review：link_path（/transactions/{id}）の取引の相手
+//
+// 商品は payload.itemId、なければ取引の商品。payload の ID は形を確かめてから uuid にする（壊れた値でエラーにしない）。
+func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, listNotifications,
+		arg.UserID,
+		arg.CursorAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNotificationsRow
+	for rows.Next() {
+		var i ListNotificationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Title,
+			&i.Body,
+			&i.LinkPath,
+			&i.Payload,
+			&i.DedupeKey,
+			&i.ReadAt,
+			&i.CreatedAt,
+			&i.ItemID,
+			&i.ItemTitle,
+			&i.ActorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
+UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL
+`
+
+// 自分の未読の通知をすべて既読にする（POST /api/notifications/read で ids がないとき）。
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markAllNotificationsRead, userID)
+	return err
+}
+
+const markNotificationsReadByIDs = `-- name: MarkNotificationsReadByIDs :exec
+UPDATE notifications SET read_at = now()
+WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL
+`
+
+type MarkNotificationsReadByIDsParams struct {
+	UserID uuid.UUID
+	Ids    []uuid.UUID
+}
+
+// 自分の通知のうち ids のものを既読にする。ほかの人の通知の ID は user_id の条件で何もしない（あるかどうかも教えない）。
+func (q *Queries) MarkNotificationsReadByIDs(ctx context.Context, arg MarkNotificationsReadByIDsParams) error {
+	_, err := q.db.Exec(ctx, markNotificationsReadByIDs, arg.UserID, arg.Ids)
 	return err
 }
 

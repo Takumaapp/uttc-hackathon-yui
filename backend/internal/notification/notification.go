@@ -1,6 +1,6 @@
 // Package notification は通知（notifications テーブル）の持ち主。
-// いまは他のモジュールから「通知を 1 件入れる」「同じ画面への通知をまとめて既読にする」ことだけができる
-// （一覧・既読の API と画面はまだ。api-design.md 4.8）。
+// 他のモジュールからは Writer で「通知を 1 件入れる」「同じ画面への通知をまとめて既読にする」ことができ、
+// 本人には一覧・未読数・既読の API（handler.go。api-design.md 4.8）を出す。
 package notification
 
 import (

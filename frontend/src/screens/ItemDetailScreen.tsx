@@ -3,7 +3,7 @@
 // DM：他人の商品なら「出品者にメッセージ」（すでに始めていればそのスレッドへ）。自分の商品なら、届いたメッセージがあれば「メッセージ（N）」。
 // 公開の「質問・コメント」（CommentPanel）。値下げのお願いは公開のコメントでは止まり、相談できる商品なら出品者へのメッセージ（DM）へ案内する。
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { CommentPanel } from '../components/CommentPanel'
 import { DemandTag } from '../components/DemandTag'
 import { PageHeader } from '../components/PageHeader'
@@ -46,6 +46,14 @@ export function ItemDetailScreen() {
       alive = false
     }
   }, [itemId])
+
+  // お知らせ（質問・返信）から来たとき（/items/{id}#comments）は、商品を読み終えたら「質問・コメント」まで下げる
+  const { hash } = useLocation()
+  const loadedId = item?.id
+  useEffect(() => {
+    if (!loadedId || hash !== '#comments') return
+    document.getElementById('comments')?.scrollIntoView({ block: 'start' })
+  }, [loadedId, hash])
 
   async function changeStatus(status: 'listed' | 'standby') {
     if (!item) return

@@ -1,0 +1,142 @@
+package notification
+
+// 本物の PostgreSQL を使うテスト。環境変数 TEST_DATABASE_URL があるときだけ動く（なければ飛ばす）。
+// 例：TEST_DATABASE_URL=postgres://app:app@localhost:5432/fleamarket?sslmode=disable go test ./internal/notification/
+// 自分で作った行は最後に消す。
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestDBListWithNamesAndMarkRead(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	users := fakeUsers{}
+	var ids []uuid.UUID
+	for _, uid := range []string{"seller", "buyer"} {
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO users (firebase_uid, display_name) VALUES ($1, $2) RETURNING id`,
+			"dbtest-"+uuid.NewString(), uid+"さん").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		users[uid] = id
+		ids = append(ids, id)
+	}
+	seller, buyer := users["seller"], users["buyer"]
+	var itemID, commentID, threadID, txID uuid.UUID
+	steps := []struct {
+		dst  *uuid.UUID
+		sql  string
+		args []any
+	}{
+		{&itemID, `INSERT INTO items (seller_id, status, title, category_code, condition, price, shipping_method, listed_at, price_negotiation)
+			VALUES ($1, 'listed', '黒いジャケット', (SELECT code FROM categories WHERE parent_code IS NOT NULL LIMIT 1), 3, 1000, 'postal', now(), 'none')
+			RETURNING id`, []any{seller}},
+		{&commentID, `INSERT INTO item_comments (item_id, author_id, body) VALUES ($1, $2, '肩幅は？') RETURNING id`, []any{&itemID, buyer}},
+		{&threadID, `INSERT INTO dm_threads (item_id, buyer_id, seller_id) VALUES ($1, $2, $3) RETURNING id`, []any{&itemID, buyer, seller}},
+		{&txID, `INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method) VALUES ($1, $2, $3, 1000, 'postal') RETURNING id`,
+			[]any{&itemID, buyer, seller}},
+	}
+	t.Cleanup(func() {
+		for _, q := range []string{
+			`DELETE FROM notifications WHERE user_id = ANY($1)`,
+			`DELETE FROM transactions WHERE seller_id = ANY($1)`,
+			`DELETE FROM dm_threads WHERE seller_id = ANY($1)`,
+			`DELETE FROM items WHERE seller_id = ANY($1)`, // コメントは CASCADE で消える
+			`DELETE FROM users WHERE id = ANY($1)`,
+		} {
+			if _, err := pool.Exec(context.Background(), q, ids); err != nil {
+				t.Errorf("cleanup %q: %v", q, err)
+			}
+		}
+	})
+	for _, s := range steps {
+		args := make([]any, len(s.args))
+		for i, a := range s.args {
+			if p, ok := a.(*uuid.UUID); ok {
+				a = *p
+			}
+			args[i] = a
+		}
+		if err := pool.QueryRow(ctx, s.sql, args...).Scan(s.dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := NewWriter(pool)
+	notify := func(n New) {
+		t.Helper()
+		if err := w.Notify(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notify(New{UserID: seller, Type: TypeItemComment, Title: "質問", LinkPath: "/items/" + itemID.String(),
+		Payload: map[string]any{"itemId": itemID.String(), "commentId": commentID.String()}, DedupeKey: "item_comment:" + commentID.String()})
+	notify(New{UserID: seller, Type: TypeDMMessage, Title: "DM", LinkPath: "/dm/" + threadID.String(),
+		Payload: map[string]any{"threadId": threadID.String(), "itemId": itemID.String()}, DedupeKey: "dm:x"})
+	notify(New{UserID: seller, Type: TypeTransaction, Title: "購入", LinkPath: "/transactions/" + txID.String(),
+		DedupeKey: "tx:" + txID.String() + ":purchased"})
+	notify(New{UserID: seller, Type: TypePriceDrop, Title: "壊れた payload", Payload: map[string]any{"itemId": "not-a-uuid"}})
+	notify(New{UserID: buyer, Type: TypeTransaction, Title: "発送", LinkPath: "/transactions/" + txID.String(),
+		DedupeKey: "tx:" + txID.String() + ":shipped"})
+
+	uc := NewUsecase(NewRepository(pool), users)
+	res, err := uc.List(ctx, "seller", ListParams{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 4 {
+		t.Fatalf("seller got %d items", len(res.Items))
+	}
+	byType := map[string]Notification{}
+	for _, n := range res.Items {
+		byType[n.Type] = n
+	}
+	for _, typ := range []string{TypeItemComment, TypeDMMessage, TypeTransaction} {
+		n := byType[typ]
+		if n.ActorName != "buyerさん" || n.Item == nil || n.Item.Title != "黒いジャケット" {
+			t.Errorf("%s: actor=%q item=%+v", typ, n.ActorName, n.Item)
+		}
+	}
+	if ev := byType[TypeTransaction].Event; ev != "purchased" {
+		t.Errorf("event = %q", ev)
+	}
+	if n := byType[TypePriceDrop]; n.Item != nil || n.ActorName != "" {
+		t.Errorf("broken payload: %+v", n)
+	}
+	got, err := uc.List(ctx, "buyer", ListParams{Limit: 10})
+	if err != nil || len(got.Items) != 1 || got.Items[0].ActorName != "sellerさん" || got.Items[0].Event != "shipped" {
+		t.Fatalf("buyer list: %+v %v", got, err)
+	}
+
+	// 買い手は出品者の通知を既読にできない
+	if _, err := uc.MarkRead(ctx, "buyer", ReadInput{IDs: []string{byType[TypeItemComment].ID.String()}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := uc.UnreadCount(ctx, "seller"); n != 4 {
+		t.Errorf("seller unread after buyer's attempt = %d", n)
+	}
+	if left, err := uc.MarkRead(ctx, "seller", ReadInput{IDs: []string{byType[TypeItemComment].ID.String()}}); err != nil || left != 3 {
+		t.Errorf("seller mark one: left=%d err=%v", left, err)
+	}
+	if left, err := uc.MarkRead(ctx, "seller", ReadInput{All: true}); err != nil || left != 0 {
+		t.Errorf("seller mark all: left=%d err=%v", left, err)
+	}
+	if n, _ := uc.UnreadCount(ctx, "buyer"); n != 1 {
+		t.Errorf("buyer unread = %d", n)
+	}
+}

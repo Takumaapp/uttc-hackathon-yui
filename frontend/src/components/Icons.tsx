@@ -64,3 +64,61 @@ export function PersonIcon({ size }: { size?: number }) {
     </Svg>
   )
 }
+
+/** お知らせのベル（試作 docs/wireframe の bell と同じ形） */
+export function BellIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" />
+      <path d="M10 20.5a2 2 0 0 0 4 0" />
+    </Svg>
+  )
+}
+
+/** 公開の質問・コメント（吹き出し） */
+export function ChatIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+    </Svg>
+  )
+}
+
+/** メッセージ（DM。封筒） */
+export function MailIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="1.5" />
+      <path d="m4 7 8 6 8-6" />
+    </Svg>
+  )
+}
+
+/** 取引（箱） */
+export function BoxIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M4 7.5 12 4l8 3.5v9L12 20l-8-3.5z" />
+      <path d="M4 7.5 12 11l8-3.5M12 11v9" />
+    </Svg>
+  )
+}
+
+/** 評価（星） */
+export function StarIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="m12 4 2.4 5 5.4.7-4 3.8 1 5.4L12 16.3 7.2 18.9l1-5.4-4-3.8 5.4-.7z" />
+    </Svg>
+  )
+}
+
+/** 値下げ（値札） */
+export function TagIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M4 12.6V5a1 1 0 0 1 1-1h7.6l7.7 7.7a1 1 0 0 1 0 1.4l-6.9 6.9a1 1 0 0 1-1.4 0z" />
+      <circle cx="8.5" cy="8.5" r="1.4" />
+    </Svg>
+  )
+}

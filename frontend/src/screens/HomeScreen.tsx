@@ -1,8 +1,10 @@
 // ホーム：上の切りかえで「写真で探す」（新着の商品を 2 列で並べる。GET /api/items）と
 // 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
+// 見出しの右（動画のときは左上）にお知らせのベル（components/NotificationBell）。
 import { useEffect, useState, type ReactNode } from 'react'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
+import { NotificationBell } from '../components/NotificationBell'
 import { VideoFeed } from '../components/VideoFeed'
 import { api } from '../lib/api'
 import type { ItemSummary, Page } from '../lib/types'
@@ -42,7 +44,7 @@ export function HomeScreen() {
     saveMode(m)
   }
   const toggle = <ModeToggle mode={mode} onChange={change} />
-  if (mode === 'video') return <VideoFeed top={toggle} />
+  if (mode === 'video') return <VideoFeed top={toggle} left={<NotificationBell variant="video" />} />
   return <PhotoHome toggle={toggle} />
 }
 
@@ -106,7 +108,10 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
   return (
     <main className="screen tabbed">
       <header className="page-head">
-        <h1>需要が見えるフリマ</h1>
+        <div className="head-row">
+          <h1>需要が見えるフリマ</h1>
+          <NotificationBell />
+        </div>
         {toggle}
       </header>
 

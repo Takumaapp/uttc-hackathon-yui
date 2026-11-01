@@ -1,4 +1,4 @@
-// 動画フィードの「質問」：下からせり上がるシートで、公開の「質問・コメント」を出す（docs/wireframe の openComments）。
+// 動画フィードの「コメント」：下からせり上がるシートで、公開の「質問・コメント」を出す（docs/wireframe の openComments）。
 // 中身は商品詳細と同じ CommentPanel。出品者だけに聞きたいときのために、DM への入口も残す。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -8,7 +8,7 @@ import { CommentPanel } from './CommentPanel'
 type Props = {
   itemId: string
   onClose: () => void
-  /** 数が変わったら知らせる（フィードの「質問」ボタンの数を合わせる） */
+  /** 数が変わったら知らせる（フィードの「コメント」ボタンの数を合わせる） */
   onCount?: (n: number) => void
 }
 
