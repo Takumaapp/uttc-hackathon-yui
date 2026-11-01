@@ -9,6 +9,9 @@ export type Me = {
   id: string
   displayName: string
   avatarUrl: string | null
+  /** 出品者本人にだけ見える数（閲覧した人・保存した人） */
+  viewCount: number
+  saveCount: number
   bio: string
   heightCm: number | null
   gender: Gender
@@ -42,7 +45,7 @@ export type ItemSummary = {
   /** 見ている人がいいね・保存しているか（自分の出品の一覧では入らない） */
   likedByMe?: boolean
   savedByMe?: boolean
-  /** 「探している人が多い順」のときだけ入る（「8人」か「少数」） */
+  /** 探している人（「8人」か「少数」）。いなければ入らない */
   demandPeopleLabel?: string
   listedAt: string
 }
@@ -93,6 +96,8 @@ export type ItemDetail = {
   likedByMe: boolean
   savedByMe: boolean
   isMine: boolean
+  /** 探している人（「8人」か「少数」）。いなければ null */
+  demandPeopleLabel: string | null
   // 見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る
   transactionId: string | null
   listedAt: string | null
@@ -338,6 +343,8 @@ export type FeedItem = {
   commentCount: number
   /** 見ている人の身長が、合う身長の幅 ±5cm に入る */
   fitsMe: boolean
+  /** 探している人（「8人」か「少数」）。いなければ null */
+  demandPeopleLabel: string | null
   listedAt: string
 }
 
@@ -363,3 +370,18 @@ export type ItemComment = {
 export type CommentPage = Page<ItemComment> & { count: number }
 
 export type CommentPostResponse = { comment: ItemComment; aiAnswer: ItemComment | null }
+
+// ---------- 需要の見える化（2026-11-01） ----------
+
+/** GET /api/users/me/demand-highlight（ホームの「今週のあなた向けの需要」）。出せるものがなければ genre は null */
+export type DemandHighlight = {
+  genre: DemandGenre | null
+  message?: string
+  reason?: 'history' | 'body' | 'top'
+}
+
+/** GET /api/demand/seekers（出品フォーム）。3 人未満なら peopleCount は null、0 人なら peopleLabel も null */
+export type Seekers = { peopleCount: number | null; peopleLabel: string | null; budgetCenter: number | null }
+
+/** PUT /api/items/{itemId}/like */
+export type LikeResponse = { liked: boolean; likeCount: number; countedAsDemand?: boolean }
