@@ -262,7 +262,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
               {yen(item.price)}
               <small>送料込み</small>
             </p>
-            <DemandTag label={item.demandPeopleLabel} variant="reel" />
+            <DemandTag label={item.demandPeopleLabel} variant="reel" countUp />
             {sizeLine && <p className="reel-size">{sizeLine}</p>}
             {item.fitsMe && range ? (
               <span className="reel-fit ok">✓ あなたに合う {range}</span>

@@ -9,6 +9,8 @@ import { api } from '../lib/api'
 import { genreQuery, growthText, sellPath } from '../lib/demand'
 import { yen } from '../lib/labels'
 import type { DemandGenre, DemandHighlight, ItemSummary, Page, RankingsResponse } from '../lib/types'
+import { DemandTag } from './DemandTag'
+import { FlameIcon } from './Icons'
 import { ItemCard } from './ItemCard'
 
 /** 読み込んで、失敗したら null のまま（ホームの需要は出せなくても新着は見られるので、エラーは出さない） */
@@ -40,7 +42,10 @@ export function DemandHighlightCard() {
   // 「持っていませんか？→ 探している人がいる → 使わないなら売りませんか？」の順で、出品に誘う
   return (
     <section className="demand-hl" aria-label="あなたのクローゼットに眠っていませんか">
-      <span className="eyebrow-hot">🔥 あなたのクローゼットに眠っていませんか？</span>
+      <span className="eyebrow-hot">
+        <FlameIcon size={16} />
+        あなたのクローゼットに眠っていませんか？
+      </span>
       <p className="demand-hl-ask">『{phraseOf(data.message, g)}』、持っていませんか？</p>
       <p className="demand-hl-main">
         いま <b>{g.peopleCount}人</b>が探しています
@@ -104,7 +109,7 @@ export function SeekingTop3() {
                 <span className="rank-n">{g.rank}</span>
                 <span className="seek-body">
                   <span>{g.label}</span>
-                  <span className="note">探している人 {g.peopleLabel}</span>
+                  <DemandTag label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" countUp />
                 </span>
                 {a && (
                   <span className={`trend ${a.cls}`} aria-label={`先週から：${a.aria}`}>

@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { yen } from '../lib/labels'
 import type { PriceInsight } from '../lib/types'
+import { FlameIcon } from './Icons'
 import { OutlookChart, ReachChart } from './PriceCharts'
 
 type Props = {
@@ -88,7 +89,10 @@ export function PriceInsightPanel({ categoryCode, colorCode, gender, fitMin, fit
 
   return (
     <section className="pi-panel" aria-label="価格の目安">
-      <h3 className="pi-title">価格の目安（探している人の予算から）</h3>
+      <h3 className="pi-title">
+        <FlameIcon size={16} />
+        価格の目安（探している人の予算から）
+      </h3>
 
       {b.available ? (
         <>
@@ -142,7 +146,10 @@ export function PriceInsightPanel({ categoryCode, colorCode, gender, fitMin, fit
         {s.rivals.priceMedian != null && <>（価格の中央値 {yen(s.rivals.priceMedian)}）</>}
       </p>
 
-      <h3 className="pi-title">探している人の見通し</h3>
+      <h3 className="pi-title">
+        <FlameIcon size={16} />
+        探している人の見通し
+      </h3>
       {s.outlook.available ? (
         <>
           {s.outlook.summary && <p className="pi-lead">{s.outlook.summary}</p>}

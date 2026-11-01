@@ -3,6 +3,7 @@
 // ランキングの行は画面の移動のときに一緒に渡す。URL を直接開いたときは、ランキングを読み直して探す。
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { CountUp } from '../components/CountUp'
 import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
 import { growthText, rankMove, sameGenre, sellPath } from '../lib/demand'
@@ -56,7 +57,9 @@ export function GenreScreen() {
         </p>
         <div className="mine-stats three">
           <div>
-            <span className="demand-n">{g.peopleLabel}</span>
+            <span className="demand-n">
+              <CountUp value={g.peopleLabel} />
+            </span>
             <span className="lbl-s">探している人</span>
           </div>
           <div>

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { DmThreadList } from '../components/DmThreadList'
+import { FlameIcon } from '../components/Icons'
 import { ItemCard } from '../components/ItemCard'
 import { MyPriceSuggestions } from '../components/MyPriceSuggestions'
 import { MyReactedItems } from '../components/MyReactedItems'
@@ -145,6 +146,7 @@ function MyItemStats({ item }: { item: MyItemSummary }) {
   return (
     <p className="my-stats" aria-label="この商品の数字（あなたにだけ見えます）">
       <span className="dem-n">
+        <FlameIcon size={13} />
         探している人 <b>{item.demandPeopleLabel ?? '0人'}</b>
       </span>
       <span>

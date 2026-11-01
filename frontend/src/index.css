@@ -1428,8 +1428,8 @@ textarea[aria-invalid='true'] {
   padding: 0 6px;
   margin-left: 6px;
   border-radius: var(--r-pill);
-  background: var(--hot);
-  color: #fff;
+  background: var(--hot-ink);
+  color: var(--on-hot);
   font-size: var(--fs-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1636,30 +1636,64 @@ dl {
   padding: 0 16px;
   font-size: var(--fs-m);
 }
+/* ---- 需要の見た目（アプリ全体で 1 つ）：オレンジ（--hot 系）＋ 線の炎のアイコン ＋ 丸い札 ＋ 太い数字 ----
+   札 .dem-tag（うすいオレンジ）／ 動画の上 .dem-tag.reel（こいオレンジ）／ 見出しの上 .eyebrow-hot ／ 数字 .demand-n・.hot-n
+   「少数」（1〜2 人）も同じオレンジで出す（灰色にしない）。 */
 .dem-tag {
   align-self: flex-start;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: var(--fs-xs);
   font-weight: 700;
-  border-radius: 6px;
-  padding: 1px 7px;
+  line-height: 1.5;
+  border-radius: var(--r-pill);
+  padding: 1px 8px 1px 6px;
   color: var(--hot-ink);
   background: var(--hot-soft);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.dem-tag.few {
-  color: var(--ink-3);
-  background: var(--ph);
+.dem-tag svg {
+  flex: none;
 }
 .dem-tag.lg {
   font-size: var(--fs-s);
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
+  padding: 4px 12px 4px 9px;
+  gap: 4px;
 }
 .dem-tag.reel {
+  padding: 3px 10px 3px 8px;
+  gap: 4px;
+  color: var(--on-hot);
+  background: var(--hot-ink);
+}
+.eyebrow-hot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--fs-xs);
-  padding: 2px 9px;
-  border-radius: var(--r-pill);
-  color: #fff;
-  background: var(--hot);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--hot-ink);
+}
+.eyebrow-hot svg {
+  flex: none;
+}
+.demand-n,
+.hot-n {
+  font-variant-numeric: tabular-nums;
+  color: var(--hot-ink);
+}
+.demand-n {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--fs-num);
+  line-height: 1.1;
+}
+.hot-n {
+  font-weight: 700;
 }
 /* 需要の見える化（2026-11-01） */
 .demand-hl {
@@ -1669,11 +1703,6 @@ dl {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-.demand-hl .eyebrow-hot {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--hot-ink);
 }
 .demand-hl-main {
   font-weight: 700;
@@ -1730,6 +1759,9 @@ dl {
   overflow-wrap: anywhere;
 }
 .seek-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   background: var(--hot-soft);
   color: var(--hot-ink);
   border-radius: var(--r-s);
@@ -1737,6 +1769,10 @@ dl {
   font-size: var(--fs-s);
   font-weight: 700;
   line-height: 1.6;
+}
+.seek-line svg {
+  flex: none;
+  margin-top: 2px;
 }
 .seek-line.muted-line {
   background: var(--ph);
@@ -1757,6 +1793,13 @@ dl {
   font-size: var(--fs-m);
   font-weight: 700;
   margin: 4px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pi-title svg {
+  flex: none;
+  color: var(--hot-ink);
 }
 .pi-lead {
   margin: 0;
@@ -2304,9 +2347,6 @@ dl {
 .rank-meta b {
   color: var(--hot-ink);
 }
-.rank-meta b.few {
-  color: var(--ink-3);
-}
 .rank-mat {
   font-size: var(--fs-xs);
   color: var(--ink-3);
@@ -2379,14 +2419,6 @@ dl {
 }
 .mine-stats.three {
   gap: 20px;
-}
-.demand-n {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: var(--fs-num);
-  line-height: 1.1;
-  color: var(--hot-ink);
-  font-variant-numeric: tabular-nums;
 }
 .stat-n {
   font-family: var(--font-display);
@@ -3276,6 +3308,12 @@ dl {
   gap: 4px;
   min-width: 0;
 }
+.my-stats .dem-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--hot-ink);
+}
 .my-stats .dem-n b {
   color: var(--hot-ink);
 }
@@ -3291,11 +3329,6 @@ dl {
   flex-direction: column;
   gap: 8px;
   text-align: left;
-}
-.reach-box .eyebrow-hot {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--hot-ink);
 }
 .reach-t {
   font-weight: 700;

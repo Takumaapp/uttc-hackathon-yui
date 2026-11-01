@@ -3,6 +3,7 @@
 // 「人気」「急上昇」の切り替えと「あなたに合うものだけ」は URL のクエリに入れる（戻ったときに同じ表示になる）。
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { CountUp } from '../components/CountUp'
 import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
 import { genreQuery, growthText, materialLine, rankMove, sellPath } from '../lib/demand'
@@ -126,7 +127,7 @@ function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boo
           {g.matchesMe && <span className="you-chip">あなたに合う</span>}
         </span>
         <span className="rank-meta">
-          探している人 <b className={g.peopleCount == null ? 'few' : ''}>{g.peopleLabel}</b> ・ 予算の中心{' '}
+          探している人 <b className="hot-n">{g.peopleLabel}</b> ・ 予算の中心{' '}
           {g.budgetCenter != null ? yen(g.budgetCenter) : '—'}
           {growthMode && <> ・ 人気{g.rank}位</>}
         </span>
@@ -181,7 +182,9 @@ function LikelySection() {
           <p className="note">{message}</p>
           <div className="mine-stats">
             <div>
-              <span className="demand-n">{g.peopleLabel}</span>
+              <span className="demand-n">
+                <CountUp value={g.peopleLabel} />
+              </span>
               <span className="lbl-s">探している人</span>
             </div>
             <div>
