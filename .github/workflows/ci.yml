@@ -1,0 +1,61 @@
+# 自動テスト（CI）：プルリクエストと main への push のたびに、サーバーと画面のチェックを GitHub 上で動かす。
+# 本番には何もしない（デプロイは今まで通り手で行う）。秘密の値も使わない。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      # 本物の DB を使うテスト（TEST_DATABASE_URL があるときだけ動く）のための PostgreSQL。手元の docker と同じ版
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: fleamarket
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U app -d fleamarket"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://app:app@localhost:5432/fleamarket?sslmode=disable
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: マイグレーションを順に当てる
+        run: |
+          for f in db/migrations/*.up.sql; do
+            echo "== $f"
+            psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -p 1 ./...
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
