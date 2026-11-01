@@ -65,7 +65,7 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 
 **「需要の見える化」を出すとき（2026-11-01）**：新しいサーバーを出す**前に**、本番の DB に `011_demand_visibility.up.sql` を流す（`item_saves` に商品ごとのインデックス `item_saves_item_idx` を足すだけ。表・列は変えない。流さずに出しても動くが、マイページの「保存 ○」が遅くなりうる）。そのあとサーバーを出し直し、画面は main に取り込めば Vercel が作り直す。権限・環境変数・バケット・Cloud Scheduler の設定は変えない（Gemini も使わない）。
 
-**「探してます」投稿・売りどきアラート・ワンタップ再出品を出すとき（2026-11-01、migration 012）**：新しいサーバーを出す**前に**、本番の DB に `012_wanted_posts_relist.up.sql` を流す（表 `wanted_posts` を作り、需要の行動 `wanted_post`（重み 4）、通知の `wanted_owner`・`wanted_match`・`sell_timing`、`items.relisted_from_item_id` を足す。足し算だけで、今の行は変えない）。流さずに出すと、探してます・再出品の API が 500 になり、出品のたびに「探してますの照合に失敗」のログが出る（出品そのものは通る）。マイグレーションが増えるので、main に取り込んでも **CD は自動でサーバーを出さない**（上の「自動テスト・自動デプロイ」）。順番は **DB に 012 → サーバーを出し直す → 画面（Vercel は main に取り込めば自動）**。権限・環境変数・バケット・Cloud Scheduler の設定は変えない（Gemini も使わない）。
+**「探してます」投稿・売りどきアラート・ワンタップ再出品を出すとき（2026-11-01、migration 012）**：新しいサーバーを出す**前に**、本番の DB に `012_wanted_posts_relist.up.sql` を流す（表 `wanted_posts` を作り、需要の行動 `wanted_post`（重み 4）、通知の `wanted_owner`・`wanted_match`・`sell_timing`、`items.relisted_from_item_id` を足す。足し算だけで、今の行は変えない）。流さずに出すと、探してます・再出品の API が 500 になり、出品のたびに「探してますの照合に失敗」のログが出る（出品そのものは通る）。マイグレーションが増えるので、main に取り込んでも **CD は自動でサーバーを出さない**（上の「自動テスト・自動デプロイ」）。順番は **DB に 012 → サーバーを出し直す → 画面（Vercel は main に取り込めば自動）**。権限・環境変数・バケット・Cloud Scheduler の設定は変えない（Gemini も使わない）。ワンタップ再出品は写真をバケットの中で写す（GCS の copy）。サーバーにはもうバケットの roles/storage.objectAdmin（読み取り・作成）があるので足りるはず（本物の GCS ではまだ試していない。出したあと、写真つきの買った服を 1 回再出品して写真が出るか確かめる）。売りどきアラートは今の refresh-demand のジョブの中で動くので、Cloud Scheduler も変えない。
 
 ## 新しいアドレスから使えるようにするとき
 
