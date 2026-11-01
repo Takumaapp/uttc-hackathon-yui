@@ -488,6 +488,9 @@ func (u *Usecase) detail(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID)
 	d.IsMine = isMine
 	if !isMine {
 		d.PriceNegotiationMin = nil // 「〇円まで」の下限は出品者本人にだけ見せる
+	} else if d.Status == StatusListed {
+		// 編集画面の「値下げすると、いいね・保存した ○人にお知らせが届きます」（出品者本人・出品中だけ）
+		d.PriceDropAudienceLabel = u.priceDropAudienceLabel(ctx, d.ID, rec.SellerID)
 	}
 	d.DemandPeopleLabel = u.seekerLabels(ctx, []uuid.UUID{d.ID})[d.ID]
 	d.Media = make([]DetailMedia, 0, len(rec.Media))
@@ -569,10 +572,10 @@ func (u *Usecase) UpdateItem(ctx context.Context, uid, itemID string, in ItemInp
 		return Detail{}, fmt.Errorf("update item: %w", err)
 	}
 
-	// 出品中のまま値下げしたら、いいね・保存した人に知らせる（1 人 1 日 1 件まで）
-	if old := rec.Detail.Price; old != nil && f.Price != nil && *f.Price < *old &&
-		rec.Detail.Status == StatusListed && f.Status == StatusListed {
-		u.notifyPriceDrop(ctx, rec.Detail.ID, sellerID, f.Title, *old, *f.Price)
+	// 出品中のまま値下げしたら、いいね・保存した人に知らせる（同じ商品・同じ新しい価格は 1 人 1 件まで）。
+	// 返事の前に、このリクエストの中で入れる（price.go の notifyPriceDrop）
+	if shouldNotifyPriceDrop(rec.Detail.Status, f.Status, rec.Detail.Price, f.Price) {
+		u.notifyPriceDrop(ctx, rec.Detail.ID, sellerID, f.Title, *rec.Detail.Price, *f.Price)
 	}
 
 	// TODO(通知): standby → listed のときも、POST /items と同じく saved_search_match 通知を出す。

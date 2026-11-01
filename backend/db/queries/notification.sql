@@ -70,3 +70,12 @@ UPDATE notifications SET read_at = now() WHERE user_id = sqlc.arg(user_id) AND r
 -- 自分の通知のうち ids のものを既読にする。ほかの人の通知の ID は user_id の条件で何もしない（あるかどうかも教えない）。
 UPDATE notifications SET read_at = now()
 WHERE user_id = sqlc.arg(user_id) AND id = ANY(sqlc.arg(ids)::uuid[]) AND read_at IS NULL;
+
+-- name: CreateNotificationsBatch :execrows
+-- 同じ内容の通知を、たくさんの人にまとめて 1 回の SQL で入れる（値下げの通知。2026-11-01）。
+-- 見出し（title）だけは人ごとに変えられる（「いいねした…」「保存した…」）。user_ids と titles は同じ長さで同じ順。
+-- 同じ (user_id, type, dedupe_key) がすでにあれば、その人の分は入れない。入った件数を返す。
+INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedupe_key)
+SELECT r.user_id, sqlc.arg(type), r.title, sqlc.arg(body), sqlc.narg(link_path), sqlc.arg(payload), sqlc.narg(dedupe_key)
+FROM (SELECT unnest(sqlc.arg(user_ids)::uuid[]) AS user_id, unnest(sqlc.arg(titles)::text[]) AS title) r
+ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;

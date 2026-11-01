@@ -75,6 +75,58 @@ func (w *Writer) Notify(ctx context.Context, n New) error {
 	})
 }
 
+// Batch は、同じ内容の通知をたくさんの人にまとめて入れるときの中身（値下げの通知など）。
+// 見出し（Title）だけは人ごとに変えられる。
+type Batch struct {
+	Type       string
+	Recipients []Recipient
+	Body       string
+	LinkPath   string
+	Payload    map[string]any
+	DedupeKey  string // 同じ人・同じ種類・同じ DedupeKey の通知がすでにあれば、その人には入れない
+}
+
+// Recipient は Batch の受け取る人 1 人。
+type Recipient struct {
+	UserID uuid.UUID
+	Title  string
+}
+
+// NotifyMany は Batch を 1 回の SQL でまとめて入れ、実際に入った件数を返す（重複で入らなかった人は数えない）。
+// DB トランザクションの扱いは Notify と同じ。
+func (w *Writer) NotifyMany(ctx context.Context, b Batch) (int, error) {
+	if len(b.Recipients) == 0 {
+		return 0, nil
+	}
+	payload := b.Payload
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return 0, fmt.Errorf("marshal payload: %w", err)
+	}
+	ids := make([]uuid.UUID, len(b.Recipients))
+	titles := make([]string, len(b.Recipients))
+	for i, r := range b.Recipients {
+		ids[i], titles[i] = r.UserID, r.Title
+	}
+	q := w.q
+	if tx, ok := database.TxFromContext(ctx); ok {
+		q = q.WithTx(tx)
+	}
+	n, err := q.CreateNotificationsBatch(ctx, notificationdb.CreateNotificationsBatchParams{
+		Type:      b.Type,
+		Body:      b.Body,
+		LinkPath:  emptyToNil(b.LinkPath),
+		Payload:   raw,
+		DedupeKey: emptyToNil(b.DedupeKey),
+		UserIds:   ids,
+		Titles:    titles,
+	})
+	return int(n), err
+}
+
 // MarkReadByLink は userID の、種類が typ で linkPath が同じ未読の通知をすべて既読にする
 // （例：DM のスレッドを開いたら、そのスレッドの DM 通知を既読にする）。DB トランザクションの扱いは Notify と同じ。
 func (w *Writer) MarkReadByLink(ctx context.Context, userID uuid.UUID, typ, linkPath string) error {
