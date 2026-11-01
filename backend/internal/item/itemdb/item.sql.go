@@ -667,6 +667,136 @@ func (q *Queries) ListCategories(ctx context.Context) ([]ListCategoriesRow, erro
 	return items, nil
 }
 
+const listCoViewedItems = `-- name: ListCoViewedItems :many
+
+WITH x AS (
+    SELECT id, seller_id FROM items WHERE id = $2::uuid
+),
+raw_viewers AS (
+    (SELECT v.user_id FROM item_views v WHERE v.item_id = $2::uuid
+     ORDER BY v.last_viewed_at DESC LIMIT 1000)
+    UNION
+    SELECT l.user_id FROM likes l WHERE l.item_id = $2::uuid
+    UNION
+    SELECT s.user_id FROM item_saves s WHERE s.item_id = $2::uuid
+),
+co_viewers AS (
+    SELECT r.user_id
+    FROM raw_viewers r
+    JOIN users u ON u.id = r.user_id
+    CROSS JOIN x
+    WHERE NOT u.demand_opt_out
+      AND r.user_id <> x.seller_id
+      AND ($1::uuid IS NULL OR r.user_id <> $1::uuid)
+),
+touched AS (
+    SELECT v.user_id, v.item_id FROM item_views v WHERE v.user_id IN (SELECT user_id FROM co_viewers)
+    UNION
+    SELECT l.user_id, l.item_id FROM likes l WHERE l.user_id IN (SELECT user_id FROM co_viewers)
+    UNION
+    SELECT s.user_id, s.item_id FROM item_saves s WHERE s.user_id IN (SELECT user_id FROM co_viewers)
+),
+ranked AS (
+    SELECT i.id, i.title, i.price, i.status, i.listed_at, count(DISTINCT t.user_id)::integer AS co_viewers
+    FROM touched t
+    JOIN items i ON i.id = t.item_id
+    CROSS JOIN x
+    WHERE i.id <> x.id
+      AND i.status = 'listed'
+      AND i.hidden_at IS NULL
+      AND i.seller_id <> x.seller_id
+      AND ($1::uuid IS NULL OR i.seller_id <> $1::uuid)
+    GROUP BY i.id
+    HAVING count(DISTINCT t.user_id) >= $3::integer
+    ORDER BY co_viewers DESC, i.listed_at DESC, i.id DESC
+    LIMIT $4
+)
+SELECT
+    r.id, r.title, r.price, r.status, r.listed_at, r.co_viewers,
+    (SELECT count(*) FROM likes l WHERE l.item_id = r.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = r.id AND l.user_id = $1::uuid) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = r.id AND s.user_id = $1::uuid) AS saved_by_me,
+    EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = r.id AND m.media_type = 'video') AS has_video,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = r.id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
+FROM ranked r
+ORDER BY r.co_viewers DESC, r.listed_at DESC, r.id DESC
+`
+
+type ListCoViewedItemsParams struct {
+	ViewerID     *uuid.UUID
+	ItemID       uuid.UUID
+	MinCoViewers int32
+	RowLimit     int32
+}
+
+type ListCoViewedItemsRow struct {
+	ID            uuid.UUID
+	Title         string
+	Price         *int32
+	Status        string
+	ListedAt      *time.Time
+	CoViewers     int32
+	LikeCount     int32
+	LikedByMe     bool
+	SavedByMe     bool
+	HasVideo      bool
+	ThumbnailPath string
+}
+
+// =========================================================
+// おすすめ（商品詳細の下の 2 つの横の列。api-design.md 4.4「GET /items/{itemId}/recommendations」。2026-11-02）
+// likes・item_saves・item_views は item の表。users（需要に含めない設定）を読むのは読み取り専用の JOIN の例外（architecture.md）。
+// 一覧と同じ ItemSummary の形にする。いいねの数・写真などは LIMIT のあとの最大 10 行だけで数える。
+// =========================================================
+// 「この商品を見た人は、こんな商品も見ています」。
+//  1. 商品 X を見た・いいねした・保存した人（＝一緒に見た人）を集める。見ている本人・X の出品者・「需要に含めない」の人は除く。
+//     見た人が多い商品でも重くならないよう、閲覧は新しい順に 1000 人まで（いいね・保存はそのまま）
+//  2. その人たちが見た・いいねした・保存したほかの商品を、「一緒に見た人の数（同じ人は 1 人）」で数える
+//  3. 出品中・非表示でない・X ではない・X の出品者のものではない・見ている本人のものではない商品だけ。
+//     1 人だけの行動が見えないよう、一緒に見た人が min_co_viewers 人以上の商品だけを返す（件数の決まりは Go の側）
+//
+// 使う索引：item_views の主キー (item_id, user_id)・likes_item_idx・item_saves_item_idx（X 側）、
+//
+//	item_views_user_idx・likes と item_saves の主キー (user_id, item_id)（一緒に見た人の側）。
+func (q *Queries) ListCoViewedItems(ctx context.Context, arg ListCoViewedItemsParams) ([]ListCoViewedItemsRow, error) {
+	rows, err := q.db.Query(ctx, listCoViewedItems,
+		arg.ViewerID,
+		arg.ItemID,
+		arg.MinCoViewers,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCoViewedItemsRow
+	for rows.Next() {
+		var i ListCoViewedItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.Status,
+			&i.ListedAt,
+			&i.CoViewers,
+			&i.LikeCount,
+			&i.LikedByMe,
+			&i.SavedByMe,
+			&i.HasVideo,
+			&i.ThumbnailPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listColors = `-- name: ListColors :many
 SELECT code, name_ja, hex
 FROM colors
@@ -1229,6 +1359,120 @@ func (q *Queries) ListSellerItems(ctx context.Context, arg ListSellerItemsParams
 			&i.LikeCount,
 			&i.ViewCount,
 			&i.SaveCount,
+			&i.HasVideo,
+			&i.ThumbnailPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSimilarItems = `-- name: ListSimilarItems :many
+WITH x AS (
+    SELECT i.id, i.category_code, c.parent_code, i.color_code, i.gender_target,
+           i.fit_height_min, i.fit_height_max, NULLIF(lower(btrim(i.brand)), '') AS brand, i.price
+    FROM items i
+    JOIN categories c ON c.code = i.category_code
+    WHERE i.id = $2::uuid
+),
+family AS (
+    SELECT c.code
+    FROM categories c CROSS JOIN x
+    WHERE c.code = x.category_code
+       OR (x.parent_code IS NOT NULL AND c.parent_code = x.parent_code)
+       OR c.parent_code = x.category_code -- X が親カテゴリのとき（ふつうはない）は、その子カテゴリ
+),
+scored AS (
+    SELECT
+        i.id, i.title, i.price, i.status, i.listed_at,
+        (CASE WHEN i.category_code = x.category_code THEN 4 ELSE 2 END
+         + CASE WHEN i.color_code IS NOT NULL AND i.color_code = x.color_code THEN 2 ELSE 0 END
+         + CASE WHEN x.brand IS NOT NULL AND lower(btrim(i.brand)) = x.brand THEN 2 ELSE 0 END
+         + CASE WHEN i.gender_target = x.gender_target OR i.gender_target = 'unisex' OR x.gender_target = 'unisex'
+                THEN 1 ELSE 0 END
+         + CASE WHEN i.fit_height_min IS NOT NULL AND x.fit_height_min IS NOT NULL
+                     AND i.fit_height_min <= x.fit_height_max AND x.fit_height_min <= i.fit_height_max
+                THEN 1 ELSE 0 END
+         + CASE WHEN x.price IS NOT NULL AND i.price BETWEEN x.price * 0.6 AND x.price * 1.4 THEN 1 ELSE 0 END
+        )::integer AS score
+    FROM items i
+    CROSS JOIN x
+    WHERE i.status = 'listed'
+      AND i.hidden_at IS NULL
+      AND i.id <> x.id
+      AND i.category_code IN (SELECT code FROM family)
+      AND ($1::uuid IS NULL OR i.seller_id <> $1::uuid)
+    ORDER BY score DESC, i.listed_at DESC, i.id DESC
+    LIMIT $3
+)
+SELECT
+    s.id, s.title, s.price, s.status, s.listed_at, s.score,
+    (SELECT count(*) FROM likes l WHERE l.item_id = s.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = s.id AND l.user_id = $1::uuid) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s2 WHERE s2.item_id = s.id AND s2.user_id = $1::uuid) AS saved_by_me,
+    EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = s.id AND m.media_type = 'video') AS has_video,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = s.id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
+FROM scored s
+ORDER BY s.score DESC, s.listed_at DESC, s.id DESC
+`
+
+type ListSimilarItemsParams struct {
+	ViewerID *uuid.UUID
+	ItemID   uuid.UUID
+	RowLimit int32
+}
+
+type ListSimilarItemsRow struct {
+	ID            uuid.UUID
+	Title         string
+	Price         *int32
+	Status        string
+	ListedAt      *time.Time
+	Score         int32
+	LikeCount     int32
+	LikedByMe     bool
+	SavedByMe     bool
+	HasVideo      bool
+	ThumbnailPath string
+}
+
+// 「似た商品」。商品 X と同じ親カテゴリの中（同じカテゴリ ＋ 兄弟のカテゴリ）から、項目の近さの点数で選ぶ。
+//
+//	同じカテゴリ                      4（兄弟のカテゴリなら 2。候補はこのどちらかだけ）
+//	同じ色                            2
+//	同じブランド（大文字・小文字・前後の空白は無視） 2
+//	どちら向けが同じか、どちらかが男女兼用 1
+//	合う身長の幅が重なる（両方にあるとき）  1
+//	価格が X の ±40% 以内              1
+//
+// 並び順：点数 → 新しい順 → ID。出品中・非表示でない・X ではない・見ている本人のものではない商品だけ。
+// 候補を同じ親カテゴリに絞るので、items_listed_filter_idx（category_code が先頭。status = 'listed' の部分索引）が使える。
+func (q *Queries) ListSimilarItems(ctx context.Context, arg ListSimilarItemsParams) ([]ListSimilarItemsRow, error) {
+	rows, err := q.db.Query(ctx, listSimilarItems, arg.ViewerID, arg.ItemID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSimilarItemsRow
+	for rows.Next() {
+		var i ListSimilarItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.Status,
+			&i.ListedAt,
+			&i.Score,
+			&i.LikeCount,
+			&i.LikedByMe,
+			&i.SavedByMe,
 			&i.HasVideo,
 			&i.ThumbnailPath,
 		); err != nil {

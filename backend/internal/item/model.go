@@ -77,6 +77,8 @@ type Summary struct {
 	DemandPeople int       `json:"-"` // 探している人数（正確な値なので出さない。3 人未満の扱いは demand usecase だけが決める）
 	RecScore     string    `json:"-"` // おすすめ順の点数（小数の文字列のまま。丸めの誤差でカーソルがずれないように）
 	ReactedAt    time.Time `json:"-"` // いいね・保存した時刻（いいね・保存の一覧のカーソル用）
+	CoViewers    int       `json:"-"` // おすすめ：一緒に見た人の数（正確な値なので出さない。2 人未満の商品は出さない。recommend.go）
+	SimilarScore int       `json:"-"` // おすすめ：似た商品の点数（並び順の確認用。外には出さない）
 }
 
 // SearchResult は GET /api/items のレスポンス。

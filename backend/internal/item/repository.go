@@ -627,3 +627,55 @@ func (r *PostgresRepository) ListFromMySearches(ctx context.Context, userID uuid
 	}
 	return items, nil
 }
+
+// ListCoViewed は「この商品を見た人は、こんな商品も見ています」（db/queries/item.sql の ListCoViewedItems）。
+func (r *PostgresRepository) ListCoViewed(ctx context.Context, itemID uuid.UUID, viewerID *uuid.UUID, minCoViewers, limit int) ([]Summary, error) {
+	rows, err := r.q.ListCoViewedItems(ctx, itemdb.ListCoViewedItemsParams{
+		ItemID: itemID, ViewerID: viewerID, MinCoViewers: int32(minCoViewers), RowLimit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Summary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, Summary{
+			ID:            row.ID,
+			Title:         row.Title,
+			Status:        row.Status,
+			Price:         int(*row.Price),    // 出品中だけなので必ずある（DB の CHECK 制約）
+			ListedAt:      row.ListedAt.UTC(), // 同上
+			HasVideo:      row.HasVideo,
+			LikeCount:     int(row.LikeCount),
+			LikedByMe:     row.LikedByMe,
+			SavedByMe:     row.SavedByMe,
+			ThumbnailPath: row.ThumbnailPath,
+			CoViewers:     int(row.CoViewers),
+		})
+	}
+	return items, nil
+}
+
+// ListSimilar は「似た商品」（db/queries/item.sql の ListSimilarItems）。
+func (r *PostgresRepository) ListSimilar(ctx context.Context, itemID uuid.UUID, viewerID *uuid.UUID, limit int) ([]Summary, error) {
+	rows, err := r.q.ListSimilarItems(ctx, itemdb.ListSimilarItemsParams{ItemID: itemID, ViewerID: viewerID, RowLimit: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Summary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, Summary{
+			ID:            row.ID,
+			Title:         row.Title,
+			Status:        row.Status,
+			Price:         int(*row.Price),
+			ListedAt:      row.ListedAt.UTC(),
+			HasVideo:      row.HasVideo,
+			LikeCount:     int(row.LikeCount),
+			LikedByMe:     row.LikedByMe,
+			SavedByMe:     row.SavedByMe,
+			ThumbnailPath: row.ThumbnailPath,
+			SimilarScore:  int(row.Score),
+		})
+	}
+	return items, nil
+}

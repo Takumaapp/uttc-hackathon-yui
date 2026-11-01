@@ -66,6 +66,11 @@ type Repository interface {
 	AddFeedView(ctx context.Context, itemID, userID uuid.UUID) error
 	// ListReacted は、いいね（kind = like）・保存（kind = save）した商品を押した順に最大 limit 件返す。
 	ListReacted(ctx context.Context, kind string, userID uuid.UUID, cursor *Cursor, limit int) ([]Summary, error)
+	// ListCoViewed は「この商品を見た人は、こんな商品も見ています」を、一緒に見た人の多い順に最大 limit 件返す
+	// （一緒に見た人が minCoViewers 人未満の商品は返さない）。viewerID は見ている本人（その人の行動・商品を除く。未ログインなら nil）。
+	ListCoViewed(ctx context.Context, itemID uuid.UUID, viewerID *uuid.UUID, minCoViewers, limit int) ([]Summary, error)
+	// ListSimilar は「似た商品」を点数の高い順 → 新しい順に最大 limit 件返す（見ている本人の商品は除く）。
+	ListSimilar(ctx context.Context, itemID uuid.UUID, viewerID *uuid.UUID, limit int) ([]Summary, error)
 }
 
 // UserDirectory は「Firebase の uid → アプリのユーザー ID（users.id）」を調べるもの。
