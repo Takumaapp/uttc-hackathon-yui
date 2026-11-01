@@ -1015,3 +1015,10 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - 「似た服を買った人」（`ListLikelyOwnersForWanted`）：`transactions`（完了）・`items`・`users`（お知らせの設定）・`notifications`（今日もう受け取ったか）を読み取り専用で見る。`transactions_buyer_idx`・`notifications_user_created_idx` を使う。
 - 出品のときの照合（`ListWantedPostsMatchingItem`）：受付中の部分インデックスを使う。
 - お知らせはまとめて 1 回の INSERT：notification の `CreateNotificationsEach`（人ごとに見出し・本文・開く先・payload・dedupe_key が違う。`unnest` を並べて 1 行ずつにし、`ON CONFLICT (user_id, type, dedupe_key) DO NOTHING`）。
+
+### 012 の続き：売りどきアラート・ワンタップ再出品で使うもの
+
+- `items.relisted_from_item_id`：ワンタップ再出品で作った商品（最初は `standby` の下書き）が、元の商品（買った服）を指す。商品詳細の `inherited`（「このアプリで受け継がれた服」）と、「同じ買った服からの再出品が出品中・売り切れなら、もう作れない・出品できない」の確認に使う（`items_relisted_from_idx`）。
+- 写真：元の `item_media` の行は使い回さず（`storage_path` が UNIQUE）、ファイルを写して新しい行（`upload_status = 'uploaded'`・`item_id` は下書き）を作る。
+- 売りどきアラートの SQL（`db/queries/demand.sql` の `ListSellTimingCandidates`）：`transactions`（完了）・`items`・`users`・`notifications` を読み取り専用で見て、服ごとに `search_events` を 2 回数える（いま・7 日前の時点）。どちらも `search_events_category_created_idx` で、その服のカテゴリ（と親）の 37 日分だけを読む。14 日に 1 回・1 人 1 日 1 件は `notifications_user_created_idx` で見る。
+- 「買った服」の SQL（`db/queries/item.sql` の `ListPurchasedItems`）は `transactions_buyer_idx` を使い、`transactions` を item から読み取り専用で見る（例外）。「探している人」は持ち主を数えない `CountSeekersForOwnedItems`（demand）。
