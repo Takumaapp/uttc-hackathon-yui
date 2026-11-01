@@ -425,3 +425,18 @@ func (h *Handler) listReacted(w http.ResponseWriter, r *http.Request, kind strin
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
+
+// FromMySearches は GET /api/feed/from-my-searches（あなたの検索から生まれた新着。本人だけ）。
+func (h *Handler) FromMySearches(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	result, err := h.uc.FromMySearches(r.Context(), uid)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}

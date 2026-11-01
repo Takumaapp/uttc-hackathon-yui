@@ -385,6 +385,8 @@ func (r *PostgresRepository) ListSellerItems(ctx context.Context, sellerID uuid.
 			Status:        row.Status,
 			HasVideo:      row.HasVideo,
 			LikeCount:     int(row.LikeCount),
+			ViewCount:     int(row.ViewCount),
+			SaveCount:     int(row.SaveCount),
 			CreatedAt:     row.CreatedAt.UTC(),
 			ThumbnailPath: row.ThumbnailPath,
 		}
@@ -593,4 +595,28 @@ func (r *PostgresRepository) VideoFeed(ctx context.Context, p FeedParams) ([]fee
 		out = append(out, feedRow{FeedItem: it, VideoPath: row.VideoPath, PosterPath: row.PosterPath})
 	}
 	return out, nil
+}
+
+// ListFromMySearches は「あなたの検索から生まれた新着」（本人の過去 30 日の検索のあとに出品された、条件に合う商品）。
+func (r *PostgresRepository) ListFromMySearches(ctx context.Context, userID uuid.UUID, limit int) ([]Summary, error) {
+	rows, err := r.q.ListFromMySearches(ctx, itemdb.ListFromMySearchesParams{UserID: userID, RowLimit: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Summary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, Summary{
+			ID:            row.ID,
+			Title:         row.Title,
+			Status:        row.Status,
+			Price:         int(*row.Price),    // 出品中だけなので必ずある（DB の CHECK 制約）
+			ListedAt:      row.ListedAt.UTC(), // 同上
+			HasVideo:      row.HasVideo,
+			LikeCount:     int(row.LikeCount),
+			LikedByMe:     row.LikedByMe,
+			SavedByMe:     row.SavedByMe,
+			ThumbnailPath: row.ThumbnailPath,
+		})
+	}
+	return items, nil
 }

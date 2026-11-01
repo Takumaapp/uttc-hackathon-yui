@@ -260,3 +260,7 @@ func newTestEnv() *testEnv {
 	e.uc = NewUsecase(e.repo, fakeUsers{"uid-alice": e.alice, "uid-bob": e.bob}, e.store, e.aiJobs)
 	return e
 }
+
+func (f *fakeRepository) ListFromMySearches(_ context.Context, _ uuid.UUID, _ int) ([]Summary, error) {
+	return nil, nil
+}

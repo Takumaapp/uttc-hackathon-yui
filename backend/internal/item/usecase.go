@@ -49,6 +49,8 @@ type Repository interface {
 	HideItem(ctx context.Context, id uuid.UUID) error
 	// ListSellerItems は出品者の商品（非表示を除く）を作った順に最大 limit 件返す。status が nil なら全部。
 	ListSellerItems(ctx context.Context, sellerID uuid.UUID, status *string, cursor *Cursor, limit int) ([]MySummary, error)
+	// ListFromMySearches は「あなたの検索から生まれた新着」を新しい順に最大 limit 件返す。
+	ListFromMySearches(ctx context.Context, userID uuid.UUID, limit int) ([]Summary, error)
 
 	// ReactionTarget は、いいね・保存の前に商品の持ち主・状態・ジャンルを読む。なければ ErrNotFound。
 	ReactionTarget(ctx context.Context, id uuid.UUID) (ReactionTarget, error)
@@ -162,9 +164,7 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
 	}
-	if p.Sort == SortDemand {
-		addDemandLabels(items)
-	}
+	u.addSeekerLabels(ctx, items) // 探している人（どの並び順でも。1 回の SQL）
 	if items == nil {
 		items = []Summary{} // JSON で null ではなく [] を返すため
 	}
@@ -489,6 +489,7 @@ func (u *Usecase) detail(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID)
 	if !isMine {
 		d.PriceNegotiationMin = nil // 「〇円まで」の下限は出品者本人にだけ見せる
 	}
+	d.DemandPeopleLabel = u.seekerLabels(ctx, []uuid.UUID{d.ID})[d.ID]
 	d.Media = make([]DetailMedia, 0, len(rec.Media))
 	for _, m := range rec.Media {
 		dm := DetailMedia{ID: m.ID, Type: m.Type, URL: u.store.PublicURL(m.StoragePath), DurationSec: m.DurationSec, Position: m.Position}
@@ -625,8 +626,14 @@ func (u *Usecase) ListMyItems(ctx context.Context, uid string, status *string, c
 		c := EncodeCursor(Cursor{Sort: sortMine, ListedAt: last.CreatedAt, ID: last.ID})
 		next = &c
 	}
+	ids := make([]uuid.UUID, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	labels := u.seekerLabels(ctx, ids) // 探している人（自分の商品でも 3 人未満は「少数」）
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
+		items[i].DemandPeopleLabel = labels[items[i].ID]
 	}
 	if items == nil {
 		items = []MySummary{}

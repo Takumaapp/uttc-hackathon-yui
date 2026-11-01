@@ -577,6 +577,95 @@ func (q *Queries) ListColors(ctx context.Context) ([]ListColorsRow, error) {
 	return items, nil
 }
 
+const listFromMySearches = `-- name: ListFromMySearches :many
+WITH mine AS (
+    SELECT e.category_code, e.color_codes, e.gender_target, e.height_bucket, e.created_at
+    FROM search_events e
+    WHERE e.user_id = $1
+      AND e.created_at >= now() - interval '30 days'
+      AND e.category_code IS NOT NULL
+      AND e.event_type IN ('filtered_search', 'zero_result', 'save')
+)
+SELECT
+    i.id, i.title, i.price, i.status, i.listed_at,
+    (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+    EXISTS (SELECT 1 FROM likes l WHERE l.item_id = i.id AND l.user_id = $1) AS liked_by_me,
+    EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = i.id AND s.user_id = $1) AS saved_by_me,
+    EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video') AS has_video,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = i.id AND m.media_type = 'photo'
+              ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.status = 'listed'
+  AND i.hidden_at IS NULL
+  AND i.seller_id <> $1
+  AND EXISTS (
+      SELECT 1 FROM mine e
+      WHERE i.listed_at > e.created_at
+        AND e.category_code IN (i.category_code, c.parent_code)
+        AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+             OR e.gender_target = i.gender_target)
+        AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+             OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2))
+ORDER BY i.listed_at DESC, i.id DESC
+LIMIT $2::integer
+`
+
+type ListFromMySearchesParams struct {
+	UserID   uuid.UUID
+	RowLimit int32
+}
+
+type ListFromMySearchesRow struct {
+	ID            uuid.UUID
+	Title         string
+	Price         *int32
+	Status        string
+	ListedAt      *time.Time
+	LikeCount     int32
+	LikedByMe     bool
+	SavedByMe     bool
+	HasVideo      bool
+	ThumbnailPath string
+}
+
+// あなたの検索から生まれた新着（GET /api/feed/from-my-searches。ホーム）。
+// 本人の過去 30 日の検索・0 件・検索条件の保存（search_events。demand の表なので読み取り専用の例外）の条件に合い、
+// その検索の「あと」に出品された、出品中の他人の商品。新しい順。
+// 「合う」は demand の CountSeekersForItems と同じ決まり（カテゴリ（親も）・色・対象・身長）。
+func (q *Queries) ListFromMySearches(ctx context.Context, arg ListFromMySearchesParams) ([]ListFromMySearchesRow, error) {
+	rows, err := q.db.Query(ctx, listFromMySearches, arg.UserID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFromMySearchesRow
+	for rows.Next() {
+		var i ListFromMySearchesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.Status,
+			&i.ListedAt,
+			&i.LikeCount,
+			&i.LikedByMe,
+			&i.SavedByMe,
+			&i.HasVideo,
+			&i.ThumbnailPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemMedia = `-- name: ListItemMedia :many
 SELECT id, media_type, storage_path, thumbnail_path, duration_sec, position
 FROM item_media
@@ -786,6 +875,9 @@ const listSellerItems = `-- name: ListSellerItems :many
 SELECT
     i.id, i.title, i.price, i.status, i.listed_at, i.created_at,
     (SELECT count(*) FROM likes l WHERE l.item_id = i.id)::integer AS like_count,
+    -- 出品者本人にだけ見せる数（マイページ。2026-11-01）：閲覧（見た人の数）・保存（保存した人の数。item_saves_item_idx）
+    (SELECT count(*) FROM item_views v WHERE v.item_id = i.id)::integer AS view_count,
+    (SELECT count(*) FROM item_saves s WHERE s.item_id = i.id)::integer AS save_count,
     EXISTS (SELECT 1 FROM item_media m WHERE m.item_id = i.id AND m.media_type = 'video') AS has_video,
     -- 1 枚目の写真（なければ ''。SearchItems と同じ理由）
     COALESCE((SELECT m.storage_path FROM item_media m
@@ -817,6 +909,8 @@ type ListSellerItemsRow struct {
 	ListedAt      *time.Time
 	CreatedAt     time.Time
 	LikeCount     int32
+	ViewCount     int32
+	SaveCount     int32
 	HasVideo      bool
 	ThumbnailPath string
 }
@@ -845,6 +939,8 @@ func (q *Queries) ListSellerItems(ctx context.Context, arg ListSellerItemsParams
 			&i.ListedAt,
 			&i.CreatedAt,
 			&i.LikeCount,
+			&i.ViewCount,
+			&i.SaveCount,
 			&i.HasVideo,
 			&i.ThumbnailPath,
 		); err != nil {

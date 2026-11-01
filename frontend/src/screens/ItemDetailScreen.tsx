@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CommentPanel } from '../components/CommentPanel'
+import { DemandTag } from '../components/DemandTag'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { ReactionButtons } from '../components/ReactionButtons'
@@ -92,6 +93,7 @@ export function ItemDetailScreen() {
           {item.status !== 'listed' && <span className={`status-tag ${item.status}`}>{statusLabels[item.status]}</span>}
         </div>
         <h2 className="item-title">{item.title}</h2>
+        <DemandTag label={item.demandPeopleLabel} variant="lg" />
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">
           {item.color && (

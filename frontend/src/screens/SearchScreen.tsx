@@ -121,6 +121,12 @@ export function SearchScreen({ me }: { me: Me }) {
         </button>
       </form>
 
+      <p className="note seek-note">
+        {me.demandOptOut
+          ? '「需要に含めない」設定なので、あなたの検索は出品者に届きません。'
+          : 'あなたの検索は、名前を伏せて『探している人 1人』として出品者に届きます。'}
+      </p>
+
       <div className="chips">
         <button type="button" className="chip" aria-haspopup="dialog" onClick={() => setSheetOpen(true)} disabled={!masters}>
           絞り込み{count > 0 && <span className="cnt">{count}</span>}
@@ -166,11 +172,7 @@ export function SearchScreen({ me }: { me: Me }) {
                 thumbnailUrl={it.thumbnailUrl}
                 hasVideo={it.hasVideo}
                 status={it.status}
-                badge={
-                  state.sort === 'demand' && it.demandPeopleLabel ? (
-                    <span className={`dem-tag${it.demandPeopleLabel === '少数' ? ' few' : ''}`}>探している人 {it.demandPeopleLabel}</span>
-                  ) : undefined
-                }
+                demandLabel={it.demandPeopleLabel}
                 reactions={{ source: 'search', likeCount: it.likeCount, likedByMe: it.likedByMe, savedByMe: it.savedByMe }}
               />
             ))}

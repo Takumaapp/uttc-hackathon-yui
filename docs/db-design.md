@@ -955,3 +955,16 @@ PK `(comment_id, user_id)`：1 人 1 コメント 1 回。自分のコメント�
 - `ai_jobs.job_type` に `comment_answer`（買い手の質問のチェック ＋ AI の回答を 1 回で）・`comment_moderation`（出品者の書き込み・返信のチェックだけ）。回数の上限（1 人 1 時間 20 回・30 回）もこの行で数える。
 - `notifications.type` に `item_comment`（出品者へ：新しい質問）・`comment_reply`（質問した人へ：出品者の返信）。`dedupe_key` は `item_comment:{commentId}`・`comment_reply:{commentId}`。
 - `demand_event_weights` に `comment`（重み 2、「商品への公開の質問」）。いいね（2）と同じ強さにした：文字を打って聞くのは「見ただけ（1）」より強いが、保存（3）ほどはっきりした「欲しい」ではないため。既存の行動の重みは変えていない。`search_events.event_type` は外部キーなので、行を足すだけで記録できる（004 と同じ）。
+
+## 追記（2026-11-01）：需要の見える化（migration 011_demand_visibility）
+
+- **011 はインデックス 1 つだけ（足し算）**：`item_saves_item_idx (item_id)`。マイページの自分の出品に「保存 ○」を出すため（`item_saves` の主キーは `(user_id, item_id)` で、商品ごとに数えるには使えない）。閲覧は `item_views` の主キー `(item_id, user_id)`、いいねは `likes_item_idx` で数える。
+- **「探している人」の数え方（定義）**：過去 30 日に、その商品に当てはまる需要ログ（`search_events` のうち、検索・0 件・検索条件の保存・いいね・商品の保存・公開の質問。**見ただけ（閲覧 `view`）は数えない**）を 1 回以上残した**人の数**（同じ人は 1 人。重み・減衰は使わない。重みの表 `demand_event_weights` は変えていない）。当てはまる ＝
+  - カテゴリ：同じか、その**親カテゴリ**（「アウター」で探した人はジャケットも探している）
+  - 色：色の指定なし、または選んだ色の中に商品の色がある（複数色の検索は色ごとに 1 人）
+  - 対象：指定なし・男女兼用・同じ対象（商品が男女兼用ならすべて）
+  - 身長：身長のまとまりがない・商品に合う身長の幅がない・または幅 ±2cm に入る
+  - **出品者本人の行動は数えない**
+  - 「需要の多い順」の並び替え（`SearchItems` の `demand_people`）と同じ考え方を、集計回（`demand_snapshots`）ではなく生のログに当てたもの。並び替えはこれまでどおり集計回の値（15 分ごと・ジャンルの最大）を使うので、並び順と札の人数がずれることがある（どちらも「探している人」の目安）。
+- **SQL**（`db/queries/demand.sql`）：`CountSeekersForItems`（一覧の商品をまとめて 1 回の SQL。商品ごとに `search_events_category_created_idx (category_code, created_at)` で 30 日分のそのカテゴリだけを読む。N+1 にしない）、`CountSeekersForCondition`（出品フォーム。まだ商品がないので条件を受け取る。予算は 1 人ごとの価格帯のまん中の平均 → その中央値）、`ListMyGenreHints`（ホームのカード用：自分が出品した・買った商品のカテゴリと色。`items`・`transactions` を読み取り専用で見る例外）。`db/queries/item.sql` の `ListFromMySearches`（あなたの検索から生まれた新着。item が `search_events` を読み取り専用で見る例外）と、`ListSellerItems` に `view_count`・`save_count`。
+- **k-匿名性（k = 3）**：正確な人数は DB とサーバーの中だけ。外に出す言葉は `demand.SeekerLabel`（0 人 → 出さない、1〜2 人 → 「少数」、3 人以上 → 「N人」）の 1 か所で決める。予算の中心は「3 人以上」かつ「予算を入れていた人が 3 人以上」のときだけ。誰が探しているかは出さない。

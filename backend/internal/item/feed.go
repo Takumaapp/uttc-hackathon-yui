@@ -49,8 +49,10 @@ type FeedItem struct {
 	SavedByMe    bool       `json:"savedByMe"`
 	FitsMe       bool       `json:"fitsMe"` // 本人の身長が合う身長の幅 ±5cm に入る（画面の「あなたに合う」）
 	// CommentCount は「質問」ボタンの数：人が書いた・消していない公開のコメント（質問 ＋ 返信）。AI の回答は数えない
-	CommentCount int       `json:"commentCount"`
-	ListedAt     time.Time `json:"listedAt"`
+	CommentCount int `json:"commentCount"`
+	// DemandPeopleLabel は探している人（「8人」「少数」。いなければ null。2026-11-01）
+	DemandPeopleLabel *string   `json:"demandPeopleLabel"`
+	ListedAt          time.Time `json:"listedAt"`
 
 	matchScore int
 }
@@ -122,11 +124,17 @@ func (u *Usecase) VideoFeed(ctx context.Context, uid string, cursor *Cursor, lim
 		c := EncodeCursor(Cursor{Sort: sortFeed, Demand: last.matchScore, ListedAt: last.ListedAt, ID: last.ID})
 		next = &c
 	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	labels := u.seekerLabels(ctx, ids) // 探している人（1 回の SQL）
 	items := make([]FeedItem, len(rows))
 	for i, r := range rows {
 		it := r.FeedItem
 		it.Video.URL = u.store.PublicURL(r.VideoPath)
 		it.PosterURL = u.publicURL(r.PosterPath)
+		it.DemandPeopleLabel = labels[it.ID]
 		items[i] = it
 	}
 	return FeedResult{Items: items, NextCursor: next}, nil

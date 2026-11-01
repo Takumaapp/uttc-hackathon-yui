@@ -63,6 +63,8 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 
 **「公開の質問・コメント」を出すとき**：新しいサーバーを出す**前に**、本番の DB に `010_item_comments.up.sql` を流す（表 `item_comments`・`item_comment_reports` を作り、`ai_jobs` の `comment_answer`・`comment_moderation`、通知の `item_comment`・`comment_reply`、需要の行動 `comment`（重み 2）を足す）。流さずに出すと、商品詳細の質問・コメントが 500 になる。Gemini は今までと同じ Vertex AI の呼び出しなので、権限・環境変数・バケットの設定を足す必要はない。画面は main に取り込めば Vercel が作り直す。
 
+**「需要の見える化」を出すとき（2026-11-01）**：新しいサーバーを出す**前に**、本番の DB に `011_demand_visibility.up.sql` を流す（`item_saves` に商品ごとのインデックス `item_saves_item_idx` を足すだけ。表・列は変えない。流さずに出しても動くが、マイページの「保存 ○」が遅くなりうる）。そのあとサーバーを出し直し、画面は main に取り込めば Vercel が作り直す。権限・環境変数・バケット・Cloud Scheduler の設定は変えない（Gemini も使わない）。
+
 ## 新しいアドレスから使えるようにするとき
 
 画面のアドレスが増えたら、次の 3 か所に足す。

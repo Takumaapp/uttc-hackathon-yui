@@ -194,3 +194,78 @@ WHERE seller_id = sqlc.arg(seller_id)
   AND (sqlc.narg(color_code)::text IS NULL OR color_code = sqlc.narg(color_code)::text)
 ORDER BY created_at DESC
 LIMIT 3;
+
+-- =========================================================
+-- 探している人（需要の見える化。api-design.md 4.7 追記 2026-11-01）
+-- 「探している人」＝ 過去 30 日に、その商品（または出品しようとしている条件）に当てはまる需要ログ（search_events。
+-- 検索・0 件・検索条件の保存・いいね・商品の保存・公開の質問。見ただけ（閲覧 view）は「探している」と言えないので数えない。重みは使わない）を 1 回以上残した人の数（同じ人は 1 人）。
+-- 当てはまる ＝ 次のすべて（SearchItems の「需要の多い順」と同じ考え方を、集計回ではなく生のログに当てたもの）：
+--   カテゴリ：同じカテゴリか、その親カテゴリ（「アウター」で探した人はジャケットの商品も探している）
+--   色　　　：色を指定していない、または選んだ色の中に商品の色がある
+--   対象　　：指定なし・男女兼用・同じ対象（商品が男女兼用なら全部）
+--   身長　　：身長がない、商品に合う身長の幅がない、または身長のまとまりが幅 ±2cm に入る
+--   出品者本人の行動は数えない
+-- 正確な人数を返すので、外に出す前に demand.PeopleLabel で 3 人未満を「少数」にする。
+-- インデックス：search_events_category_created_idx (category_code, created_at)。
+-- =========================================================
+
+-- name: CountSeekersForItems :many
+-- 一覧の商品ごとの「探している人」をまとめて数える（1 回の SQL。商品ごとに SQL を投げない）。
+-- items・categories は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
+SELECT
+    i.id AS item_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
+       AND e.category_code IN (i.category_code, c.parent_code)
+       AND e.user_id <> i.seller_id
+       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+            OR e.gender_target = i.gender_target)
+       AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+    )::integer AS people
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);
+
+-- name: CountSeekersForCondition :one
+-- 出品フォームの「この条件を探している人 ○人／予算の中心 ¥○」。まだ商品がないので、条件をそのまま受け取る。
+-- 予算：1 人ごとに価格帯のまん中（片方だけならその値）の平均をとり、その中央値（db-design.md 4.3 と同じ）。
+WITH per_user AS (
+    SELECT
+        e.user_id,
+        avg(CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL
+                 THEN (e.price_min + e.price_max) / 2.0
+                 ELSE COALESCE(e.price_max, e.price_min) END) AS budget
+    FROM search_events e
+    WHERE e.created_at >= now() - interval '30 days'
+      AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
+      AND e.category_code IN (sqlc.arg(category_code)::text,
+                              (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
+      AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+      AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+      AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
+           OR e.gender_target = sqlc.arg(gender_target)::text)
+      AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
+           OR e.height_bucket BETWEEN sqlc.narg(fit_min)::integer - 2 AND sqlc.narg(fit_max)::integer + 2)
+    GROUP BY e.user_id
+)
+SELECT
+    count(*)::integer      AS people,
+    count(budget)::integer AS budget_people,
+    COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY budget)::numeric), 0)::integer AS budget_median
+FROM per_user;
+
+-- name: ListMyGenreHints :many
+-- ホームの「あなた向けの需要（出品のお誘い）」で、本人に近いジャンルを選ぶ手がかり：自分が出品した・買った商品のカテゴリと色。
+-- items・transactions は別のモジュールの表なので、読み取り専用の JOIN の例外（architecture.md）。
+SELECT i.category_code, i.color_code
+FROM items i
+WHERE i.seller_id = sqlc.arg(user_id) AND i.hidden_at IS NULL
+UNION
+SELECT i.category_code, i.color_code
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+WHERE t.buyer_id = sqlc.arg(user_id);

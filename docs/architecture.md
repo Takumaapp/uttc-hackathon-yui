@@ -169,3 +169,9 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - **投稿の前のチェック**：決まったルール（`moderation.go`、正規表現）→ 必要なときだけ AI。AI は ai モジュールの `CommentReviewer` が `comment.AIChecker` を満たす（**ai → comment**。DM の `ai → dm` と同じ形。main.go で `UseAI` で渡す）。AI の材料は `comment.ItemFacts` を `dm.ItemFacts` に変換して、DM の自動回答と同じ `dmFacts` で作る（同じ形の構造体なので Go の型変換でそのまま移せる。DM の AI のコードは変えていない）。
 - **AI はリクエストの中で**：買い手の質問は、チェックと回答を 1 回の Gemini の呼び出しでまとめ、POST の応答に含める（応答のあとの goroutine は使わない）。Gemini が失敗したらルールだけで通す。
 - **需要**：comment は demand の `Recorder.RecordItemEvent` を呼ぶ（`EventComment`。フィードからでも「偶然のいいね」の判定はしない）。
+
+## 追記（2026-11-01）：需要の見える化の PR で決めたこと
+
+- 「探している人」を数える SQL は demand（`search_events` の持ち主）に置き、item には小さなインターフェース `SeekerCounter`（`CountSeekersForItems`）で渡す（main.go で demand の repository を渡す）。人数を言葉にする（3 人未満を「少数」）のは `demand.SeekerLabel` だけ。
+- 読み取り専用の例外を足した：demand が `items`・`categories`・`transactions` を読む（商品のジャンル・本人の出品と購入）、item が `search_events` を読む（あなたの検索から生まれた新着）。書き込みはしない。
+- 札が数えられなくても一覧・詳細は返す（失敗はログだけ）。需要ログの書き込みは今までどおり応答の前。

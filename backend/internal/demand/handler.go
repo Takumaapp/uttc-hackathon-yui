@@ -105,3 +105,55 @@ func parseRankingFilter(q url.Values) (RankingFilter, httpx.FieldErrors) {
 	}
 	return f, errs
 }
+
+// Seekers は GET /api/demand/seekers?category=&color=&gender=&heightMin=&heightMax=（出品フォームの
+// 「この条件を探している人 ○人／予算の中心 ¥○」）。RequireAuth の後ろで動く。自分の行動は数えない。
+func (h *Handler) Seekers(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeError(w, r, ErrLoginRequired)
+		return
+	}
+	q := r.URL.Query()
+	errs := httpx.FieldErrors{}
+	c := SeekerCondition{GenderTarget: "unisex"}
+	if cat := httpx.QueryString(q, "category", errs); cat != nil {
+		c.CategoryCode = *cat
+	} else if _, bad := errs["category"]; !bad {
+		errs["category"] = "required"
+	}
+	c.ColorCode = httpx.QueryString(q, "color", errs)
+	if g := httpx.QueryEnum(q, "gender", []string{"mens", "womens", "unisex"}, errs); g != nil {
+		c.GenderTarget = *g
+	}
+	c.FitHeightMin = httpx.QueryInt(q, "heightMin", 100, 230, errs)
+	c.FitHeightMax = httpx.QueryInt(q, "heightMax", 100, 230, errs)
+	if c.FitHeightMin != nil && c.FitHeightMax != nil && *c.FitHeightMin > *c.FitHeightMax {
+		errs["heightMax"] = "invalid"
+	}
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	result, err := h.uc.Seekers(r.Context(), uid, c)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+// Highlight は GET /api/users/me/demand-highlight（ホームの「あなた向けの需要（出品のお誘い）」）。RequireAuth の後ろで動く。
+func (h *Handler) Highlight(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeError(w, r, ErrLoginRequired)
+		return
+	}
+	result, err := h.uc.Highlight(r.Context(), uid)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
