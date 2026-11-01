@@ -208,8 +208,11 @@ func buildOutlook(raw PriceInsightRaw, now time.Time) Outlook {
 	o.Available = true
 	o.Trend = trendOf(slope, mean)
 	avg := int(math.Round(sum / float64(len(fc))))
-	_, label := kCount(avg)
-	o.Summary = fmt.Sprintf("次の7日は、1日あたり %s くらいが探しそうです（%s）", label, trendWords[o.Trend])
+	if avg >= minPeopleToShow {
+		o.Summary = fmt.Sprintf("次の7日は、1日あたり 約%d人が探しそうです（%s）", avg, trendWords[o.Trend])
+	} else {
+		o.Summary = fmt.Sprintf("次の7日は、1日あたり 3人未満の見通しです（%s）", trendWords[o.Trend])
+	}
 	return o
 }
 
