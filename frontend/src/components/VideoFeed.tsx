@@ -32,7 +32,7 @@ function fetchFeed(cursor: string | null): Promise<Page<FeedItem>> {
   return api<Page<FeedItem>>('GET', `/feed/videos?${q}`)
 }
 
-export function VideoFeed({ top }: { top: ReactNode }) {
+export function VideoFeed({ top, left }: { top: ReactNode; left?: ReactNode }) {
   const [items, setItems] = useState<FeedItem[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -124,7 +124,7 @@ export function VideoFeed({ top }: { top: ReactNode }) {
         {body}
       </div>
       <div className="feed-top">
-        <span aria-hidden="true" />
+        {left ?? <span aria-hidden="true" />}
         {top}
         <button
           type="button"

@@ -1,7 +1,8 @@
-// 画面の上の見出し。back を付けると「戻る」ボタンが出る。
+// 画面の上の見出し。back を付けると「戻る」ボタンが出る。right があれば右はしに置く（例：「すべて既読にする」）。
+import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-export function PageHeader({ title, back }: { title: string; back?: boolean }) {
+export function PageHeader({ title, back, right }: { title: string; back?: boolean; right?: ReactNode }) {
   const navigate = useNavigate()
   return (
     <header className="topbar">
@@ -11,6 +12,7 @@ export function PageHeader({ title, back }: { title: string; back?: boolean }) {
         </button>
       )}
       <h1>{title}</h1>
+      {right && <div className="topbar-right">{right}</div>}
     </header>
   )
 }

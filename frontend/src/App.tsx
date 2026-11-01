@@ -12,6 +12,7 @@ import { ItemDetailScreen } from './screens/ItemDetailScreen'
 import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
+import { NotificationsScreen } from './screens/NotificationsScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { PurchaseDoneScreen } from './screens/PurchaseDoneScreen'
 import { PurchaseScreen } from './screens/PurchaseScreen'
@@ -71,6 +72,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="hot" element={<HotScreen />} />
         <Route path="hot/genre" element={<GenreScreen />} />
         <Route path="mypage" element={<MyPageScreen me={me} />} />
+        <Route path="notifications" element={<NotificationsScreen />} />
         <Route path="items/:itemId" element={<ItemDetailScreen />} />
         <Route path="items/:itemId/edit" element={<ItemEditScreen />} />
         <Route path="items/:itemId/purchase" element={<PurchaseScreen me={me} />} />
