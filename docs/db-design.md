@@ -286,6 +286,7 @@
 `UNIQUE (user_id, type, dedupe_key)`：同じ通知を 2 回送らない。定期ジョブは `INSERT ... ON CONFLICT DO NOTHING` で入れるだけでよくなります。
 
 一覧（`GET /api/notifications`、2026-11-01）は `(created_at, id)` の keyset で `notifications_user_created_idx` を使い、画面の一言のために `payload` の `commentId`・`threadId`・`itemId` と `link_path` の取引 ID から、コメント・DM スレッド・取引・商品を LEFT JOIN して、商品のいまのタイトルと相手の表示名を付けます（ID は形を確かめてから uuid にする）。そのためのカラムやマイグレーションは足していません。
+
 ### 1.12 transactions（取引）
 
 取引の流れ：**購入 → 発送 → 受取評価（買い手） → 出品者評価 → 取引完了**
