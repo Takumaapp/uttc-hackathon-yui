@@ -87,7 +87,7 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
   - 設定（環境変数・秘密・DB 接続・アカウント）は今の本番のものをそのまま使う（`gcloud run deploy --source` に設定を渡さない）
   - **マイグレーションが増えたときは自動では出さない**（DB を先に変える必要があるため）。今まで通り本人がスクリプトで DB → サーバーの順に出す
 - 権限：鍵ファイルは作らず、Workload Identity 連携で GitHub の main ブランチだけがデプロイ専用アカウント `github-deployer` になれる。準備は `scripts/setup-cd.ps1`（権限を渡す操作なので、プロジェクトの持ち主が 1 回だけ実行する）
-  - `github-deployer` の権限：`roles/run.developer`・`roles/cloudbuild.builds.editor`・`roles/artifactregistry.reader`・`roles/serviceusage.serviceUsageConsumer`・`roles/logging.viewer`、ソース置き場のバケットに `roles/storage.admin`、サーバーとビルドのアカウントに `roles/iam.serviceAccountUser`
+  - `github-deployer` の権限：`roles/run.developer`・`roles/cloudbuild.builds.editor`・`roles/artifactregistry.reader`・`roles/serviceusage.serviceUsageConsumer`・`roles/logging.viewer`、ソース置き場のバケットに `roles/storage.admin`、バケットの一覧だけを見るカスタムロール `bucketLister`（`storage.buckets.list`。`--source` で送るときに要る）、サーバーとビルドのアカウントに `roles/iam.serviceAccountUser`
 
 ## まだやっていないこと
 

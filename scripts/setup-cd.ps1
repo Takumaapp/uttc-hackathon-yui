@@ -40,6 +40,13 @@ foreach ($role in @("roles/run.developer", "roles/cloudbuild.builds.editor", "ro
   --member="serviceAccount:$sa" --role="roles/storage.admin" --quiet | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "失敗：バケットの権限"; exit 1 }
 Write-Host "  OK バケット run-sources"
+# 送る前にバケットの一覧を見る（storage.buckets.list）。これだけを持つカスタムロールを作って付ける
+& $gcloud iam roles create bucketLister --project=$project `
+  --title="Bucket lister (CD)" --permissions="storage.buckets.list" --stage=GA --quiet 2>$null
+& $gcloud projects add-iam-policy-binding $project --member="serviceAccount:$sa" `
+  --role="projects/$project/roles/bucketLister" --condition=None --quiet | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "失敗：bucketLister"; exit 1 }
+Write-Host "  OK bucketLister（バケットの一覧だけ）"
 # サーバー本体のアカウントと、ビルドで使うアカウントとして動いてよい
 foreach ($target in @("uttc-backend@$project.iam.gserviceaccount.com", "$number-compute@developer.gserviceaccount.com")) {
   & $gcloud iam service-accounts add-iam-policy-binding $target --project=$project `
