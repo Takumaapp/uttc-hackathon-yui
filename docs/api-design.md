@@ -1016,7 +1016,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - 入力に `priceNegotiation`（`"ok"` / `"none"`、省略すると `"ok"`）と `priceNegotiationMin`（「〇円まで」。`ok` のときだけ・価格以下）。PATCH で `priceNegotiation` を送るときは `priceNegotiationMin` も一緒に置きかわる（送らなければ下限なし）。
 - エラー：`priceNegotiation: invalid`、`priceNegotiationMin: not_allowed`（none なのに下限）/ `out_of_range` / `above_price`。
 - ItemDetail に `priceNegotiation` と `priceNegotiationMin`（出品者本人にだけ値が入る。ほかの人には null）。
-- 出品中の商品の価格を PATCH で下げると、いいね・保存した人に `price_drop` の通知（1 人 1 商品 1 日 1 件）。価格提案の「¥X に変更」もこの PATCH を使う（専用の apply API は作らない）。
+- 出品中の商品の価格を PATCH で下げると、いいね・保存した人に `price_drop` の通知（2026-11-01 から 1 人 1 商品・新しい価格ごとに 1 件。末尾の追記を参照）。価格提案の「¥X に変更」もこの PATCH を使う（専用の apply API は作らない）。
 
 ### `GET /items/{itemId}/price-suggestion`（○・出品者本人のみ・出品中のみ）
 
@@ -1194,3 +1194,47 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 自分の過去 30 日の検索・0 件・検索条件の保存の条件（db-design.md の「当てはまる」と同じ決まり）に合い、**その検索のあとに出品された**出品中の他人の商品を、新しい順に最大 20 件。レスポンスは `{ "items": [ItemSummary], "nextCursor": null }`（4.4 の案の `becauseOf` はまだ付けない。続きの読み込みもなし）。「需要に含めない」の人は需要ログがないので空。
 
 **記録のきまりは変えていない**：需要ログは今までどおり応答を返す**前に**同じリクエストの中で書く（Cloud Run は応答のあと CPU を絞るため、応答のあとの goroutine は使わない）。重み（`demand_event_weights`）も変えていない。Gemini は使わない。
+
+## 追記（2026-11-01）：出品フォームの価格のグラフ・3 つの作戦・値下げのお知らせ
+
+### `GET /demand/price-insight?category=jacket&color=navy&gender=mens&heightMin=165&heightMax=175&price=4000`（○）— 出品フォームの「価格の目安」
+
+- 条件（category 必須、ほかは省略可）と合わせ方は `GET /demand/seekers` と同じ（見ただけの行動は数えない・**自分の行動と自分の出品は数えない**）。`price`（300〜9,999,999）は出品者が入れた価格で、送ると `budget.entered` を返す。
+- 数字はすべて SQL と Go で作る（**Gemini は呼ばない**。説明の文も決まった文）。1 回で SQL は 3 本（予算・日ごと・ライバル。どれも既存のインデックス）。マイグレーションなし。
+- **k = 3**：探している人が 3 人未満、または予算を入れていた人が 3 人未満なら、予算のグラフと作戦は出さない（`budget.available: false`、`reason: few_people / few_budgets`）。グラフの各点・日ごとの人数・作戦の「届く人」でも、1〜2 人は `people: null`・`label: "少数"`。1 人ずつの予算は返さない。
+
+```json
+{
+  "peopleCount": 9, "peopleLabel": "9人",
+  "budget": {
+    "available": true, "budgetPeople": 6, "center": 6500,
+    "points": [{ "price": 3000, "people": 6, "label": "6人" }, { "price": 7000, "people": null, "label": "少数" }],
+    "entered": { "price": 4000, "people": 5, "label": "5人" }
+  },
+  "outlook": {
+    "available": true,
+    "days": [{ "date": "2026-10-19", "people": 0, "value": null, "label": "0人" }],
+    "forecast": [{ "date": "2026-11-02", "people": null, "value": 0.7, "label": "少数" }],
+    "trend": "flat", "summary": "次の7日は、1日あたり 3人未満の見通しです（横ばい）", "note": "過去14日の…"
+  },
+  "rivals": { "count": 2, "priceMedian": 5300 },
+  "strategies": [
+    { "key": "fast", "label": "早く売る", "price": 5600, "reachPeople": 4, "reachLabel": "4人", "ease": "売れやすい", "note": "…" },
+    { "key": "balanced", "label": "バランス", "price": 6300, "reachPeople": 3, "reachLabel": "3人", "ease": "ふつう", "note": "…" },
+    { "key": "high", "label": "高めに粘る", "price": 7300, "reachPeople": null, "reachLabel": "少数", "ease": "時間がかかりそう", "note": "…" }
+  ]
+}
+```
+
+- `budget.points`：「予算がその価格以上の人」を、予算の 10%〜90% のあたり（入れた価格も入るように）をきりのよい刻みで約 12 点。予算は 1 人 1 つ（`/demand/seekers` の予算の中心と同じ作り方）。
+- `outlook`：直近 14 日（日本時間。今日を含む）の「その日に探した人」と、次の 7 日の見通し。見通しは**ふつうの最小二乗法の直線**を伸ばしただけ（0 より下にしない）。`trend` は 1 週間の変化が平均の ±15% を超えるかで up / down / flat。探している人（30 日）が 3 人未満なら `available: false`。
+- `rivals`：いま出品中の、カテゴリ・色が同じ（色の指定がなければ問わない）、対象が合う、合う身長の幅が重なる（±2cm）商品。出品中の価格はもともと公開なので件数が少なくても出す（中央値は 100 円単位）。
+- `strategies`：予算の百分位（25%・50%・75%）→ それぞれ「予算のおよそ 4 人に 3 人／半分／4 人に 1 人に届く価格」。1 万円未満は 100 円、1 万円以上は 500 円単位に丸め、最低 300 円。似た商品が 5 件以上なら 5% 下げる。`ease` は届く割合（60% 以上「売れやすい」、35% 以上「ふつう」、それ未満「時間がかかりそう」。似た商品が 10 件以上なら 1 段下げる）。予算のデータが足りなければ空の配列（画面は AI の下書きの価格や似た商品の中央値を代わりに出す）。
+
+### 値下げのお知らせ（4.4 の PATCH /items と ItemDetail。2026-10-30 の追記を置きかえ）
+
+- 出品中のまま価格を**下げた**ときだけ、いいね・保存した人（出品者は除く）に `price_drop` の通知。値上げ・同じ価格・スタンバイとの行き来では出さない。
+- 編集のリクエストの中で同期的に、**1 回の SQL でまとめて**入れる（返事のあとの goroutine は使わない）。送り先は多くても 500 人（保存した人 → 新しくいいね・保存した人 を先に）。
+- 重複よけは **商品＋新しい価格**（dedupe_key = `price_drop:{itemId}:{newPrice}`）。下げて戻してまた同じ価格に下げても同じ人には 2 回届かない。もっと下げたら届く。
+- 画面の一言は今までどおり「いいね／保存した商品『…』が値下げされました」＋「¥5,200 → ¥4,500」。押すと商品詳細。
+- ItemDetail に `priceDropAudienceLabel`（出品者本人・出品中のときだけ。いいね・保存した人の数を「8人」／「少数」。0 人と他人には null）。編集画面に「値下げすると、いいね・保存した 8人にお知らせが届きます」と出す。
