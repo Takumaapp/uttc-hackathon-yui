@@ -125,6 +125,8 @@ func run() error {
 	commentUsecase.UseAI(ai.NewCommentReviewer(aiRepo, gen))
 	commentUsecase.UseDemand(demand.NewRecorder(demandRepo, userUsecase))
 	commentHandler := comment.NewHandler(commentUsecase)
+	// 通知の一覧・未読数・既読：notifications の持ち主 notification が受け持つ（自分の通知だけ）
+	notificationHandler := notification.NewHandler(notification.NewUsecase(notification.NewRepository(pool), userUsecase))
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -173,6 +175,9 @@ func run() error {
 	mux.Handle("POST /api/comments/{commentId}/report", requireAuth(http.HandlerFunc(commentHandler.Report)))
 	mux.Handle("PUT /api/comments/{commentId}/like", requireAuth(http.HandlerFunc(commentHandler.Like)))
 	mux.Handle("DELETE /api/comments/{commentId}/like", requireAuth(http.HandlerFunc(commentHandler.Unlike)))
+	mux.Handle("GET /api/notifications", requireAuth(http.HandlerFunc(notificationHandler.List)))
+	mux.Handle("GET /api/notifications/unread-count", requireAuth(http.HandlerFunc(notificationHandler.UnreadCount)))
+	mux.Handle("POST /api/notifications/read", requireAuth(http.HandlerFunc(notificationHandler.MarkRead)))
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("POST /api/ai/listing-drafts/video", requireAuth(http.HandlerFunc(aiHandler.DraftFromVideo)))
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
