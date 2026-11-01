@@ -27,7 +27,7 @@ export const genderTargetLabels: Record<GenderTarget, string> = {
 }
 
 export const statusLabels: Record<ItemStatus, string> = {
-  standby: 'スタンバイ',
+  standby: '非公開', // スタンバイは画面から隠した（2026-11-01）。取り下げた商品・前のスタンバイ品をこう呼ぶ
   listed: '出品中',
   sold: '売り切れ',
   suspended: '停止中',

@@ -42,7 +42,6 @@ export function SellMenuScreen() {
           </span>
         </Link>
       </div>
-      <p className="muted">どちらの画面からも、出品せずにスタンバイ（持ち物として登録だけ）にできます。</p>
     </main>
   )
 }

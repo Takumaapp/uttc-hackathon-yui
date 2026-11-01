@@ -12,11 +12,11 @@ import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
 import type { Me, MyItemSummary, Page } from '../lib/types'
 
-type Tab = 'all' | 'listed' | 'standby' | 'sold'
+// スタンバイのタブは出さない（2026-11-01 決定。取り下げた・前にスタンバイにした商品は「すべて」に「非公開」として並ぶ）
+type Tab = 'all' | 'listed' | 'sold'
 const tabs: { value: Tab; label: string }[] = [
   { value: 'all', label: 'すべて' },
   { value: 'listed', label: '出品中' },
-  { value: 'standby', label: 'スタンバイ' },
   { value: 'sold', label: '売り切れ' },
 ]
 
