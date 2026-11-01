@@ -143,7 +143,7 @@ func (h *Handler) Seekers(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
-// Highlight は GET /api/users/me/demand-highlight（ホームの「今週のあなた向けの需要」）。RequireAuth の後ろで動く。
+// Highlight は GET /api/users/me/demand-highlight（ホームの「あなた向けの需要（出品のお誘い）」）。RequireAuth の後ろで動く。
 func (h *Handler) Highlight(w http.ResponseWriter, r *http.Request) {
 	uid, ok := auth.UID(r.Context())
 	if !ok {

@@ -373,7 +373,7 @@ export type CommentPostResponse = { comment: ItemComment; aiAnswer: ItemComment 
 
 // ---------- 需要の見える化（2026-11-01） ----------
 
-/** GET /api/users/me/demand-highlight（ホームの「今週のあなた向けの需要」）。出せるものがなければ genre は null */
+/** GET /api/users/me/demand-highlight（ホームの「あなた向けの需要（出品のお誘い）」）。出せるものがなければ genre は null */
 export type DemandHighlight = {
   genre: DemandGenre | null
   message?: string

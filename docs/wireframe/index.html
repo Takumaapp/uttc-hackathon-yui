@@ -1463,7 +1463,7 @@ AFTER.home = function () {
 SCREENS.home = function () {
   if (S.homeMode === 'feed') return feedHtml();
   var m = matches().filter(function (r) { return r.n >= 3; })[0];
-  var teaser = m ? '<section class="teaser"><span class="eyebrow hot">' + ic('flame') + '今週のあなた向けの需要</span>' +
+  var teaser = m ? '<section class="teaser"><span class="eyebrow hot">' + ic('flame') + 'あなた向けの需要（出品のお誘い）</span>' +
     '<p class="teaser-main"><span class="demand-n">' + nText(m.n) + '</span><span>が「' + rankLabel(m) + '」を探しています</span></p>' +
     '<div class="teaser-foot"><span class="muted">予算の中心 ' + budgetText(m) + ' ・ ホット' + m.rank + '位</span><button class="btn sm soft" data-tab="hot">ホットを見る</button></div></section>' : '';
   var fromList = ITEMS.filter(function (i) { return i.from; });

@@ -1142,7 +1142,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | `GET /users/me/items` | `demandPeopleLabel`、`viewCount`（見た人の数）、`saveCount`（保存した人の数）。出品者本人の一覧なので数を出してよい |
 | `PUT /items/{itemId}/like` | `countedAsDemand`：このいいねを需要として数えたか（新しいいいねで、需要ログを書けたとき）。画面はこれが true のときだけ「需要として数えます」と出す |
 
-#### `GET /users/me/demand-highlight`（○）— ホームの「今週のあなた向けの需要」
+#### `GET /users/me/demand-highlight`（○）— ホームの「あなた向けの需要（出品のお誘い）」
 
 最新の集計回の 3 人以上のジャンルから 1 つ選ぶ（選び方は requirements.md の決定事項 2026-11-01）。なければ `{ "genre": null }`（画面はカードを出さない）。
 

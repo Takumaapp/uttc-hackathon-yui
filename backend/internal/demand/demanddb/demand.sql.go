@@ -406,7 +406,7 @@ type ListMyGenreHintsRow struct {
 	ColorCode    *string
 }
 
-// ホームの「今週のあなた向けの需要」で、本人に近いジャンルを選ぶ手がかり：自分が出品した・買った商品のカテゴリと色。
+// ホームの「あなた向けの需要（出品のお誘い）」で、本人に近いジャンルを選ぶ手がかり：自分が出品した・買った商品のカテゴリと色。
 // items・transactions は別のモジュールの表なので、読み取り専用の JOIN の例外（architecture.md）。
 func (q *Queries) ListMyGenreHints(ctx context.Context, userID uuid.UUID) ([]ListMyGenreHintsRow, error) {
 	rows, err := q.db.Query(ctx, listMyGenreHints, userID)

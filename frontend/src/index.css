@@ -1656,6 +1656,18 @@ dl {
   color: var(--hot-ink);
   margin-right: 2px;
 }
+.demand-hl-ask {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.demand-hl-push {
+  line-height: 1.6;
+}
+.demand-hl-push b {
+  color: var(--hot-ink);
+}
 .seek-list {
   list-style: none;
   margin: 0;

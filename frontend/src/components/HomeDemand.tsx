@@ -1,5 +1,6 @@
 // ホームの需要まわり（需要の見える化。2026-11-01）：
-//   - 今週のあなた向けの需要（GET /api/users/me/demand-highlight）：3 人以上のジャンルがなければ出さない
+//   - あなた向けの需要（GET /api/users/me/demand-highlight）：「持っていませんか？売りませんか？」と出品に誘う。
+//     3 人以上のジャンルがなければ出さない
 //   - いま探されているもの（GET /api/demand/rankings の上位 3 件。先週からの伸び ↑）
 //   - あなたの検索から生まれた新着（GET /api/feed/from-my-searches）
 import { useEffect, useState } from 'react'
@@ -36,22 +37,32 @@ export function DemandHighlightCard() {
   const data = useLoad<DemandHighlight>('/users/me/demand-highlight')
   const g = data?.genre
   if (!g || g.peopleCount == null) return null // 3 人未満しかなければカードを出さない
+  // 「持っていませんか？→ 探している人がいる → 使わないなら売りませんか？」の順で、出品に誘う
   return (
-    <section className="demand-hl" aria-label="今週のあなた向けの需要">
-      <span className="eyebrow-hot">🔥 今週のあなた向けの需要</span>
+    <section className="demand-hl" aria-label="あなたのクローゼットに眠っていませんか">
+      <span className="eyebrow-hot">🔥 あなたのクローゼットに眠っていませんか？</span>
+      <p className="demand-hl-ask">『{phraseOf(data.message, g)}』、持っていませんか？</p>
       <p className="demand-hl-main">
-        <b>{g.peopleCount}人</b>が『{phraseOf(data.message, g)}』を探しています
+        いま <b>{g.peopleCount}人</b>が探しています
+      </p>
+      <p className="demand-hl-push">
+        最近着ていない・使っていないなら、断捨離ついでに売ってみませんか？
+        {g.budgetCenter != null && (
+          <>
+            {' '}
+            <b>{yen(g.budgetCenter)}</b>くらいなら買いたい人が多いです。
+          </>
+        )}
       </p>
       <p className="note">
-        {data.reason ? reasonText[data.reason] : ''}
-        {g.budgetCenter != null && <> ・ 予算の中心 {yen(g.budgetCenter)}</>} ・ ホット{g.rank}位
+        {data.reason ? `${reasonText[data.reason]} ・ ` : ''}ホット{g.rank}位
       </p>
       <div className="btn-row">
         <Link to={sellPath(g)} className="btn primary grow">
-          出品する
+          売ってみる
         </Link>
         <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="btn secondary">
-          くわしく
+          探している人を見る
         </Link>
       </div>
     </section>

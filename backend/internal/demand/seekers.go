@@ -3,7 +3,7 @@ package demand
 // 需要の見える化（2026-11-01）：
 //   - 「探している人 ○人」（商品カード・商品詳細・動画フィード・マイページ。数えるのは CountSeekersForItems）
 //   - 出品フォームの「この条件を探している人 ○人／予算の中心 ¥○」（GET /api/demand/seekers）
-//   - ホームの「今週のあなた向けの需要」（GET /api/users/me/demand-highlight）
+//   - ホームの「あなた向けの需要（出品のお誘い）」（GET /api/users/me/demand-highlight）
 // 数え方は db/queries/demand.sql の「探している人」の説明を参照。3 人未満は「少数」（PeopleLabel）。
 
 import (
@@ -112,7 +112,7 @@ func (u *Usecase) Seekers(ctx context.Context, uid string, c SeekerCondition) (S
 	return toSeekers(n), nil
 }
 
-// Highlight は、ホームの「今週のあなた向けの需要」に出す 1 ジャンルを選ぶ（GET /api/users/me/demand-highlight）。
+// Highlight は、ホームの「あなた向けの需要（出品のお誘い）」に出す 1 ジャンルを選ぶ（GET /api/users/me/demand-highlight）。
 // 最新の集計回の、3 人以上のジャンルだけから選ぶ（3 人未満しかなければ genre = null でカードを出さない）。
 //
 //	点数 = 自分が出品した・買った商品と カテゴリ・色が同じ 3 ／ カテゴリだけ同じ 2
