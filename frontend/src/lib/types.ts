@@ -339,7 +339,7 @@ export type FeedItem = {
   likeCount: number
   likedByMe: boolean
   savedByMe: boolean
-  /** 「質問」ボタンの数：人が書いた・消していないコメント（質問 ＋ 返信）。AI の回答は数えない */
+  /** 「コメント」ボタンの数：人が書いた・消していないコメント（質問 ＋ 返信）。AI の回答は数えない */
   commentCount: number
   /** 見ている人の身長が、合う身長の幅 ±5cm に入る */
   fitsMe: boolean

@@ -6,11 +6,11 @@
 //   - 動画をタップすると音のオン・オフ（全部の動画で共通）
 //   - 通信量を減らすため、動画を読み込むのは「いま・次」（preload=auto）と「前・2 本先」（preload=metadata）だけ。
 //     それより遠い動画は表紙の写真だけを出す
-//   - 重ねる情報：タイトル・価格・サイズ／ブランド・合う身長、いいね・保存（source: "feed"）・質問（公開の質問・コメントのシート）・詳しく見る・購入へ
+//   - 重ねる情報：タイトル・価格・サイズ／ブランド・合う身長、いいね・保存（source: "feed"）・コメント（公開の質問・コメントのシート）・詳しく見る・購入へ
 //
 // TODO(AI 字幕)：AI の字幕・見どころを重ねるのは段階 2（requirements.md）。
 //   - 2 秒見続けたら閲覧として数える（POST /items/{id}/views。閲覧数だけで、需要ログは書かない）。開いている間は 1 本 1 回
-//   - 「質問」は公開の「質問・コメント」のシート（CommentSheet）を開く。開いている間は動画を止める。出品者だけに聞く DM はシートの中から
+//   - 「コメント」は公開の「質問・コメント」のシート（CommentSheet）を開く。開いている間は動画を止める。出品者だけに聞く DM はシートの中から
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -159,7 +159,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
   const [broken, setBroken] = useState(false) // 動画を読み込めなかった（ファイルがない・形式が読めない）
   const r = useReactions(item, 'feed')
   const [commentsOpen, setCommentsOpen] = useState(false) // 質問・コメントのシートを開いている（その間は動画を止める）
-  const [commentCount, setCommentCount] = useState(item.commentCount) // 「質問」ボタンの数（シートで書いたら合わせる）
+  const [commentCount, setCommentCount] = useState(item.commentCount) // 「コメント」ボタンの数（シートで書いたら合わせる）
   const playing = active && !commentsOpen
   const closeComments = useCallback(() => setCommentsOpen(false), [])
 
@@ -293,13 +293,15 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
               type="button"
               className="reel-act ask"
               aria-haspopup="dialog"
-              aria-label={`質問・コメント（みんなに公開。${commentCount}件）`}
+              aria-label={`コメント（みんなに公開。${commentCount}件）`}
               onClick={() => setCommentsOpen(true)}
             >
               <span className="bub" aria-hidden="true">
                 <ChatIcon />
               </span>
-              <span aria-hidden="true">質問 {commentCount}</span>
+              {/* ボタンの幅が 56px なので、数は文字の下に出す（横に並べると折り返す） */}
+              <span aria-hidden="true">コメント</span>
+              <span aria-hidden="true">{commentCount}</span>
             </button>
           </div>
         </div>
