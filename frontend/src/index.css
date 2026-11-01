@@ -3099,3 +3099,24 @@ dl {
 .seek-note {
   margin-top: -4px;
 }
+.reach-box {
+  width: 100%;
+  background: var(--hot-soft);
+  border-radius: var(--r-l);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.reach-box .eyebrow-hot {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hot-ink);
+}
+.reach-t {
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--hot-ink);
+}

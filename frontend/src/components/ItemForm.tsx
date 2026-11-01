@@ -10,6 +10,7 @@ import { requestPhotoDraft, requestVideoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import { OfficialInfoPanel } from './OfficialInfoPanel'
+import { SeekersLine } from './SeekersLine'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
 import {
   completeUpload,
@@ -798,6 +799,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, e
           </select>
           {err('shippingMethod')}
         </div>
+
+        <SeekersLine categoryCode={categoryCode} colorCode={colorCode} gender={gender} fitMin={fitMin} fitMax={fitMax} />
 
         <div className={fieldClass('price')}>
           <label htmlFor="price">
