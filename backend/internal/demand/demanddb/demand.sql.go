@@ -685,6 +685,107 @@ func (q *Queries) ListMyGenreHints(ctx context.Context, userID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listSellTimingCandidates = `-- name: ListSellTimingCandidates :many
+
+SELECT
+    o.buyer_id, o.item_id, o.title,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (o.category_code, o.parent_code)
+       AND e.user_id <> o.buyer_id
+       AND (cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR o.gender_target = 'unisex'
+            OR e.gender_target = o.gender_target)
+       AND (e.height_bucket IS NULL OR o.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN o.fit_height_min - 2 AND o.fit_height_max + 2)
+    )::integer AS people_now,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '37 days'
+       AND e.created_at < now() - interval '7 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (o.category_code, o.parent_code)
+       AND e.user_id <> o.buyer_id
+       AND (cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR o.gender_target = 'unisex'
+            OR e.gender_target = o.gender_target)
+       AND (e.height_bucket IS NULL OR o.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN o.fit_height_min - 2 AND o.fit_height_max + 2)
+    )::integer AS people_before
+FROM (
+    SELECT t.buyer_id, i.id AS item_id, i.title, i.category_code, c.parent_code, i.color_code, i.gender_target,
+           i.fit_height_min, i.fit_height_max, t.completed_at
+    FROM transactions t
+    JOIN items i ON i.id = t.item_id
+    JOIN categories c ON c.code = i.category_code
+    JOIN users u ON u.id = t.buyer_id
+    WHERE t.status = 'completed'
+      AND u.notification_frequency <> 'off'
+      AND NOT EXISTS (SELECT 1 FROM items r
+                      WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id
+                        AND r.status IN ('listed', 'sold') AND r.hidden_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM notifications n
+                      WHERE n.user_id = t.buyer_id AND n.type = 'sell_timing'
+                        AND (n.created_at >= $1::timestamptz
+                             OR (n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')))
+    ORDER BY t.completed_at DESC
+    LIMIT $2
+) o
+`
+
+type ListSellTimingCandidatesParams struct {
+	DayStart time.Time
+	RowLimit int32
+}
+
+type ListSellTimingCandidatesRow struct {
+	BuyerID      uuid.UUID
+	ItemID       uuid.UUID
+	Title        string
+	PeopleNow    int32
+	PeopleBefore int32
+}
+
+// =========================================================
+// 売りどきアラート（refresh-demand のジョブの中。api-design.md 4.15。2026-11-01）
+// このアプリで買って取引が完了した服ごとに、いまの「探している人」（過去 30 日）と、7 日前の時点の「探している人」
+// （7〜37 日前の 30 日間）を、CountSeekersForOwnedItems と同じ当てはめ方で数える（持ち主本人は数えない）。
+// 集計回（demand_snapshots）はジャンルごとの行で、1 着に当てはまる行を足すと同じ人を何度も数えてしまうため、
+// 90 日残している生のログ（search_events）を 7 日ずらして数える。決めるのは Go（demand.sellTimingRise）。
+// 候補から外す：お知らせをオフにした人、その服をもう再出品して出品中・売り切れの人、14 日以内にその服で知らせた服、
+//
+//	今日（日本時間）すでに売りどきアラートを受け取った人（1 人 1 日 1 件）。
+//
+// transactions・items・users・notifications は読み取り専用の JOIN の例外。
+// =========================================================
+func (q *Queries) ListSellTimingCandidates(ctx context.Context, arg ListSellTimingCandidatesParams) ([]ListSellTimingCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listSellTimingCandidates, arg.DayStart, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSellTimingCandidatesRow
+	for rows.Next() {
+		var i ListSellTimingCandidatesRow
+		if err := rows.Scan(
+			&i.BuyerID,
+			&i.ItemID,
+			&i.Title,
+			&i.PeopleNow,
+			&i.PeopleBefore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSnapshotGenres = `-- name: ListSnapshotGenres :many
 WITH previous AS (
     SELECT p.snapshot_at

@@ -181,8 +181,7 @@ func TestCreateNotifiesLikelyOwners(t *testing.T) {
 	if n.Title != "あなたが前に買った『黒のテーラードジャケット』に似た服を探している人がいます（予算 ¥8,000）" {
 		t.Errorf("title = %q", n.Title)
 	}
-	if !strings.HasPrefix(n.LinkPath, "/sell?") || !strings.Contains(n.LinkPath, "category=jacket") ||
-		!strings.Contains(n.LinkPath, "height=170") {
+	if n.LinkPath != "/relist/"+e.repo.owners[0].ItemID.String() {
 		t.Errorf("link = %q", n.LinkPath)
 	}
 	if !strings.HasPrefix(n.DedupeKey, "day:") {
