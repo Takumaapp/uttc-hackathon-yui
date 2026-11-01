@@ -1637,7 +1637,7 @@ dl {
   align-items: center;
 }
 .react {
-  min-height: 40px;
+  min-height: var(--tap);
   min-width: 44px;
   padding: 0 10px;
   border-radius: var(--r-pill);
@@ -2066,8 +2066,8 @@ dl {
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 0.25s,
-    transform 0.25s;
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
 }
 .toast.show {
   opacity: 1;
@@ -3622,4 +3622,79 @@ dl {
 .empty-t {
   margin: 6px 0 0;
   font-weight: 700;
+}
+
+/* ---------- 小さな動き（0.15〜0.3 秒。端末で「視差効果を減らす」を選んだ人には動かさない） ---------- */
+/* 押したときに少し沈む */
+.btn,
+.react,
+.chip,
+.seg-btn,
+.hseg button,
+.pi-strategy,
+.reel-act .bub,
+.sec-link {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast),
+    border-color var(--dur-fast),
+    color var(--dur-fast);
+}
+.btn:active:not(:disabled),
+.react:active,
+.chip:active,
+.seg-btn:active,
+.hseg button:active,
+.pi-strategy:active,
+.reel-act:active .bub {
+  transform: scale(0.96);
+}
+/* 一覧の行は押すと色が変わる */
+.seek-row,
+.rank-row {
+  transition: background-color var(--dur-fast);
+}
+.seek-row:active,
+.rank-row:active {
+  background: var(--ph);
+}
+/* いいね・保存を付けた瞬間に、アイコンが弾む */
+.react.pop > :first-child {
+  animation: react-pop var(--dur-slow) var(--ease-out);
+}
+@keyframes react-pop {
+  40% {
+    transform: scale(1.35);
+  }
+}
+/* シートの後ろの暗い幕はふわっと出す */
+.sheet-backdrop {
+  animation: fade-in var(--dur) ease-out;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* ホームの出品のお誘いは、出たときに少しだけ浮き上がる */
+.demand-hl {
+  animation: rise-in var(--dur-slow) var(--ease-out);
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+.react > span:first-child {
+  display: inline-block;
 }
