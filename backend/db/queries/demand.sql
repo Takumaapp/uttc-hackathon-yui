@@ -457,3 +457,24 @@ WHERE i.status = 'listed'
   AND (i.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
        OR i.gender_target = sqlc.arg(gender_target)::text)
 GROUP BY i.category_code, k.col;
+
+-- name: CountSeekersForOwnedItems :many
+-- 自分が持っている（このアプリで買った）服ごとの「探している人」。CountSeekersForItems と同じ数え方で、
+-- 数えないのは出品者ではなく持ち主（owner_id）本人（マイページの「買った服」・売りどきアラート。2026-11-01）。
+SELECT
+    i.id AS item_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (i.category_code, c.parent_code)
+       AND e.user_id <> sqlc.arg(owner_id)::uuid
+       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+            OR e.gender_target = i.gender_target)
+       AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+    )::integer AS people
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);

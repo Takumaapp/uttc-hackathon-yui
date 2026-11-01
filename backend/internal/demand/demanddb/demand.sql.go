@@ -134,6 +134,58 @@ func (q *Queries) CountSeekersForItems(ctx context.Context, itemIds []uuid.UUID)
 	return items, nil
 }
 
+const countSeekersForOwnedItems = `-- name: CountSeekersForOwnedItems :many
+SELECT
+    i.id AS item_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (i.category_code, c.parent_code)
+       AND e.user_id <> $1::uuid
+       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+            OR e.gender_target = i.gender_target)
+       AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+    )::integer AS people
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = ANY ($2::uuid[])
+`
+
+type CountSeekersForOwnedItemsParams struct {
+	OwnerID uuid.UUID
+	ItemIds []uuid.UUID
+}
+
+type CountSeekersForOwnedItemsRow struct {
+	ItemID uuid.UUID
+	People int32
+}
+
+// 自分が持っている（このアプリで買った）服ごとの「探している人」。CountSeekersForItems と同じ数え方で、
+// 数えないのは出品者ではなく持ち主（owner_id）本人（マイページの「買った服」・売りどきアラート。2026-11-01）。
+func (q *Queries) CountSeekersForOwnedItems(ctx context.Context, arg CountSeekersForOwnedItemsParams) ([]CountSeekersForOwnedItemsRow, error) {
+	rows, err := q.db.Query(ctx, countSeekersForOwnedItems, arg.OwnerID, arg.ItemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountSeekersForOwnedItemsRow
+	for rows.Next() {
+		var i CountSeekersForOwnedItemsRow
+		if err := rows.Scan(&i.ItemID, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSnapshotsBefore = `-- name: DeleteSnapshotsBefore :execrows
 DELETE FROM demand_snapshots
 WHERE snapshot_at < $1::timestamptz

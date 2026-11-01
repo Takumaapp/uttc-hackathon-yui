@@ -249,3 +249,20 @@ func (r *PostgresRepository) MyGenreHints(ctx context.Context, userID uuid.UUID)
 	}
 	return out, nil
 }
+
+// CountSeekersForOwnedItems は、ownerID の人が持っている（このアプリで買った）服ごとの「探している人」の正確な人数。
+// CountSeekersForItems と同じ数え方で、数えないのは持ち主本人（マイページの「買った服」・売りどきアラート）。
+func (r *PostgresRepository) CountSeekersForOwnedItems(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID) (map[uuid.UUID]int, error) {
+	out := make(map[uuid.UUID]int, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.q.CountSeekersForOwnedItems(ctx, demanddb.CountSeekersForOwnedItemsParams{ItemIds: ids, OwnerID: ownerID})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ItemID] = int(row.People)
+	}
+	return out, nil
+}
