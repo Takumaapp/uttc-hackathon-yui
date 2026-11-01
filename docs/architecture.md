@@ -175,3 +175,19 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - 「探している人」を数える SQL は demand（`search_events` の持ち主）に置き、item には小さなインターフェース `SeekerCounter`（`CountSeekersForItems`）で渡す（main.go で demand の repository を渡す）。人数を言葉にする（3 人未満を「少数」）のは `demand.SeekerLabel` だけ。
 - 読み取り専用の例外を足した：demand が `items`・`categories`・`transactions` を読む（商品のジャンル・本人の出品と購入）、item が `search_events` を読む（あなたの検索から生まれた新着）。書き込みはしない。
 - 札が数えられなくても一覧・詳細は返す（失敗はログだけ）。需要ログの書き込みは今までどおり応答の前。
+
+## 追記（2026-11-01）：「探してます」投稿の PR で決めたこと
+
+- **wanted モジュール**（`internal/wanted`）：`wanted_posts` の持ち主。依存の向きは **wanted → item, demand, notification, comment**（どれも wanted を import しない）。
+- **出品されたら書いた人に知らせる**：item は小さなインターフェース `item.WantedMatcher`（`NotifyWantedMatches(ctx, item.ListedItem)`）だけを知り、wanted の usecase がそれを満たす（ai → item と同じ形。main.go で `itemUsecase.UseWanted(...)`）。
+- **連絡先のルール**：comment の決まったルールを `comment.ContainsContact` として外に出し、wanted が使う（AI は使わない）。
+- **需要ログ**：demand の `Recorder.RecordWantedPost`（`event_type = 'wanted_post'`）。
+- **人ごとに中身の違う通知をまとめて入れる**：notification の `Writer.NotifyEach`（1 回の INSERT）。
+- 「似た服を買った人」・「同じ条件を探している人」は wanted の SQL が `transactions`・`items`・`users`・`notifications`・`search_events` を読み取り専用で見る（読み取りの例外）。書き込みは持ち主（demand・notification）に頼む。
+- どのお知らせも、投稿・出品のリクエストの中で（応答の前に）入れる（Cloud Run は応答のあと CPU を絞るので goroutine は使わない）。
+
+## 追記（2026-11-01）：売りどきアラート・ワンタップ再出品の PR で決めたこと
+
+- **買った服・ワンタップ再出品は item の中**（`relist.go`）：下書きは item の商品（`standby`）なので持ち主は item。`transactions` は読み取り専用で見る（例外）。新しい DB の頼みごとは `relistRepo`（Repository に足さず、`priceDropReader` と同じ小さなインターフェース）。
+- **写真を写す**：`platform/storage` に `Copier`（`Copy(src, dst)`）を足した（Local はファイルのコピー、GCS はバケットの中の copy）。Storage インターフェースには足していない（テストの偽物を直さなくてよいように、使う側が型で確かめる）。
+- **売りどきアラートは demand の中**（`sell_timing.go`）：需要の集計のジョブ（refresh-demand）の中で、`notification.Writer.NotifyEach` に頼む（依存の向きは demand → notification のまま）。

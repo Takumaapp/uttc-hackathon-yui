@@ -2,7 +2,7 @@
 // 条件はすべて URL のクエリに入れる（戻る・進む・共有で同じ検索が出る）。最初の並び替えは「おすすめ順」。
 // 0 件のときも、条件は需要として売り手に届く（サーバーが search_events に記録する）。
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { FilterSheet } from '../components/FilterSheet'
 import { ItemCard } from '../components/ItemCard'
 import { PageHeader } from '../components/PageHeader'
@@ -21,6 +21,7 @@ import {
   type Filters,
   type SearchState,
 } from '../lib/search'
+import { wantedNewPath } from '../lib/wanted'
 import type { DemandGenre, ItemSummary, Me, Normalized, RankingsResponse, SearchResponse, SortKey } from '../lib/types'
 
 const PAGE_SIZE = 20
@@ -126,6 +127,11 @@ export function SearchScreen({ me }: { me: Me }) {
           ? '「需要に含めない」設定なので、あなたの検索は出品者に届きません。'
           : 'あなたの検索は、名前を伏せて『探している人 1人』として出品者に届きます。'}
       </p>
+      {!zero && (
+        <Link to={wantedNewPath(toQuery(state))} className="seek-wanted">
+          見つからないときは「探してます」を投稿 ›
+        </Link>
+      )}
 
       <div className="chips">
         <button type="button" className="chip" aria-haspopup="dialog" onClick={() => setSheetOpen(true)} disabled={!masters}>
@@ -322,9 +328,15 @@ function ZeroResult({
           <p className="note">名前やアカウントは届きません。「探している人 1人」として数えるだけです。</p>
         </div>
       )}
-      <button type="button" className="btn secondary" onClick={onClear}>
-        条件を変える
-      </button>
+      <div className="wanted-cta">
+        <p className="note">「探してます」を投稿すると、条件と予算が公開され、持っている人に届きます（名前は出ません）。</p>
+        <Link to={wantedNewPath(toQuery(state))} className="btn primary block">
+          探してますを投稿
+        </Link>
+        <button type="button" className="btn secondary block" onClick={onClear}>
+          条件を変える
+        </button>
+      </div>
     </section>
   )
 }

@@ -261,6 +261,7 @@ SELECT
     i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
     i.fit_height_min, i.fit_height_max, i.fit_height_source,
     i.listed_at, i.created_at, i.hidden_at, i.price_negotiation, i.price_negotiation_min,
+    (i.relisted_from_item_id IS NOT NULL)::boolean AS relisted,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'normal')::integer AS seller_normal,
@@ -568,3 +569,71 @@ WHERE i.status = 'listed'
              OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2))
 ORDER BY i.listed_at DESC, i.id DESC
 LIMIT sqlc.arg(row_limit);
+
+-- =========================================================
+-- 買った服・ワンタップ再出品（api-design.md 4.15。2026-11-01）
+-- transactions は transaction の表なので、読み取り専用の JOIN の例外（architecture.md）。
+-- =========================================================
+
+-- name: ListPurchasedItems :many
+-- 自分が買って取引が完了した服を、受け取った（完了した）新しい順に。cursor は (completed_at, item_id)。
+-- 表紙の写真（いちばん前の写真）と、この服からの自分の再出品の状態（出品中 → listed、売れた → sold、下書き → standby、なし → ''）も付ける。
+SELECT
+    i.id, i.title, t.price, i.category_code, i.color_code, i.gender_target, i.fit_height_min, i.fit_height_max,
+    t.completed_at::timestamptz AS completed_at,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = i.id AND m.media_type = 'photo' ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
+    COALESCE((SELECT r.status FROM items r
+              WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id AND r.hidden_at IS NULL
+              ORDER BY CASE r.status WHEN 'listed' THEN 0 WHEN 'sold' THEN 1 ELSE 2 END, r.created_at DESC
+              LIMIT 1), '')::text AS relist_status
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+WHERE t.buyer_id = sqlc.arg(buyer_id)
+  AND t.status = 'completed'
+  AND (sqlc.narg(cursor_at)::timestamptz IS NULL
+       OR (t.completed_at, i.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY t.completed_at DESC, i.id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: GetRelistSource :one
+-- 再出品の元（買った服）。その人が買い手で、取引が完了しているときだけ行が返る。
+SELECT
+    i.id, i.title, i.description, i.category_code, i.color_code, i.material_code, i.brand, i.size_label,
+    i.condition, i.gender_target, i.fit_height_min, i.fit_height_max, i.fit_height_source
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+WHERE t.item_id = sqlc.arg(item_id) AND t.buyer_id = sqlc.arg(buyer_id) AND t.status = 'completed';
+
+-- name: ListRelistsOf :many
+-- 同じ買った服から、この人がもう作った再出品（消していないもの）。新しい順。
+SELECT id, status
+FROM items
+WHERE relisted_from_item_id = sqlc.arg(source_id) AND seller_id = sqlc.arg(seller_id) AND hidden_at IS NULL
+ORDER BY created_at DESC;
+
+-- name: SetRelistedFrom :exec
+-- 作った下書きに、元の商品を記録する（InsertItem と同じトランザクションで）。
+UPDATE items SET relisted_from_item_id = sqlc.arg(source_id) WHERE id = sqlc.arg(id);
+
+-- name: GetRelistedFrom :one
+-- 商品の再出品の元（なければ全部 0 の UUID）。
+SELECT COALESCE(relisted_from_item_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS source_id
+FROM items WHERE id = sqlc.arg(id);
+
+-- name: InsertCopiedMedia :exec
+-- 再出品のために写した写真を、アップロード済み・商品に紐づいた形で入れる。
+INSERT INTO item_media (id, owner_id, item_id, media_type, storage_path, content_type, size_bytes, position, upload_status)
+VALUES (sqlc.arg(id), sqlc.arg(owner_id), sqlc.arg(item_id), 'photo', sqlc.arg(storage_path), sqlc.arg(content_type),
+        sqlc.arg(size_bytes), sqlc.arg(position), 'uploaded');
+
+-- name: ListItemPhotosForCopy :many
+-- 再出品で写す元の写真（並び順。動画は写さない）。
+SELECT storage_path, content_type, size_bytes
+FROM item_media
+WHERE item_id = sqlc.arg(item_id) AND media_type = 'photo' AND upload_status = 'uploaded'
+ORDER BY position;
+
+-- name: LockRelist :exec
+-- 同じ人・同じ買った服の再出品を 1 つずつ順に作る（同時に 2 回押されても下書きを 2 つ作らない）。トランザクションの終わりで外れる。
+SELECT pg_advisory_xact_lock(hashtextextended('relist:' || sqlc.arg(source_id)::uuid::text || ':' || sqlc.arg(seller_id)::uuid::text, 0));

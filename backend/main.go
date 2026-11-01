@@ -27,6 +27,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/platform/storage"
 	"github.com/uttc-hackathon/backend/internal/transaction"
 	"github.com/uttc-hackathon/backend/internal/user"
+	"github.com/uttc-hackathon/backend/internal/wanted"
 )
 
 func main() {
@@ -88,6 +89,8 @@ func run() error {
 	demandUsecase := demand.NewUsecase(demandRepo, userUsecase)
 	// 「探している人」（出品フォーム・ホームの「あなた向けの需要」）も demand の repository で数える
 	demandUsecase.UseSeekers(demandRepo)
+	// 売りどきアラート（需要の集計の定期ジョブの中で、このアプリで買った服を探している人が増えたら持ち主に知らせる）
+	demandUsecase.UseSellTiming(notification.NewWriter(pool))
 	demandHandler := demand.NewHandler(demandUsecase)
 	// 需要まわり：検索・いいね・保存・閲覧の需要ログは demand の Recorder に、キーワードの正規化は ai の Normalizer に頼む。
 	// ai は item を使う（依存の向き ai → item）ので、item には後から小さなインターフェースとして渡す（UseDemand）
@@ -128,6 +131,11 @@ func run() error {
 	commentHandler := comment.NewHandler(commentUsecase)
 	// 通知の一覧・未読数・既読：notifications の持ち主 notification が受け持つ（自分の通知だけ）
 	notificationHandler := notification.NewHandler(notification.NewUsecase(notification.NewRepository(pool), userUsecase))
+	// 「探してます」投稿：投稿は wanted の持ち物。需要ログ（wanted_post）は demand の Recorder、お知らせは notification に頼む。
+	// 商品が新しく出品されたら、item が wanted に「合う投稿の書き手に知らせて」と頼む（依存の向きは wanted → item。UseWanted で渡す）
+	wantedUsecase := wanted.NewUsecase(wanted.NewRepository(pool), userUsecase, notifier, demand.NewRecorder(demandRepo, userUsecase))
+	itemUsecase.UseWanted(wantedUsecase)
+	wantedHandler := wanted.NewHandler(wantedUsecase)
 
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
@@ -190,6 +198,12 @@ func run() error {
 	mux.Handle("GET /api/demand/price-insight", requireAuth(http.HandlerFunc(demandHandler.PriceInsight)))
 	mux.Handle("GET /api/feed/from-my-searches", requireAuth(http.HandlerFunc(itemHandler.FromMySearches)))
 	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))
+	mux.Handle("GET /api/wanted-posts", optionalAuth(http.HandlerFunc(wantedHandler.List)))
+	mux.Handle("POST /api/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.Create)))
+	mux.Handle("POST /api/wanted-posts/{postId}/close", requireAuth(http.HandlerFunc(wantedHandler.Close)))
+	mux.Handle("GET /api/users/me/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.ListMine)))
+	mux.Handle("GET /api/users/me/purchased-items", requireAuth(http.HandlerFunc(itemHandler.ListPurchased)))
+	mux.Handle("POST /api/items/{itemId}/relist", requireAuth(http.HandlerFunc(itemHandler.Relist)))
 	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）
 	requireJob := auth.RequireJobCaller(auth.JobAuthConfig{Audience: cfg.JobAudience, InvokerEmail: cfg.JobInvokerEmail, OnCloudRun: cfg.OnCloudRun}, nil)
 	mux.Handle("POST /api/internal/jobs/refresh-demand", requireJob(http.HandlerFunc(demandHandler.RefreshSnapshot)))

@@ -64,3 +64,16 @@ func TestLooksGray(t *testing.T) {
 		t.Error("seller price words should not be gray")
 	}
 }
+
+func TestContainsContact(t *testing.T) {
+	for _, s := range []string{"LINEで連絡ください", "090-1234-5678", "https://example.com", "ｍａｉｌ＠ｅｘａｍｐｌｅ．ｃｏｍ", "直接取引できます"} {
+		if !ContainsContact(s) {
+			t.Errorf("ContainsContact(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{"黒のジャケットを探しています", "170cmでも着られるもの", "おまけ付きでも大丈夫"} {
+		if ContainsContact(s) {
+			t.Errorf("ContainsContact(%q) = true, want false", s)
+		}
+	}
+}

@@ -85,6 +85,8 @@ type RefreshResult struct {
 	SnapshotAt  time.Time `json:"snapshotAt"`
 	Rows        int64     `json:"rows"`
 	DeletedRows int64     `json:"deletedRows"`
+	// SellTimingAlerts はこの回に入れた売りどきアラートの数（012）
+	SellTimingAlerts int `json:"sellTimingAlerts"`
 }
 
 // 並び順（GET /api/demand/rankings の sort）。

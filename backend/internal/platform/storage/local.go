@@ -211,3 +211,30 @@ func (l *Local) HandleGet(w http.ResponseWriter, r *http.Request) {
 func (l *Local) path(key string) string {
 	return filepath.Join(l.dir, filepath.FromSlash(key))
 }
+
+// Copy はフォルダの中でファイルを写す（Copier）。
+func (l *Local) Copy(_ context.Context, srcKey, dstKey string) error {
+	if !ValidKey(srcKey) || !ValidKey(dstKey) {
+		return ErrNotFound
+	}
+	src, err := os.Open(l.path(srcKey))
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if err := os.MkdirAll(filepath.Dir(l.path(dstKey)), 0o755); err != nil {
+		return err
+	}
+	dst, err := os.Create(l.path(dstKey))
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		return err
+	}
+	return dst.Close()
+}

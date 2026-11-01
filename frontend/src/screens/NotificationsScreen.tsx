@@ -2,7 +2,7 @@
 // 押した通知は既読にする。「すべて既読にする」で未読をまとめて既読に。
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { BellIcon, BoxIcon, ChatIcon, MailIcon, StarIcon, TagIcon } from '../components/Icons'
+import { BellIcon, BoxIcon, ChatIcon, FlameIcon, MailIcon, SearchIcon, StarIcon, TagIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { agoLabel } from '../lib/comments'
 import {
@@ -28,6 +28,11 @@ function typeIcon(type: string): { icon: ReactNode; tone: string } {
       return { icon: <StarIcon size={20} />, tone: 'ok' }
     case 'price_drop':
       return { icon: <TagIcon size={20} />, tone: 'hot' }
+    case 'wanted_owner': // 探している人がいる（需要）＝ オレンジの炎
+    case 'sell_timing': // 売りどきアラート（需要が増えた）
+      return { icon: <FlameIcon size={20} />, tone: 'hot' }
+    case 'wanted_match': // 探していた服が出品された
+      return { icon: <SearchIcon size={20} />, tone: 'ai' }
     default:
       return { icon: <BellIcon size={20} />, tone: '' }
   }
@@ -123,7 +128,7 @@ export function NotificationsScreen() {
             <BellIcon size={28} />
           </span>
           <p className="empty-t">まだお知らせはありません</p>
-          <p className="muted small">商品への質問や返信、メッセージ、取引の進み具合がここに届きます。</p>
+          <p className="muted small">商品への質問や返信、メッセージ、取引の進み具合、「探してます」のお知らせがここに届きます。</p>
         </section>
       )}
 

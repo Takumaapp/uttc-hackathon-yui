@@ -57,3 +57,12 @@ var keyPattern = regexp.MustCompile(`^media/[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|pn
 func ValidKey(key string) bool {
 	return keyPattern.MatchString(key)
 }
+
+// Copier はファイルを同じ置き場の中で写すもの（Local・GCS が満たす。テストの偽物は満たさなくてよい）。
+// ワンタップ再出品（このアプリで買った服をもう一度出品する）で、元の商品の写真を新しい持ち主の場所に写すのに使う。
+// 同じファイルを 2 つの商品で共有しないのは、item_media.storage_path が UNIQUE で、片方の商品を消したときに
+// もう片方の写真まで消える心配をなくすため（写真は小さく、GCS の中の写しはサーバーを通らない）。
+type Copier interface {
+	// Copy は srcKey のファイルを dstKey に写す。srcKey がなければ ErrNotFound。
+	Copy(ctx context.Context, srcKey, dstKey string) error
+}

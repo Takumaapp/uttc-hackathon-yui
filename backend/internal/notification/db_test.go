@@ -191,3 +191,50 @@ func TestDBNotifyManyDedupe(t *testing.T) {
 		t.Errorf("title per recipient: %q %v", title, err)
 	}
 }
+
+func TestDBNotifyEach(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var ids []uuid.UUID
+	for range 2 {
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO users (firebase_uid, display_name) VALUES ($1, 'each') RETURNING id`,
+			"dbtest-"+uuid.NewString()).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM notifications WHERE user_id = ANY($1)`, ids)
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = ANY($1)`, ids)
+	})
+	w := NewWriter(pool)
+	ns := []New{
+		{UserID: ids[0], Title: "A さんあて", Body: "a", LinkPath: "/sell?category=jacket", Payload: map[string]any{"itemId": "x"}, DedupeKey: "day:2026-11-01"},
+		{UserID: ids[1], Title: "B さんあて", Body: "b"}, // 開く先・DedupeKey なし → NULL
+	}
+	if n, err := w.NotifyEach(ctx, TypeWantedOwner, ns); err != nil || n != 2 {
+		t.Fatalf("first: %d %v", n, err)
+	}
+	// 同じ人・同じ DedupeKey はもう入らない。DedupeKey のない通知は何度でも入る
+	if n, err := w.NotifyEach(ctx, TypeWantedOwner, ns); err != nil || n != 1 {
+		t.Fatalf("second: %d %v", n, err)
+	}
+	var title string
+	var link *string
+	if err := pool.QueryRow(ctx, `SELECT title, link_path FROM notifications WHERE user_id = $1 LIMIT 1`, ids[1]).Scan(&title, &link); err != nil ||
+		title != "B さんあて" || link != nil {
+		t.Errorf("per-recipient row: %q %v %v", title, link, err)
+	}
+	if n, err := w.NotifyEach(ctx, TypeWantedOwner, nil); err != nil || n != 0 {
+		t.Errorf("empty: %d %v", n, err)
+	}
+}

@@ -79,3 +79,14 @@ INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedup
 SELECT r.user_id, sqlc.arg(type), r.title, sqlc.arg(body), sqlc.narg(link_path), sqlc.arg(payload), sqlc.narg(dedupe_key)
 FROM (SELECT unnest(sqlc.arg(user_ids)::uuid[]) AS user_id, unnest(sqlc.arg(titles)::text[]) AS title) r
 ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
+
+-- name: CreateNotificationsEach :execrows
+-- 中身が人ごとに違う通知を、まとめて 1 回の SQL で入れる（探してます・売りどきアラート。2026-11-01）。
+-- 配列はどれも同じ長さで同じ順。link_path・dedupe_key は空文字なら NULL。payload は JSON の文字列。
+-- 同じ (user_id, type, dedupe_key) がすでにあれば、その人の分は入れない。入った件数を返す。
+INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedupe_key)
+SELECT r.user_id, sqlc.arg(type), r.title, r.body, NULLIF(r.link_path, ''), r.payload::jsonb, NULLIF(r.dedupe_key, '')
+FROM (SELECT unnest(sqlc.arg(user_ids)::uuid[]) AS user_id, unnest(sqlc.arg(titles)::text[]) AS title,
+             unnest(sqlc.arg(bodies)::text[]) AS body, unnest(sqlc.arg(link_paths)::text[]) AS link_path,
+             unnest(sqlc.arg(payloads)::text[]) AS payload, unnest(sqlc.arg(dedupe_keys)::text[]) AS dedupe_key) r
+ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;

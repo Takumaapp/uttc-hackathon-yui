@@ -3896,3 +3896,192 @@ dl {
     transition: none;
   }
 }
+
+/* =========================================================
+   探してます（ホットの 3 つめ・投稿フォーム・マイページ。2026-11-01）
+   需要の合図なので、見出しの上の札と人数はオレンジ（--hot 系）＋ 炎。押すボタンは青（主ボタン）。
+   ========================================================= */
+.wanted-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.wanted-cats {
+  flex-wrap: wrap;
+}
+.wanted-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.wanted-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.wanted-card.done {
+  opacity: 0.72;
+}
+.wanted-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wanted-eyebrow {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--hot-ink);
+  background: var(--hot-soft);
+  border-radius: var(--r-pill);
+  padding: 1px 10px;
+}
+.wanted-time {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.wanted-label {
+  font-family: var(--font-display);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.wanted-budget {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  margin: 0;
+}
+.wanted-budget b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.wanted-note {
+  font-size: var(--fs-m);
+  color: var(--ink-2);
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wanted-card .btn-row {
+  align-items: center;
+}
+.wanted-card .btn-row .you-chip {
+  margin-left: 0;
+}
+.wanted-done p {
+  margin: 0;
+  line-height: 1.7;
+}
+.zero .wanted-cta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.seek-wanted {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+/* =========================================================
+   買った服・ワンタップ再出品・「このアプリで受け継がれた服」（2026-11-01）
+   需要（探している人）はオレンジの札、出品は青の主ボタン。
+   ========================================================= */
+.bought-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.bought-card {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  padding: var(--sp-3);
+}
+.bought-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  border-radius: var(--r-m);
+  overflow: hidden;
+  background: var(--app);
+  color: var(--ink-3);
+  font-size: var(--fs-2xs);
+}
+.bought-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bought-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.bought-main .btn {
+  align-self: flex-start;
+  margin-top: var(--sp-1);
+}
+.bought-title {
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.bought-meta {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.bought-state {
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--ink-2);
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+}
+.relist-recheck {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: var(--r-s);
+  padding: var(--sp-2) var(--sp-3);
+}
+.inherited-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: var(--r-pill);
+  padding: 2px 10px;
+}

@@ -106,3 +106,15 @@ func looksGray(text string, isSeller bool) bool {
 	}
 	return !isSeller && grayDiscountRe.MatchString(t)
 }
+
+// ContainsContact は、連絡先（電話番号・メールアドレス・LINE や SNS のアカウント）・URL・アプリの外での取引の誘いが
+// 書かれているかを、決まったルール（checkRules の最初の段と同じ正規表現）だけで確かめる。AI は使わない。
+// 公開の「探してます」投稿のひとこと（wanted モジュール）が使う。
+func ContainsContact(text string) bool {
+	t := normalizeForCheck(text)
+	return phoneRe.MatchString(t) || emailRe.MatchString(t) || urlRe.MatchString(t) ||
+		contactWordRe.MatchString(t) || offPlatformRe.MatchString(t)
+}
+
+// ContactMessage は ContainsContact で止めたときに見せる文（コメントと同じ）。
+const ContactMessage = msgContact

@@ -73,6 +73,8 @@ type Usecase struct {
 	insight priceInsightReader
 	// maps は需要マップ用（UseSeekers の repo が満たしていれば入る。nil なら空のマップ）
 	maps mapReader
+	// sellNotifier は売りどきアラートを入れる（UseSellTiming で渡す。nil なら送らない）
+	sellNotifier SellTimingNotifier
 }
 
 func NewUsecase(repo Repository, users Users) *Usecase {
@@ -362,8 +364,11 @@ func (u *Usecase) RefreshSnapshot(ctx context.Context) (RefreshResult, error) {
 		return RefreshResult{}, fmt.Errorf("delete old snapshots: %w", err)
 	}
 
+	// 売りどきアラート：このアプリで買った服を探している人がはっきり増えたら、持ち主に知らせる（sell_timing.go）
+	alerts := u.sendSellTimingAlerts(ctx, at)
+
 	// TODO(通知): ランクインした人（on_rank_in）への通知、スタンバイ品への通知をここに足す（api-design.md 4.12）
-	return RefreshResult{OK: true, SnapshotAt: at, Rows: rows, DeletedRows: deleted}, nil
+	return RefreshResult{OK: true, SnapshotAt: at, Rows: rows, DeletedRows: deleted, SellTimingAlerts: alerts}, nil
 }
 
 // PeopleLabel は探している人数を画面に出す言葉にする（3 人未満は「少数」。正確な人数は出さない）。

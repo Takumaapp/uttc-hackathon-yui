@@ -205,6 +205,7 @@ SELECT
     i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
     i.fit_height_min, i.fit_height_max, i.fit_height_source,
     i.listed_at, i.created_at, i.hidden_at, i.price_negotiation, i.price_negotiation_min,
+    (i.relisted_from_item_id IS NOT NULL)::boolean AS relisted,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'normal')::integer AS seller_normal,
@@ -257,6 +258,7 @@ type GetItemDetailRow struct {
 	HiddenAt            *time.Time
 	PriceNegotiation    string
 	PriceNegotiationMin *int32
+	Relisted            bool
 	SellerDisplayName   string
 	SellerAvatarUrl     *string
 	SellerGood          int32
@@ -300,6 +302,7 @@ func (q *Queries) GetItemDetail(ctx context.Context, arg GetItemDetailParams) (G
 		&i.HiddenAt,
 		&i.PriceNegotiation,
 		&i.PriceNegotiationMin,
+		&i.Relisted,
 		&i.SellerDisplayName,
 		&i.SellerAvatarUrl,
 		&i.SellerGood,
@@ -447,6 +450,71 @@ func (q *Queries) GetMediaByIDs(ctx context.Context, ids []uuid.UUID) ([]GetMedi
 	return items, nil
 }
 
+const getRelistSource = `-- name: GetRelistSource :one
+SELECT
+    i.id, i.title, i.description, i.category_code, i.color_code, i.material_code, i.brand, i.size_label,
+    i.condition, i.gender_target, i.fit_height_min, i.fit_height_max, i.fit_height_source
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+WHERE t.item_id = $1 AND t.buyer_id = $2 AND t.status = 'completed'
+`
+
+type GetRelistSourceParams struct {
+	ItemID  uuid.UUID
+	BuyerID uuid.UUID
+}
+
+type GetRelistSourceRow struct {
+	ID              uuid.UUID
+	Title           string
+	Description     string
+	CategoryCode    string
+	ColorCode       *string
+	MaterialCode    *string
+	Brand           *string
+	SizeLabel       *string
+	Condition       int16
+	GenderTarget    string
+	FitHeightMin    *int16
+	FitHeightMax    *int16
+	FitHeightSource *string
+}
+
+// 再出品の元（買った服）。その人が買い手で、取引が完了しているときだけ行が返る。
+func (q *Queries) GetRelistSource(ctx context.Context, arg GetRelistSourceParams) (GetRelistSourceRow, error) {
+	row := q.db.QueryRow(ctx, getRelistSource, arg.ItemID, arg.BuyerID)
+	var i GetRelistSourceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.CategoryCode,
+		&i.ColorCode,
+		&i.MaterialCode,
+		&i.Brand,
+		&i.SizeLabel,
+		&i.Condition,
+		&i.GenderTarget,
+		&i.FitHeightMin,
+		&i.FitHeightMax,
+		&i.FitHeightSource,
+	)
+	return i, err
+}
+
+const getRelistedFrom = `-- name: GetRelistedFrom :one
+SELECT COALESCE(relisted_from_item_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS source_id
+FROM items WHERE id = $1
+`
+
+// 商品の再出品の元（なければ全部 0 の UUID）。
+func (q *Queries) GetRelistedFrom(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getRelistedFrom, id)
+	var source_id uuid.UUID
+	err := row.Scan(&source_id)
+	return source_id, err
+}
+
 const hideItem = `-- name: HideItem :exec
 UPDATE items
 SET hidden_at = now(),
@@ -457,6 +525,36 @@ WHERE id = $1
 // 履歴のある商品は消さずに非表示にする（requirements.md「出品の取り下げ」）。出品中なら買えないようにスタンバイに戻す。
 func (q *Queries) HideItem(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, hideItem, id)
+	return err
+}
+
+const insertCopiedMedia = `-- name: InsertCopiedMedia :exec
+INSERT INTO item_media (id, owner_id, item_id, media_type, storage_path, content_type, size_bytes, position, upload_status)
+VALUES ($1, $2, $3, 'photo', $4, $5,
+        $6, $7, 'uploaded')
+`
+
+type InsertCopiedMediaParams struct {
+	ID          uuid.UUID
+	OwnerID     uuid.UUID
+	ItemID      *uuid.UUID
+	StoragePath string
+	ContentType string
+	SizeBytes   int64
+	Position    *int16
+}
+
+// 再出品のために写した写真を、アップロード済み・商品に紐づいた形で入れる。
+func (q *Queries) InsertCopiedMedia(ctx context.Context, arg InsertCopiedMediaParams) error {
+	_, err := q.db.Exec(ctx, insertCopiedMedia,
+		arg.ID,
+		arg.OwnerID,
+		arg.ItemID,
+		arg.StoragePath,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.Position,
+	)
 	return err
 }
 
@@ -734,6 +832,40 @@ func (q *Queries) ListItemMedia(ctx context.Context, itemID *uuid.UUID) ([]ListI
 	return items, nil
 }
 
+const listItemPhotosForCopy = `-- name: ListItemPhotosForCopy :many
+SELECT storage_path, content_type, size_bytes
+FROM item_media
+WHERE item_id = $1 AND media_type = 'photo' AND upload_status = 'uploaded'
+ORDER BY position
+`
+
+type ListItemPhotosForCopyRow struct {
+	StoragePath string
+	ContentType string
+	SizeBytes   int64
+}
+
+// 再出品で写す元の写真（並び順。動画は写さない）。
+func (q *Queries) ListItemPhotosForCopy(ctx context.Context, itemID *uuid.UUID) ([]ListItemPhotosForCopyRow, error) {
+	rows, err := q.db.Query(ctx, listItemPhotosForCopy, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemPhotosForCopyRow
+	for rows.Next() {
+		var i ListItemPhotosForCopyRow
+		if err := rows.Scan(&i.StoragePath, &i.ContentType, &i.SizeBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMaterials = `-- name: ListMaterials :many
 SELECT code, name_ja
 FROM materials
@@ -805,6 +937,91 @@ func (q *Queries) ListPriceDropRecipients(ctx context.Context, arg ListPriceDrop
 	for rows.Next() {
 		var i ListPriceDropRecipientsRow
 		if err := rows.Scan(&i.UserID, &i.Saved); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurchasedItems = `-- name: ListPurchasedItems :many
+
+SELECT
+    i.id, i.title, t.price, i.category_code, i.color_code, i.gender_target, i.fit_height_min, i.fit_height_max,
+    t.completed_at::timestamptz AS completed_at,
+    COALESCE((SELECT m.storage_path FROM item_media m
+              WHERE m.item_id = i.id AND m.media_type = 'photo' ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
+    COALESCE((SELECT r.status FROM items r
+              WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id AND r.hidden_at IS NULL
+              ORDER BY CASE r.status WHEN 'listed' THEN 0 WHEN 'sold' THEN 1 ELSE 2 END, r.created_at DESC
+              LIMIT 1), '')::text AS relist_status
+FROM transactions t
+JOIN items i ON i.id = t.item_id
+WHERE t.buyer_id = $1
+  AND t.status = 'completed'
+  AND ($2::timestamptz IS NULL
+       OR (t.completed_at, i.id) < ($2::timestamptz, $3::uuid))
+ORDER BY t.completed_at DESC, i.id DESC
+LIMIT $4
+`
+
+type ListPurchasedItemsParams struct {
+	BuyerID  uuid.UUID
+	CursorAt *time.Time
+	CursorID *uuid.UUID
+	RowLimit int32
+}
+
+type ListPurchasedItemsRow struct {
+	ID            uuid.UUID
+	Title         string
+	Price         int32
+	CategoryCode  string
+	ColorCode     *string
+	GenderTarget  string
+	FitHeightMin  *int16
+	FitHeightMax  *int16
+	CompletedAt   time.Time
+	ThumbnailPath string
+	RelistStatus  string
+}
+
+// =========================================================
+// 買った服・ワンタップ再出品（api-design.md 4.15。2026-11-01）
+// transactions は transaction の表なので、読み取り専用の JOIN の例外（architecture.md）。
+// =========================================================
+// 自分が買って取引が完了した服を、受け取った（完了した）新しい順に。cursor は (completed_at, item_id)。
+// 表紙の写真（いちばん前の写真）と、この服からの自分の再出品の状態（出品中 → listed、売れた → sold、下書き → standby、なし → ”）も付ける。
+func (q *Queries) ListPurchasedItems(ctx context.Context, arg ListPurchasedItemsParams) ([]ListPurchasedItemsRow, error) {
+	rows, err := q.db.Query(ctx, listPurchasedItems,
+		arg.BuyerID,
+		arg.CursorAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPurchasedItemsRow
+	for rows.Next() {
+		var i ListPurchasedItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Price,
+			&i.CategoryCode,
+			&i.ColorCode,
+			&i.GenderTarget,
+			&i.FitHeightMin,
+			&i.FitHeightMax,
+			&i.CompletedAt,
+			&i.ThumbnailPath,
+			&i.RelistStatus,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -894,6 +1111,44 @@ func (q *Queries) ListReactedItems(ctx context.Context, arg ListReactedItemsPara
 			&i.HasVideo,
 			&i.ThumbnailPath,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRelistsOf = `-- name: ListRelistsOf :many
+SELECT id, status
+FROM items
+WHERE relisted_from_item_id = $1 AND seller_id = $2 AND hidden_at IS NULL
+ORDER BY created_at DESC
+`
+
+type ListRelistsOfParams struct {
+	SourceID *uuid.UUID
+	SellerID uuid.UUID
+}
+
+type ListRelistsOfRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// 同じ買った服から、この人がもう作った再出品（消していないもの）。新しい順。
+func (q *Queries) ListRelistsOf(ctx context.Context, arg ListRelistsOfParams) ([]ListRelistsOfRow, error) {
+	rows, err := q.db.Query(ctx, listRelistsOf, arg.SourceID, arg.SellerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRelistsOfRow
+	for rows.Next() {
+		var i ListRelistsOfRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1121,6 +1376,21 @@ func (q *Queries) ListVideoFeed(ctx context.Context, arg ListVideoFeedParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRelist = `-- name: LockRelist :exec
+SELECT pg_advisory_xact_lock(hashtextextended('relist:' || $1::uuid::text || ':' || $2::uuid::text, 0))
+`
+
+type LockRelistParams struct {
+	SourceID uuid.UUID
+	SellerID uuid.UUID
+}
+
+// 同じ人・同じ買った服の再出品を 1 つずつ順に作る（同時に 2 回押されても下書きを 2 つ作らない）。トランザクションの終わりで外れる。
+func (q *Queries) LockRelist(ctx context.Context, arg LockRelistParams) error {
+	_, err := q.db.Exec(ctx, lockRelist, arg.SourceID, arg.SellerID)
+	return err
 }
 
 const markItemSold = `-- name: MarkItemSold :one
@@ -1495,6 +1765,21 @@ func (q *Queries) SearchItems(ctx context.Context, arg SearchItemsParams) ([]Sea
 		return nil, err
 	}
 	return items, nil
+}
+
+const setRelistedFrom = `-- name: SetRelistedFrom :exec
+UPDATE items SET relisted_from_item_id = $1 WHERE id = $2
+`
+
+type SetRelistedFromParams struct {
+	SourceID *uuid.UUID
+	ID       uuid.UUID
+}
+
+// 作った下書きに、元の商品を記録する（InsertItem と同じトランザクションで）。
+func (q *Queries) SetRelistedFrom(ctx context.Context, arg SetRelistedFromParams) error {
+	_, err := q.db.Exec(ctx, setRelistedFrom, arg.SourceID, arg.ID)
+	return err
 }
 
 const touchItemView = `-- name: TouchItemView :one

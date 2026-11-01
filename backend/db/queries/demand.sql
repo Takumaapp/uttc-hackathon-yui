@@ -457,3 +457,83 @@ WHERE i.status = 'listed'
   AND (i.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
        OR i.gender_target = sqlc.arg(gender_target)::text)
 GROUP BY i.category_code, k.col;
+
+-- name: CountSeekersForOwnedItems :many
+-- 自分が持っている（このアプリで買った）服ごとの「探している人」。CountSeekersForItems と同じ数え方で、
+-- 数えないのは出品者ではなく持ち主（owner_id）本人（マイページの「買った服」・売りどきアラート。2026-11-01）。
+SELECT
+    i.id AS item_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (i.category_code, c.parent_code)
+       AND e.user_id <> sqlc.arg(owner_id)::uuid
+       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+            OR e.gender_target = i.gender_target)
+       AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+    )::integer AS people
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);
+
+-- =========================================================
+-- 売りどきアラート（refresh-demand のジョブの中。api-design.md 4.15。2026-11-01）
+-- このアプリで買って取引が完了した服ごとに、いまの「探している人」（過去 30 日）と、7 日前の時点の「探している人」
+-- （7〜37 日前の 30 日間）を、CountSeekersForOwnedItems と同じ当てはめ方で数える（持ち主本人は数えない）。
+-- 集計回（demand_snapshots）はジャンルごとの行で、1 着に当てはまる行を足すと同じ人を何度も数えてしまうため、
+-- 90 日残している生のログ（search_events）を 7 日ずらして数える。決めるのは Go（demand.sellTimingRise）。
+-- 候補から外す：お知らせをオフにした人、その服をもう再出品して出品中・売り切れの人、14 日以内にその服で知らせた服、
+--               今日（日本時間）すでに売りどきアラートを受け取った人（1 人 1 日 1 件）。
+-- transactions・items・users・notifications は読み取り専用の JOIN の例外。
+-- =========================================================
+
+-- name: ListSellTimingCandidates :many
+SELECT
+    o.buyer_id, o.item_id, o.title,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (o.category_code, o.parent_code)
+       AND e.user_id <> o.buyer_id
+       AND (cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR o.gender_target = 'unisex'
+            OR e.gender_target = o.gender_target)
+       AND (e.height_bucket IS NULL OR o.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN o.fit_height_min - 2 AND o.fit_height_max + 2)
+    )::integer AS people_now,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '37 days'
+       AND e.created_at < now() - interval '7 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (o.category_code, o.parent_code)
+       AND e.user_id <> o.buyer_id
+       AND (cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR o.gender_target = 'unisex'
+            OR e.gender_target = o.gender_target)
+       AND (e.height_bucket IS NULL OR o.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN o.fit_height_min - 2 AND o.fit_height_max + 2)
+    )::integer AS people_before
+FROM (
+    SELECT t.buyer_id, i.id AS item_id, i.title, i.category_code, c.parent_code, i.color_code, i.gender_target,
+           i.fit_height_min, i.fit_height_max, t.completed_at
+    FROM transactions t
+    JOIN items i ON i.id = t.item_id
+    JOIN categories c ON c.code = i.category_code
+    JOIN users u ON u.id = t.buyer_id
+    WHERE t.status = 'completed'
+      AND u.notification_frequency <> 'off'
+      AND NOT EXISTS (SELECT 1 FROM items r
+                      WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id
+                        AND r.status IN ('listed', 'sold') AND r.hidden_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM notifications n
+                      WHERE n.user_id = t.buyer_id AND n.type = 'sell_timing'
+                        AND (n.created_at >= sqlc.arg(day_start)::timestamptz
+                             OR (n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')))
+    ORDER BY t.completed_at DESC
+    LIMIT sqlc.arg(row_limit)
+) o;

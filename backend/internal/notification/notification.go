@@ -26,6 +26,12 @@ const (
 	TypeItemComment = "item_comment"
 	// TypeCommentReply は質問した人へ：出品者が質問に返信した（010）
 	TypeCommentReply = "comment_reply"
+	// TypeWantedOwner は「前に買った服に似た物を探している人がいます」（だれかが探してますを投稿したとき。012）
+	TypeWantedOwner = "wanted_owner"
+	// TypeWantedMatch は探してますを書いた人へ：探していた条件の服が出品された（012）
+	TypeWantedMatch = "wanted_match"
+	// TypeSellTiming は売りどきアラート：前に買った服を探している人が増えた（012）
+	TypeSellTiming = "sell_timing"
 )
 
 // New は入れる通知 1 件。
@@ -124,6 +130,38 @@ func (w *Writer) NotifyMany(ctx context.Context, b Batch) (int, error) {
 		UserIds:   ids,
 		Titles:    titles,
 	})
+	return int(n), err
+}
+
+// NotifyEach は、中身（見出し・本文・開く画面・追加データ・DedupeKey）が人ごとに違う通知を、1 回の SQL でまとめて入れる
+// （探してます・売りどきアラート）。種類 typ はすべて同じ（ns の Type は見ない）。
+// 実際に入った件数を返す（同じ人・同じ種類・同じ DedupeKey がすでにあれば入らない）。DB トランザクションの扱いは Notify と同じ。
+func (w *Writer) NotifyEach(ctx context.Context, typ string, ns []New) (int, error) {
+	if len(ns) == 0 {
+		return 0, nil
+	}
+	arg := notificationdb.CreateNotificationsEachParams{Type: typ}
+	for _, n := range ns {
+		payload := n.Payload
+		if payload == nil {
+			payload = map[string]any{}
+		}
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return 0, fmt.Errorf("marshal payload: %w", err)
+		}
+		arg.UserIds = append(arg.UserIds, n.UserID)
+		arg.Titles = append(arg.Titles, n.Title)
+		arg.Bodies = append(arg.Bodies, n.Body)
+		arg.LinkPaths = append(arg.LinkPaths, n.LinkPath)
+		arg.Payloads = append(arg.Payloads, string(b))
+		arg.DedupeKeys = append(arg.DedupeKeys, n.DedupeKey)
+	}
+	q := w.q
+	if tx, ok := database.TxFromContext(ctx); ok {
+		q = q.WithTx(tx)
+	}
+	n, err := q.CreateNotificationsEach(ctx, arg)
 	return int(n), err
 }
 
