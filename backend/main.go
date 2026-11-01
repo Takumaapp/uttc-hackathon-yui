@@ -1,5 +1,6 @@
 // main.go は設定を読み、部品を組み立てて（依存性の注入）、サーバーを起動するだけ。
 // 業務のルールは internal/ の各モジュールに置く（docs/architecture.md）。
+// 本番へは main に取り込むと GitHub Actions が自動で出す（.github/workflows/ci.yml。マイグレーションがあるときは手で出す。docs/deploy.md）。
 package main
 
 import (
