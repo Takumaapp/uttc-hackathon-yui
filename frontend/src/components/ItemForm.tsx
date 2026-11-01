@@ -79,6 +79,11 @@ type Props = {
   onSubmit: (input: ItemInput) => Promise<void>
   /** 新しく出品するときに先に入れておく値（ホットの「この条件で出品する」から）。AI の下書きはこれを上書きしない */
   prefill?: ItemPrefill
+  /**
+   * ワンタップ再出品の下書き（このアプリで買った服から作った非公開の商品）を出品するとき（2026-11-01）：
+   * 送る状態をいつも listed にし、商品の状態は前の持ち主のときのまま使わず、選び直してもらう
+   */
+  relist?: { previousCondition: number }
 }
 
 export type ItemPrefill = {
@@ -91,7 +96,7 @@ export type ItemPrefill = {
 let keySeq = 0
 const newKey = () => `p${++keySeq}`
 
-export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, onSubmit, prefill }: Props) {
+export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, onSubmit, prefill, relist }: Props) {
   const { masters, error: mastersError } = useMasters()
 
   const [photos, setPhotos] = useState<Photo[]>(
@@ -115,7 +120,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   const [materialCode, setMaterialCode] = useState(initial?.material?.code ?? '')
   const [brand, setBrand] = useState(initial?.brand ?? '')
   const [sizeLabel, setSizeLabel] = useState(initial?.sizeLabel ?? '')
-  const [condition, setCondition] = useState<number | null>(initial?.condition ?? null)
+  const [condition, setCondition] = useState<number | null>(relist ? null : (initial?.condition ?? null))
   const [price, setPrice] = useState(initial?.price != null ? String(initial.price) : '')
   // AI の下書きの価格（中古相場の目安）。価格の目安（PriceInsightPanel）でデータが足りないときに出す
   const [aiPrice, setAIPrice] = useState<number | null>(null)
@@ -489,7 +494,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    void submit(initial?.status === 'standby' ? 'standby' : 'listed')
+    void submit(initial?.status === 'standby' && !relist ? 'standby' : 'listed')
   }
 
   if (mastersError) return <p className="error">{mastersError}</p>
@@ -741,6 +746,11 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
 
         <fieldset className={fieldClass('condition')}>
           <legend>商品の状態{badge('condition')}</legend>
+          {relist && (
+            <p className="relist-recheck" role="note">
+              いまの状態を選び直してください（買ったときは「{conditionLabels[relist.previousCondition]}」でした。着たぶん変わっているかもしれません）
+            </p>
+          )}
           <div className="rlist">
             {Object.entries(conditionLabels).map(([v, label]) => (
               <label key={v} className="ropt">

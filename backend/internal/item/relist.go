@@ -80,8 +80,9 @@ type relistRepo interface {
 	// RelistSource は buyerID の人が買って取引が完了した itemID の中身。そうでなければ ErrNotFound。
 	RelistSource(ctx context.Context, itemID, buyerID uuid.UUID) (RelistSource, error)
 	RelistsOf(ctx context.Context, sourceID, sellerID uuid.UUID) ([]RelistRef, error)
-	// CreateRelistDraft は下書き（standby）と写した写真の行を 1 つのトランザクションで入れる。
-	CreateRelistDraft(ctx context.Context, sellerID, sourceID uuid.UUID, f ItemFields, photos []Media) (uuid.UUID, error)
+	// CreateRelistDraft は下書き（standby）と写した写真の行を 1 つのトランザクションで入れる。同時に押されて
+	// もう下書きができていたら、それを返す（created = false）。出品中・売り切れの再出品があれば errRelistAlreadyListed。
+	CreateRelistDraft(ctx context.Context, sellerID, sourceID uuid.UUID, f ItemFields, photos []Media) (id uuid.UUID, created bool, err error)
 	RelistedFrom(ctx context.Context, itemID uuid.UUID) (*uuid.UUID, error)
 }
 
@@ -205,12 +206,16 @@ func (u *Usecase) Relist(ctx context.Context, uid, itemID string) (RelistResult,
 	f.Status = StatusStandby
 	f.Price, f.ShippingMethod, f.SourceAIJobID = nil, nil, nil
 	f.PriceNegotiation, f.PriceNegotiationMin = "ok", nil
-	newID, err := repo.CreateRelistDraft(ctx, me, sourceID, f, photos)
+	newID, created, err := repo.CreateRelistDraft(ctx, me, sourceID, f, photos)
+	if errors.Is(err, errRelistAlreadyListed) {
+		return RelistResult{}, err
+	}
 	if err != nil {
 		return RelistResult{}, fmt.Errorf("create relist draft: %w", err)
 	}
+	// 同時に押されてもう下書きがあったときは、写したファイルは使われずに残る（小さく、害はない）
 	d, err := u.detail(ctx, newID, &me)
-	return RelistResult{Item: d, Created: true}, err
+	return RelistResult{Item: d, Created: created}, err
 }
 
 var errRelistAlreadyListed = &ConflictError{Code: "RELIST_ALREADY_LISTED",

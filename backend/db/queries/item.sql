@@ -633,3 +633,7 @@ SELECT storage_path, content_type, size_bytes
 FROM item_media
 WHERE item_id = sqlc.arg(item_id) AND media_type = 'photo' AND upload_status = 'uploaded'
 ORDER BY position;
+
+-- name: LockRelist :exec
+-- 同じ人・同じ買った服の再出品を 1 つずつ順に作る（同時に 2 回押されても下書きを 2 つ作らない）。トランザクションの終わりで外れる。
+SELECT pg_advisory_xact_lock(hashtextextended('relist:' || sqlc.arg(source_id)::uuid::text || ':' || sqlc.arg(seller_id)::uuid::text, 0));

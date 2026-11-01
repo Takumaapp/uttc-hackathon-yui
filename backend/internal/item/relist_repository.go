@@ -75,9 +75,30 @@ func (r *PostgresRepository) RelistsOf(ctx context.Context, sourceID, sellerID u
 	return out, nil
 }
 
-func (r *PostgresRepository) CreateRelistDraft(ctx context.Context, sellerID, sourceID uuid.UUID, f ItemFields, photos []Media) (uuid.UUID, error) {
+func (r *PostgresRepository) CreateRelistDraft(ctx context.Context, sellerID, sourceID uuid.UUID, f ItemFields, photos []Media) (uuid.UUID, bool, error) {
 	var itemID uuid.UUID
+	created := false
 	err := r.inTx(ctx, func(q *itemdb.Queries) error {
+		// 同時に押されたときのために、鍵をかけてから「もう再出品があるか」を見直す
+		if err := q.LockRelist(ctx, itemdb.LockRelistParams{SourceID: sourceID, SellerID: sellerID}); err != nil {
+			return err
+		}
+		existing, err := q.ListRelistsOf(ctx, itemdb.ListRelistsOfParams{SourceID: &sourceID, SellerID: sellerID})
+		if err != nil {
+			return err
+		}
+		for _, e := range existing {
+			if e.Status == StatusListed || e.Status == StatusSold {
+				return errRelistAlreadyListed
+			}
+		}
+		for _, e := range existing {
+			if e.Status == StatusStandby {
+				itemID = e.ID
+				return nil
+			}
+		}
+		created = true
 		arg := itemdb.InsertItemParams{
 			SellerID: sellerID, Status: f.Status, Title: f.Title, Description: f.Description, CategoryCode: f.CategoryCode,
 			ColorCode: f.ColorCode, MaterialCode: f.MaterialCode, Brand: f.Brand, SizeLabel: f.SizeLabel,
@@ -104,7 +125,7 @@ func (r *PostgresRepository) CreateRelistDraft(ctx context.Context, sellerID, so
 		}
 		return nil
 	})
-	return itemID, err
+	return itemID, created, err
 }
 
 func (r *PostgresRepository) RelistedFrom(ctx context.Context, itemID uuid.UUID) (*uuid.UUID, error) {

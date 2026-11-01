@@ -1378,6 +1378,21 @@ func (q *Queries) ListVideoFeed(ctx context.Context, arg ListVideoFeedParams) ([
 	return items, nil
 }
 
+const lockRelist = `-- name: LockRelist :exec
+SELECT pg_advisory_xact_lock(hashtextextended('relist:' || $1::uuid::text || ':' || $2::uuid::text, 0))
+`
+
+type LockRelistParams struct {
+	SourceID uuid.UUID
+	SellerID uuid.UUID
+}
+
+// 同じ人・同じ買った服の再出品を 1 つずつ順に作る（同時に 2 回押されても下書きを 2 つ作らない）。トランザクションの終わりで外れる。
+func (q *Queries) LockRelist(ctx context.Context, arg LockRelistParams) error {
+	_, err := q.db.Exec(ctx, lockRelist, arg.SourceID, arg.SellerID)
+	return err
+}
+
 const markItemSold = `-- name: MarkItemSold :one
 UPDATE items
 SET status  = 'sold',
