@@ -78,9 +78,19 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 - Cloud SQL を止める：`gcloud sql instances patch uttc-db --activation-policy=NEVER`（戻すときは `ALWAYS`）
 - Cloud Run は使われていないとき 0 台になるので、止めなくてよい
 
+## 自動テスト・自動デプロイ（GitHub Actions）
+
+`.github/workflows/ci.yml`。
+
+- プルリクエストと main への push のたびに：サーバー（本物の PostgreSQL 17 に全マイグレーションを当てて gofmt・go vet・go test）と画面（lint・build）
+- main に取り込まれ、両方が通ったら：`backend/` に変更があればサーバー（Cloud Run）を自動で入れ替える。画面は Vercel が自動で出す
+  - 設定（環境変数・秘密・DB 接続・アカウント）は今の本番のものをそのまま使う（`gcloud run deploy --source` に設定を渡さない）
+  - **マイグレーションが増えたときは自動では出さない**（DB を先に変える必要があるため）。今まで通り本人がスクリプトで DB → サーバーの順に出す
+- 権限：鍵ファイルは作らず、Workload Identity 連携で GitHub の main ブランチだけがデプロイ専用アカウント `github-deployer` になれる。準備は `scripts/setup-cd.ps1`（権限を渡す操作なので、プロジェクトの持ち主が 1 回だけ実行する）
+  - `github-deployer` の権限：`roles/run.developer`・`roles/cloudbuild.builds.editor`・`roles/artifactregistry.reader`・`roles/serviceusage.serviceUsageConsumer`・`roles/logging.viewer`、ソース置き場のバケットに `roles/storage.admin`、サーバーとビルドのアカウントに `roles/iam.serviceAccountUser`
+
 ## まだやっていないこと
 
-- GitHub Actions による自動テスト・自動デプロイ
 - Demo Day 前の本番データの入れ直し
 
 ## 内部ジョブの守り方
