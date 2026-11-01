@@ -3755,7 +3755,7 @@ dl {
   padding: 0 var(--sp-2) var(--sp-1) var(--sp-1);
 }
 .dmap th.dmap-col {
-  min-width: 56px;
+  min-width: 52px;
   font-size: var(--fs-2xs);
   color: var(--ink-2);
   text-align: center;
@@ -3774,13 +3774,13 @@ dl {
   border: 1px solid var(--line);
 }
 .dmap-row {
-  min-width: 96px;
-  max-width: 108px;
+  min-width: 80px;
+  max-width: 88px;
   padding: 0 var(--sp-2) 0 var(--sp-1);
 }
 .dmap-row-name {
   display: block;
-  font-size: var(--fs-s);
+  font-size: var(--fs-xs);
   line-height: 1.3;
   color: var(--ink);
 }
@@ -3797,7 +3797,7 @@ dl {
 .dmap-cell {
   position: relative;
   width: 100%;
-  min-width: 60px;
+  min-width: 52px;
   min-height: 52px;
   display: flex;
   flex-direction: column;
