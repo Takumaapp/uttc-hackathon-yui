@@ -21,7 +21,9 @@ type fakeRepo struct {
 	locked  int
 }
 
-func (f *fakeRepo) InTx(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) }
+func (f *fakeRepo) InTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	return fn(ctx)
+}
 
 func (f *fakeRepo) Masters(context.Context) (Masters, error) {
 	outer := "outerwear"
