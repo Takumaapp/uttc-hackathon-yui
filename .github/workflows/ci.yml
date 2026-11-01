@@ -1,5 +1,5 @@
 # 自動テスト（CI）：プルリクエストと main への push のたびに、サーバーと画面のチェックを GitHub 上で動かす。
-# 本番には何もしない（デプロイは今まで通り手で行う）。秘密の値も使わない。
+# main に取り込まれたときだけ、最後にサーバーを本番へ出す（deploy-backend）。秘密の値は使わない。
 name: CI
 
 on:
@@ -59,3 +59,48 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  # 自動デプロイ（CD）：main に取り込まれ、上の 2 つが通ったら、本番のサーバー（Cloud Run）を入れ替える。
+  # 画面（Vercel）はもともと自動。設定（環境変数・秘密・DB 接続・アカウント）は今の本番のものをそのまま使う。
+  # マイグレーションが増えたときは、DB を先に変える必要があるので自動では出さない（本人がスクリプトで出す）。
+  deploy-backend:
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # GitHub の身分証を Google に見せるため（鍵ファイルは使わない）
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 出すかどうか決める
+        id: check
+        run: |
+          before="${{ github.event.before }}"
+          if ! git cat-file -e "$before^{commit}" 2>/dev/null; then before="HEAD~1"; fi
+          changed=$(git diff --name-only "$before" HEAD)
+          if echo "$changed" | grep -q '^backend/db/migrations/'; then
+            echo "::warning::マイグレーションが増えたので自動では出しません。deploy-prod.ps1 で DB とサーバーを出してください。"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          elif echo "$changed" | grep -q '^backend/'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "サーバーの変更がないので出しません。"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.deploy == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/839981065378/locations/global/workloadIdentityPools/github/providers/github-repo
+          service_account: github-deployer@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com
+      - if: steps.check.outputs.deploy == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Cloud Run を入れ替える
+        if: steps.check.outputs.deploy == 'true'
+        run: |
+          gcloud run deploy uttc-backend --source backend --region=asia-northeast1 \
+            --project=project-9bad7b0d-7763-4f5a-b88 --quiet
