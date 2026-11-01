@@ -8,15 +8,28 @@ import { CommentPanel } from '../components/CommentPanel'
 import { DemandTag } from '../components/DemandTag'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
+import { Recommendations } from '../components/Recommendations'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
 import type { DmThread, ItemDetail, ItemResponse } from '../lib/types'
 
+// ItemDetailRoute は商品が変わるたびに画面を作り直す（おすすめから別の商品へ移ったとき、前の商品の中身・DM・コメントを残さない）。
+export function ItemDetailRoute() {
+  const { itemId } = useParams()
+  return <ItemDetailScreen key={itemId} />
+}
+
 export function ItemDetailScreen() {
   const { itemId } = useParams()
   const [item, setItem] = useState<ItemDetail | null>(null)
+
+  // 開いたら一番上から見せる（おすすめのカードを押して別の商品に移ったときも）。
+  // お知らせから「質問・コメント」へ来たとき（#comments）は、下の effect が下げるのでここでは動かさない
+  useEffect(() => {
+    if (window.location.hash !== '#comments') window.scrollTo(0, 0)
+  }, [itemId])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [threads, setThreads] = useState<DmThread[]>([]) // この商品の、自分が当事者の DM
@@ -227,6 +240,9 @@ export function ItemDetailScreen() {
         )}
         <DmButton item={item} threads={threads} />
       </div>
+
+      {/* おすすめ（説明・コメント・購入ボタンの下。商品ごとに読み直す） */}
+      <Recommendations key={item.id} itemId={item.id} />
     </main>
   )
 }

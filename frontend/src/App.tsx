@@ -8,7 +8,7 @@ import { DmListScreen } from './screens/DmListScreen'
 import { GenreScreen } from './screens/GenreScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { HotScreen } from './screens/HotScreen'
-import { ItemDetailScreen } from './screens/ItemDetailScreen'
+import { ItemDetailRoute } from './screens/ItemDetailScreen'
 import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
@@ -77,7 +77,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="relist/:itemId" element={<RelistScreen />} />
         <Route path="mypage" element={<MyPageScreen me={me} />} />
         <Route path="notifications" element={<NotificationsScreen />} />
-        <Route path="items/:itemId" element={<ItemDetailScreen />} />
+        <Route path="items/:itemId" element={<ItemDetailRoute />} />
         <Route path="items/:itemId/edit" element={<ItemEditScreen />} />
         <Route path="items/:itemId/purchase" element={<PurchaseScreen me={me} />} />
         <Route path="transactions/:txId" element={<TransactionScreen />} />
