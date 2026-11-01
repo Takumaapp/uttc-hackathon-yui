@@ -183,6 +183,7 @@ func run() error {
 	mux.Handle("POST /api/ai/listing-drafts/video", requireAuth(http.HandlerFunc(aiHandler.DraftFromVideo)))
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
+	mux.Handle("GET /api/demand/map", optionalAuth(http.HandlerFunc(demandHandler.DemandMap)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))
 	mux.Handle("GET /api/users/me/demand-highlight", requireAuth(http.HandlerFunc(demandHandler.Highlight)))
 	mux.Handle("GET /api/demand/seekers", requireAuth(http.HandlerFunc(demandHandler.Seekers)))

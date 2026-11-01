@@ -71,6 +71,8 @@ type Usecase struct {
 	seekers SeekerRepository
 	// insight は出品フォームの価格のグラフ用（UseSeekers の repo が満たしていれば入る。nil なら空の答え）
 	insight priceInsightReader
+	// maps は需要マップ用（UseSeekers の repo が満たしていれば入る。nil なら空のマップ）
+	maps mapReader
 }
 
 func NewUsecase(repo Repository, users Users) *Usecase {

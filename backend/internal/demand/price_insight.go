@@ -117,6 +117,10 @@ func (u *Usecase) usePriceInsight(repo any) {
 	if r, ok := repo.(priceInsightReader); ok {
 		u.insight = r
 	}
+	// 需要マップも同じ repo で読む（demand_map.go）
+	if r, ok := repo.(mapReader); ok {
+		u.maps = r
+	}
 }
 
 // PriceInsight は出品フォームの条件の、価格のグラフと 3 つの作戦を作る（GET /api/demand/price-insight）。
