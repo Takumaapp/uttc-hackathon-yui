@@ -93,6 +93,44 @@ func (q *Queries) CreateNotificationsBatch(ctx context.Context, arg CreateNotifi
 	return result.RowsAffected(), nil
 }
 
+const createNotificationsEach = `-- name: CreateNotificationsEach :execrows
+INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedupe_key)
+SELECT r.user_id, $1, r.title, r.body, NULLIF(r.link_path, ''), r.payload::jsonb, NULLIF(r.dedupe_key, '')
+FROM (SELECT unnest($2::uuid[]) AS user_id, unnest($3::text[]) AS title,
+             unnest($4::text[]) AS body, unnest($5::text[]) AS link_path,
+             unnest($6::text[]) AS payload, unnest($7::text[]) AS dedupe_key) r
+ON CONFLICT (user_id, type, dedupe_key) DO NOTHING
+`
+
+type CreateNotificationsEachParams struct {
+	Type       string
+	UserIds    []uuid.UUID
+	Titles     []string
+	Bodies     []string
+	LinkPaths  []string
+	Payloads   []string
+	DedupeKeys []string
+}
+
+// 中身が人ごとに違う通知を、まとめて 1 回の SQL で入れる（探してます・売りどきアラート。2026-11-01）。
+// 配列はどれも同じ長さで同じ順。link_path・dedupe_key は空文字なら NULL。payload は JSON の文字列。
+// 同じ (user_id, type, dedupe_key) がすでにあれば、その人の分は入れない。入った件数を返す。
+func (q *Queries) CreateNotificationsEach(ctx context.Context, arg CreateNotificationsEachParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createNotificationsEach,
+		arg.Type,
+		arg.UserIds,
+		arg.Titles,
+		arg.Bodies,
+		arg.LinkPaths,
+		arg.Payloads,
+		arg.DedupeKeys,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listNotifications = `-- name: ListNotifications :many
 SELECT
     n.id, n.type, n.title, n.body, n.link_path, n.payload, n.dedupe_key, n.read_at, n.created_at,

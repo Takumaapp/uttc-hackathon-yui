@@ -18,6 +18,7 @@ const (
 	EventItemSave       = "item_save"       // 商品の保存（重み 3）
 	EventView           = "view"            // 商品を見た（重み 1）
 	EventComment        = "comment"         // 商品への公開の質問（重み 2。010。comment モジュールが書く）
+	EventWantedPost     = "wanted_post"     // 探してます投稿（重み 4。012。wanted モジュールが書く）
 )
 
 // いいね・保存をどの画面から押したか（search_events.source）。
@@ -157,6 +158,48 @@ func (r *Recorder) RecordSearch(ctx context.Context, ev SearchEvent) (bool, erro
 
 	if err := r.repo.InsertEvent(ctx, row); err != nil {
 		return false, fmt.Errorf("insert search event: %w", err)
+	}
+	return true, nil
+}
+
+// WantedEvent は「探してます」の投稿を需要ログにするための中身（投稿の条件）。
+type WantedEvent struct {
+	UserID       uuid.UUID
+	CategoryCode string
+	ColorCodes   []string
+	HeightCm     *int    // 投稿の身長。nil ならプロフィールの身長で補う（検索と同じ）
+	GenderTarget *string // 投稿の対象。nil なら本人の性別から補う（検索と同じ）
+	BudgetMax    *int    // 予算の上限 → price_max（「予算の中心」に入る）
+}
+
+// RecordWantedPost は探してます投稿を 1 行記録する（event_type = wanted_post）。記録したら true。
+// 身長・対象の補い方と「需要に含めない」の扱いは検索（RecordSearch）と同じ。
+func (r *Recorder) RecordWantedPost(ctx context.Context, ev WantedEvent) (bool, error) {
+	me, ok, err := r.activeUser(ctx, ev.UserID)
+	if err != nil || !ok {
+		return false, err
+	}
+	category := ev.CategoryCode
+	row := EventRow{
+		UserID:        ev.UserID,
+		EventType:     EventWantedPost,
+		CategoryCode:  &category,
+		ColorCodes:    nonNil(ev.ColorCodes),
+		MaterialCodes: []string{},
+		PriceMax:      ev.BudgetMax,
+		GenderTarget:  ev.GenderTarget,
+	}
+	switch {
+	case ev.HeightCm != nil:
+		row.HeightBucket, row.HeightSource = heightBucket(*ev.HeightCm), ptr(heightFromFilter)
+	case me.HeightCm != nil:
+		row.HeightBucket, row.HeightSource = heightBucket(*me.HeightCm), ptr(heightFromProfile)
+	}
+	if row.GenderTarget == nil {
+		row.GenderTarget = user.TargetForGender(me.Gender)
+	}
+	if err := r.repo.InsertEvent(ctx, row); err != nil {
+		return false, fmt.Errorf("insert wanted post event: %w", err)
 	}
 	return true, nil
 }

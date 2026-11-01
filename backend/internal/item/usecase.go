@@ -93,7 +93,9 @@ type Usecase struct {
 	demand DemandDeps
 	// notifier は値下げの通知に使う（UseNotifier で渡す。nil なら通知しない）
 	notifier Notifier
-	now      func() time.Time
+	// wanted は新しく出品したときに探してますの書き手へ知らせる（UseWanted で渡す。nil なら知らせない）
+	wanted WantedMatcher
+	now    func() time.Time
 
 	// マスタはマイグレーションでしか変わらないので、最初に 1 回読んだら覚えておく（変えたらサーバーを再起動する）
 	mastersMu sync.Mutex
@@ -437,6 +439,9 @@ func (u *Usecase) CreateItem(ctx context.Context, uid string, in ItemInput) (Det
 	// TODO(通知): 出品（listed）したら、通知オンの保存条件（saved_searches.notify_enabled）と照合して
 	// saved_search_match 通知を出す（api-design.md 4.4。非同期でもよい）。notification モジュールができたら呼ぶ。
 
+	// 出品したら、条件の合う「探してます」の書き手に知らせる（このリクエストの中で。wanted.go）
+	u.notifyWanted(ctx, itemID, sellerID, f)
+
 	return u.detail(ctx, itemID, &sellerID)
 }
 
@@ -579,6 +584,11 @@ func (u *Usecase) UpdateItem(ctx context.Context, uid, itemID string, in ItemInp
 	}
 
 	// TODO(通知): standby → listed のときも、POST /items と同じく saved_search_match 通知を出す。
+
+	// standby → listed（新しく出品した）なら、条件の合う「探してます」の書き手に知らせる
+	if rec.Detail.Status == StatusStandby && f.Status == StatusListed {
+		u.notifyWanted(ctx, rec.Detail.ID, sellerID, f)
+	}
 
 	return u.detail(ctx, rec.Detail.ID, &sellerID)
 }
