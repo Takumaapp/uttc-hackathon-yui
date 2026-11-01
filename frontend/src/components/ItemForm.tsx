@@ -74,8 +74,6 @@ type Props = {
   /** 編集のときの今の中身。新しく出品するときは undefined */
   initial?: ItemDetail
   submitLabel: string
-  /** 「スタンバイに登録」のボタンも出すか（新しく出品するときだけ） */
-  allowStandby?: boolean
   /** AI の下書きを使うか（「写真で出品」「動画でしゃべって出品」だけ。編集では使わない） */
   enableAIDraft?: boolean
   onSubmit: (input: ItemInput) => Promise<void>
@@ -93,7 +91,7 @@ export type ItemPrefill = {
 let keySeq = 0
 const newKey = () => `p${++keySeq}`
 
-export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, enableAIDraft, onSubmit, prefill }: Props) {
+export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, onSubmit, prefill }: Props) {
   const { masters, error: mastersError } = useMasters()
 
   const [photos, setPhotos] = useState<Photo[]>(
@@ -871,11 +869,6 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, e
         <button type="submit" className="btn primary block" disabled={busy || aiRunning}>
           {busy ? '保存中…' : submitLabel}
         </button>
-        {allowStandby && (
-          <button type="button" className="btn ghost block" disabled={busy || aiRunning} onClick={() => void submit('standby')}>
-            出品せずスタンバイに登録
-          </button>
-        )}
       </div>
     </form>
   )

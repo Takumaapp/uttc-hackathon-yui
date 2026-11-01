@@ -1,7 +1,7 @@
 // 出品完了。出品した商品の「探している人」（GET /api/items/{itemId} の demandPeopleLabel）を読み、
 // 「探している ○人の新着に表示されます」と出す（その人たちのホームの「あなたの検索から生まれた新着」に並ぶ）。
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { FlameIcon } from '../components/Icons'
 import { api } from '../lib/api'
 import type { ItemResponse } from '../lib/types'
@@ -14,7 +14,6 @@ function whoText(label: string | null): string | null {
 
 export function SellDoneScreen() {
   const { itemId } = useParams()
-  const standby = (useLocation().state as { status?: string } | null)?.status === 'standby'
   const [res, setRes] = useState<{ id: string; label: string | null } | null>(null)
 
   useEffect(() => {
@@ -30,9 +29,7 @@ export function SellDoneScreen() {
 
   const loaded = res?.id === itemId
   const who = loaded && res ? whoText(res.label) : null
-  let text: string
-  if (standby) text = who ? `いま${who}がいます。出品すると、その人たちの新着に表示されます` : '探している人が増えたら出品してみましょう。'
-  else text = who ? `${who}の新着に表示されます` : 'これからこの条件を探す人の新着に表示されます'
+  const text = who ? `${who}の新着に表示されます` : 'これからこの条件を探す人の新着に表示されます'
 
   return (
     <main className="screen tabbed center">
@@ -40,7 +37,7 @@ export function SellDoneScreen() {
         <span className="done-ic" aria-hidden="true">
           ✓
         </span>
-        <h1>{standby ? 'スタンバイに登録しました' : '出品しました'}</h1>
+        <h1>出品しました</h1>
         {loaded && (
           <div className="reach-box" aria-live="polite">
             <span className="eyebrow-hot">

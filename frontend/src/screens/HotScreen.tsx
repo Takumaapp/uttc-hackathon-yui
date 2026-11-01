@@ -224,7 +224,7 @@ function LikelySection() {
           <p>いまは、あなたの身長・よく着る服に合う需要が少なめです。ランキングが変わったらお知らせします。</p>
         </div>
       )}
-      {data?.items.slice(0, 2).map(({ genre: g, message, myStandbyItems }) => (
+      {data?.items.slice(0, 2).map(({ genre: g, message }) => (
         <article key={g.label} className="mine-card">
           <div className="mine-top">
             <span className="rank-badge">人気{g.rank}位</span>
@@ -244,17 +244,6 @@ function LikelySection() {
               <span className="lbl-s">予算の中心</span>
             </div>
           </div>
-          {myStandbyItems.length > 0 && (
-            <p className="note">
-              あなたのスタンバイ品：
-              {myStandbyItems.map((it, i) => (
-                <span key={it.id}>
-                  {i > 0 && '・'}
-                  <Link to={`/items/${it.id}`}>{it.title}</Link>
-                </span>
-              ))}
-            </p>
-          )}
           <div className="btn-row">
             <Link to={sellPath(g)} className="btn primary grow">
               この条件で出品する

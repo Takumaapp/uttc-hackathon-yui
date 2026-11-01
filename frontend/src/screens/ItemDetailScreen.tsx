@@ -197,7 +197,7 @@ export function ItemDetailScreen() {
             </Link>
             {item.status === 'listed' && (
               <button type="button" className="btn ghost block" disabled={busy} onClick={() => void changeStatus('standby')}>
-                出品を取り下げる（スタンバイに戻す）
+                出品を取り下げる（非公開にする）
               </button>
             )}
             {item.status === 'standby' && (

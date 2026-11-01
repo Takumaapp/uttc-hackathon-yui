@@ -36,11 +36,10 @@ function SellScreen({ mode }: { mode: 'photo' | 'video' }) {
         mode={mode}
         submitLabel="出品する"
         enableAIDraft
-        allowStandby
         prefill={prefill}
         onSubmit={async (input) => {
           const { item } = await api<ItemResponse>('POST', '/items', input)
-          navigate(`/sell/done/${item.id}`, { replace: true, state: { status: item.status } })
+          navigate(`/sell/done/${item.id}`, { replace: true })
         }}
       />
     </main>
