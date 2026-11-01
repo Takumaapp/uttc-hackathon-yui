@@ -186,3 +186,25 @@ func (h *Handler) PriceInsight(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
+
+// DemandMap は GET /api/demand/map?dim=color|height&gender=mens|womens（出品者向けの需要マップ）。
+// ランキングと同じく OptionalAuth の後ろで動く（ログインしていなくても見られる）。gender を省くと「すべて」。
+func (h *Handler) DemandMap(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	errs := httpx.FieldErrors{}
+	f := MapFilter{Dim: MapDimColor, Gender: httpx.QueryEnum(q, "gender", []string{"mens", "womens"}, errs)}
+	if d := httpx.QueryEnum(q, "dim", []string{MapDimColor, MapDimHeight}, errs); d != nil {
+		f.Dim = *d
+	}
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	uid, _ := auth.UID(r.Context()) // 未ログインなら ""
+	result, err := h.uc.DemandMap(r.Context(), uid, f)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}

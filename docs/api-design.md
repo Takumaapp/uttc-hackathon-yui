@@ -163,6 +163,7 @@
 | | `PATCH /users/me/saved-searches/{id}` | ○ | |
 | | `DELETE /users/me/saved-searches/{id}` | ○ | |
 | 需要 | `GET /demand/rankings` | △ | |
+| | `GET /demand/map?dim=&gender=`（需要マップ。2026-11-01 追記） | △ | |
 | | `GET /users/me/likely-items` | ○ | |
 | 通知 | `GET /notifications` | ○ | |
 | | `GET /notifications/unread-count` | ○ | |
@@ -1238,3 +1239,40 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - 重複よけは **商品＋新しい価格**（dedupe_key = `price_drop:{itemId}:{newPrice}`）。下げて戻してまた同じ価格に下げても同じ人には 2 回届かない。もっと下げたら届く。
 - 画面の一言は今までどおり「いいね／保存した商品『…』が値下げされました」＋「¥5,200 → ¥4,500」。押すと商品詳細。
 - ItemDetail に `priceDropAudienceLabel`（出品者本人・出品中のときだけ。いいね・保存した人の数を「8人」／「少数」。0 人と他人には null）。編集画面に「値下げすると、いいね・保存した 8人にお知らせが届きます」と出す。
+
+## 追記（2026-11-01）：出品者向けの需要マップ
+
+### `GET /demand/map?dim=color|height&gender=mens|womens`（△）— ホットの「需要マップ」
+
+「いま何を出品すれば売れそうか」を 1 画面で見せる。行 ＝ カテゴリ（子カテゴリ）、列 ＝ 色か身長、マス ＝ 探している人。
+
+- **ログインしなくても見られる**（`GET /demand/rankings` と同じ OptionalAuth）。ログインしているときは**自分の行動と自分の出品を数えない**（出品フォームの `GET /demand/seekers` と同じ数になるように）。
+- `dim`：`color`（既定。17 色）か `height`（〜155・160・165・170・175・180〜。需要ログの 5cm のまとまりを使い、155 以下と 180 以上はまとめる）。`gender`：`mens` / `womens`。省くと「すべて」。画面の既定は、プロフィールのよく着る服（メンズ → mens、レディース → womens、ほか → すべて）。
+- マスの「探している人」の当てはめ方は `GET /demand/seekers` と同じ（過去 30 日・見ただけの行動は数えない・同じ人は 1 人）：同じ子カテゴリかその親カテゴリで探した人のうち、**色（身長）を指定していない人と、その列の色（身長）を選んだ人**。そのため「色の指定なし」の人はどの色の列にも入る（その色の商品を出せば、その人にも届くため）。
+- 行は、カテゴリ全体の探している人（同じ人は 1 人）が多い順に**上位 8 つ**。列は、その 8 行のどこかに人がいる列だけ（マスタの順）。
+- `listedCount`：いま出品中（`status = 'listed'`・非表示でない）の、同じ子カテゴリで、色が同じ（身長なら合う身長の幅 ±2cm がその列に届く。幅のない商品はどの列にも数える）、対象が合う商品の数。出品中の商品はもともと公開の情報なので、そのままの数を出す。
+- **k = 3**：探している人が 3 人未満のマス・行は `peopleCount: null`、`peopleLabel: "少数"`（0 人は `null`）。`budgetCenter` は 3 人以上で、かつ予算を入れていた人が 3 人以上のマスだけ（500 円単位）。`level`（色の濃さ）：0 = いない、1 = 少数（いちばん薄い）、2〜4 = 3 人以上のマスを、いちばん多いマスに比べて 3 段階（1/3 まで・2/3 まで・それより上）。濃さからも 3 人未満の人数は分からない。
+- `short`（品薄）：**探している人が 3 人以上で、探している人 ÷（出品中の数 ＋ 1）が 2 以上**。例：3 人・0 件 → 品薄、4 人・1 件 → 品薄、5 人・2 件 → ちがう。
+- SQL は 2 本（マスごとの探している人 `DemandMapPeople`・マスごとの出品中の数 `DemandMapSupply`）。インデックスは今あるもの（`search_events_created_idx`、`items_listed_filter_idx`）を使う。**マイグレーションなし**。Gemini は使わない。
+
+```json
+{
+  "dim": "color",
+  "gender": null,
+  "columns": [{ "code": "black", "label": "ブラック", "hex": "#000000" }, { "code": "navy", "label": "ネイビー", "hex": "#1F2A44" }],
+  "rows": [
+    {
+      "category": { "code": "down_jacket", "nameJa": "ダウンジャケット" },
+      "peopleCount": 6, "peopleLabel": "6人",
+      "cells": [
+        { "column": "black", "peopleCount": null, "peopleLabel": null, "listedCount": 0, "budgetCenter": null, "level": 0, "short": false },
+        { "column": "navy", "peopleCount": 6, "peopleLabel": "6人", "listedCount": 1, "budgetCenter": 12000, "level": 3, "short": true }
+      ]
+    }
+  ]
+}
+// 身長の列：{ "code": "155", "label": "〜155cm", "hex": null } … { "code": "180", "label": "180cm〜", "hex": null }
+```
+
+- `cells` は `columns` と同じ順・同じ数。エラー：400（`dim`・`gender` が決まった値でない）。
+- 画面：マスを押すとシートで「探している人 ○人／出品中 ○件／予算の中心 ¥○（あるときだけ）」と「この条件で出品する」（カテゴリ・色または身長・対象を出品フォームに入れる。身長はそのまとまりの前後 5cm）。

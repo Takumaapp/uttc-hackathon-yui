@@ -298,6 +298,26 @@ export type RankingsResponse = {
   items: DemandGenre[]
 }
 
+/** GET /api/demand/map（出品者向けの需要マップ）。人数の言葉・品薄・色の濃さはサーバーが決める（3 人未満は「少数」） */
+export type DemandMapDim = 'color' | 'height'
+export type DemandMapColumn = { code: string; label: string; hex: string | null }
+export type DemandMapCell = {
+  column: string
+  peopleCount: number | null
+  peopleLabel: string | null
+  listedCount: number
+  budgetCenter: number | null
+  level: 0 | 1 | 2 | 3 | 4
+  short: boolean
+}
+export type DemandMapRow = { category: CodeName; peopleCount: number | null; peopleLabel: string; cells: DemandMapCell[] }
+export type DemandMapResponse = {
+  dim: DemandMapDim
+  gender: 'mens' | 'womens' | null
+  columns: DemandMapColumn[]
+  rows: DemandMapRow[]
+}
+
 export type LikelyItem = { genre: DemandGenre; message: string; myStandbyItems: { id: string; title: string }[] }
 
 export type LikelyItemsResponse = {

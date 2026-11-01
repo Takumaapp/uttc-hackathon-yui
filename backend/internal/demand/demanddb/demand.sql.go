@@ -148,6 +148,208 @@ func (q *Queries) DeleteSnapshotsBefore(ctx context.Context, before time.Time) (
 	return result.RowsAffected(), nil
 }
 
+const demandMapPeople = `-- name: DemandMapPeople :many
+
+WITH cols AS (
+    SELECT c.code AS col, c.name_ja AS col_label, c.hex AS col_hex, c.sort_order::integer AS col_order,
+           NULL::integer AS bucket
+    FROM colors c
+    WHERE $1::text = 'color'
+    UNION ALL
+    SELECT b::text,
+           CASE b WHEN 155 THEN '〜155cm' WHEN 180 THEN '180cm〜' ELSE b::text || 'cm' END,
+           '', b, b
+    FROM generate_series(155, 180, 5) AS b
+    WHERE $1::text = 'height'
+),
+ev AS (
+    SELECT
+        e.user_id, e.category_code, e.color_codes, e.height_bucket,
+        CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL
+             THEN (e.price_min + e.price_max) / 2.0
+             ELSE COALESCE(e.price_max, e.price_min) END AS budget
+    FROM search_events e
+    WHERE e.created_at >= now() - interval '30 days'
+      AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
+      AND e.category_code IS NOT NULL
+      AND e.user_id <> $2::uuid
+      AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $3::text = 'unisex'
+           OR e.gender_target = $3::text)
+),
+per_user AS (
+    -- 1 人 1 マス 1 行。予算は 1 人ごとの平均（CountSeekersForCondition と同じ）
+    SELECT cat.code AS category_code, k.col, ev.user_id, avg(ev.budget) AS budget
+    FROM ev
+    JOIN categories cat
+      ON cat.parent_code IS NOT NULL
+     AND (cat.code = ev.category_code OR cat.parent_code = ev.category_code)
+    JOIN cols k
+      ON (k.bucket IS NULL AND (cardinality(ev.color_codes) = 0 OR k.col = ANY (ev.color_codes)))
+      OR (k.bucket IS NOT NULL AND (ev.height_bucket IS NULL OR LEAST(GREATEST(ev.height_bucket, 155), 180) = k.bucket))
+    GROUP BY cat.code, k.col, ev.user_id
+),
+cells AS (
+    SELECT
+        p.category_code, p.col,
+        count(*)::integer AS people,
+        count(p.budget)::integer AS budget_people,
+        COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY p.budget)::numeric), 0)::integer AS budget_median
+    FROM per_user p
+    GROUP BY p.category_code, p.col
+),
+totals AS (
+    SELECT p.category_code, count(DISTINCT p.user_id)::integer AS row_people
+    FROM per_user p
+    GROUP BY p.category_code
+)
+SELECT
+    c.category_code,
+    cat.name_ja      AS category_name,
+    t.row_people,
+    c.col,
+    k.col_label,
+    k.col_hex,
+    k.col_order,
+    c.people,
+    c.budget_people,
+    c.budget_median
+FROM cells c
+JOIN totals t     ON t.category_code = c.category_code
+JOIN categories cat ON cat.code = c.category_code
+JOIN cols k       ON k.col = c.col
+ORDER BY t.row_people DESC, cat.sort_order, k.col_order
+`
+
+type DemandMapPeopleParams struct {
+	Dim           string
+	ExcludeUserID uuid.UUID
+	GenderTarget  string
+}
+
+type DemandMapPeopleRow struct {
+	CategoryCode string
+	CategoryName string
+	RowPeople    int32
+	Col          string
+	ColLabel     string
+	ColHex       string
+	ColOrder     int32
+	People       int32
+	BudgetPeople int32
+	BudgetMedian int32
+}
+
+// =========================================================
+// 出品者向けの需要マップ（GET /api/demand/map。api-design.md 4.7 追記 2026-11-01）
+// 行 ＝ 子カテゴリ、列 ＝ 色（colors の 17 色）か身長（〜155・160・165・170・175・180〜）。
+// マスの「探している人」は、出品フォームの「この条件を探している人」（CountSeekersForCondition）と同じ当てはめ方：
+//
+//	カテゴリ：同じ子カテゴリか、その親カテゴリで探した人
+//	色　　　：色を指定していない人、または選んだ色の中にその列の色がある人
+//	身長　　：身長がない人、または身長のまとまりがその列（155 以下は「〜155」、180 以上は「180〜」）の人
+//	対象　　：gender_target = 'unisex' なら全員。メンズ・レディースなら 指定なし・男女兼用・同じ対象
+//	見ただけ（view）・自分（exclude_user_id）の行動は数えない。過去 30 日。
+//
+// 正確な人数を返すので、外に出す前に demand.toDemandMap で 3 人未満を「少数」にする。
+// インデックス：search_events_created_idx (created_at)、items_listed_filter_idx（status = 'listed' の部分インデックス）。
+// =========================================================
+// マスごとの探している人（と予算を入れていた人・予算の中心）、行（カテゴリ）全体の探している人。
+// 1 行 ＝ 1 マス（人がいるマスだけ）。行全体の人数 row_people は同じ人を 1 人と数える（マスの合計ではない）。
+func (q *Queries) DemandMapPeople(ctx context.Context, arg DemandMapPeopleParams) ([]DemandMapPeopleRow, error) {
+	rows, err := q.db.Query(ctx, demandMapPeople, arg.Dim, arg.ExcludeUserID, arg.GenderTarget)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DemandMapPeopleRow
+	for rows.Next() {
+		var i DemandMapPeopleRow
+		if err := rows.Scan(
+			&i.CategoryCode,
+			&i.CategoryName,
+			&i.RowPeople,
+			&i.Col,
+			&i.ColLabel,
+			&i.ColHex,
+			&i.ColOrder,
+			&i.People,
+			&i.BudgetPeople,
+			&i.BudgetMedian,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const demandMapSupply = `-- name: DemandMapSupply :many
+WITH cols AS (
+    SELECT c.code AS col, NULL::integer AS bucket
+    FROM colors c
+    WHERE $3::text = 'color'
+    UNION ALL
+    SELECT b::text, b
+    FROM generate_series(155, 180, 5) AS b
+    WHERE $3::text = 'height'
+)
+SELECT i.category_code, k.col, count(*)::integer AS listed
+FROM items i
+JOIN cols k
+  ON (k.bucket IS NULL AND i.color_code = k.col)
+  OR (k.bucket IS NOT NULL AND (i.fit_height_min IS NULL
+      OR ((k.bucket = 155 OR i.fit_height_max + 2 >= k.bucket)
+          AND (k.bucket = 180 OR i.fit_height_min - 2 <= k.bucket))))
+WHERE i.status = 'listed'
+  AND i.hidden_at IS NULL
+  AND i.seller_id <> $1::uuid
+  AND (i.gender_target = 'unisex' OR $2::text = 'unisex'
+       OR i.gender_target = $2::text)
+GROUP BY i.category_code, k.col
+`
+
+type DemandMapSupplyParams struct {
+	ExcludeUserID uuid.UUID
+	GenderTarget  string
+	Dim           string
+}
+
+type DemandMapSupplyRow struct {
+	CategoryCode string
+	Col          string
+	Listed       int32
+}
+
+// マスごとの、いま出品中の商品の数（品薄の判定に使う）。当てはめ方は「探している人」と向きを逆にしたもの：
+//
+//	色　：商品の色がその列の色
+//	身長：合う身長の幅がない商品、または幅 ±2cm がその列に届く商品（〜155 は下に、180〜 は上に開いている）
+//	対象：gender_target = 'unisex' なら全部。メンズ・レディースなら 男女兼用・同じ対象
+//
+// 自分の出品は数えない。items は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
+func (q *Queries) DemandMapSupply(ctx context.Context, arg DemandMapSupplyParams) ([]DemandMapSupplyRow, error) {
+	rows, err := q.db.Query(ctx, demandMapSupply, arg.ExcludeUserID, arg.GenderTarget, arg.Dim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DemandMapSupplyRow
+	for rows.Next() {
+		var i DemandMapSupplyRow
+		if err := rows.Scan(&i.CategoryCode, &i.Col, &i.Listed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hasGenreAffinity = `-- name: HasGenreAffinity :one
 SELECT (
     EXISTS (SELECT 1 FROM likes l JOIN items i ON i.id = l.item_id
