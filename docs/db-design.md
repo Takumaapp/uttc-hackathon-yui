@@ -897,6 +897,7 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - **`item_views`（新）**：商品を見た人。`PRIMARY KEY (item_id, user_id)` なので**閲覧数 = 行の数（同じ人は 1 回）**。`last_viewed_at` は「同じ人・同じ商品で 1 日（日本時間）1 回だけ `view` の需要ログを書く」判定に使う（`INSERT ... ON CONFLICT DO UPDATE ... WHERE last_viewed_at < 今日の 0 時 RETURNING`）。需要ログ（`search_events`）は「需要に含めない」の人・90 日より古い行を持たないので、閲覧数の数え方には使わない。
 - **持ち主**：`item_saves`・`item_views`・`likes` は item モジュール。`search_events` は demand。demand の SQL は、フィードからのいいねの判定（同じ人が同じカテゴリ・色の別の商品にいいね・保存・閲覧したか）で `likes`・`item_saves`・`item_views`・`items` を、「持っていそうな物」で本人のスタンバイ品（`items`）を**読み取り専用で**見る（architecture.md の例外）。item の検索 SQL は、並び替え「探している人が多い順」「おすすめ順」のために `demand_snapshots` を読み取り専用で見る。
 - **インデックスを足さなかった理由**：閲覧数・保存の数は商品ごとに `(item_id, …)` の主キーで数えられる。フィードの判定は `likes_user_created_idx`・`item_saves_user_created_idx` と `item_views` の主キーで足りる（ハッカソンの規模）。
+- **おすすめ（2026-11-02。マイグレーションなし）**：「一緒に見られている商品」は、X を見た人を `item_views` の主キー `(item_id, user_id)`・`likes_item_idx`・`item_saves_item_idx`（011）で集め、その人たちの行動を `item_views_user_idx`・`likes` と `item_saves` の主キー `(user_id, item_id)` で読む。users の `demand_opt_out` を読み取り専用で見る（「需要に含めない」の人は数えない）。「似た商品」は候補を同じ親カテゴリに絞るので `items_listed_filter_idx`（category_code が先頭）が使える。どちらも新しい索引はいらない（api-design.md 4.4）。
 - **dev_seed.sql**：ユーザー 14 人・商品 19 件。30 日に散らばった需要ログ（2 色の検索・素材・いいね・保存・閲覧を含む）と、`demand_snapshots` を「7 日前・1 日前・いま」の 3 回分（ビューと同じ計算を `pg_temp` の関数で時刻をずらして実行）作るので、急上昇（+60%・+133%・新しく入った）と前回の順位が手元で見える。**手元専用**：`demand_snapshots` は全部消してから作り直す。
 
 ## 追記（2026-10-30）：価格提案と DM の AI 自動回答の PR で足したもの（008_price_and_dm_ai）
