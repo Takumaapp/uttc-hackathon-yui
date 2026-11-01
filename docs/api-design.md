@@ -1276,3 +1276,87 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 - `cells` は `columns` と同じ順・同じ数。エラー：400（`dim`・`gender` が決まった値でない）。
 - 画面：マスを押すとシートで「探している人 ○人／出品中 ○件／予算の中心 ¥○（あるときだけ）」と「この条件で出品する」（カテゴリ・色または身長・対象を出品フォームに入れる。身長はそのまとまりの前後 5cm）。
+
+## 追記（2026-11-01）：4.14 「探してます」投稿
+
+買い手が「こういう服を探しています」を条件・予算・ひとことで公開する。投稿は需要（`search_events` の `wanted_post`、重み 4）になり、このアプリで似た服を買った人に「持っていませんか」が届き、合う服が出品されたら書いた人に届く（需要が出品を生む）。持ち主は `internal/wanted`（依存の向きは wanted → item, demand, notification, comment）。**書いた人の名前・ID はどの API でも返さない**（本人にだけ `mine: true`）。Gemini は使わない。
+
+#### `GET /wanted-posts?category=jacket&limit=20&cursor=...`（△）— ホットの「探してます」
+
+- 受付中（閉じていない・期限が来ていない）を新しい順に。keyset（`created_at, id`）。`limit` は 1〜50（既定 20）。
+- `category`：そのカテゴリ・その子カテゴリ・その親カテゴリの投稿（「アウター」で絞ると「ジャケット」の投稿も、「ジャケット」で絞ると「アウター（すべて）」の投稿も出る）。
+
+```json
+{
+  "items": [
+    {
+      "id": "…",
+      "label": "ブラック・ネイビー／ジャケット／170cm前後／メンズ",
+      "category": { "code": "jacket", "nameJa": "ジャケット" },
+      "colors": [{ "code": "black", "nameJa": "ブラック" }, { "code": "navy", "nameJa": "ネイビー" }],
+      "genderTarget": "mens",
+      "heightCm": 170, "sizeLabel": "M", "budgetMax": 8000,
+      "note": "通学で着られるもの",
+      "status": "open",
+      "createdAt": "2026-11-01T03:00:00Z", "expiresAt": "2026-12-01T03:00:00Z",
+      "seekersLabel": "12人", "seekersCount": 12,
+      "mine": false
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+- `seekersLabel` ＝「同じ条件を探している人」（過去 30 日・見ただけは数えない・同じ人は 1 人・**書いた本人も 1 人**）。当てはめ方は出品フォームの `GET /demand/seekers` と同じ考え方を投稿の条件に当てたもの（色は 1 つでも重なれば・対象と身長はどちらかが指定なしなら合う。カテゴリは同じ・親・子）。**k = 3**：1〜2 人は `"少数"`・`seekersCount: null`、0 人は `null`。
+- `genderTarget: null` は「どちらでも」。`status` は `open` / `closed`（閉じた）/ `expired`（30 日たった。DB の行は変えず、読むときに決める）。
+
+#### `POST /wanted-posts`（○）→ 201
+
+```json
+{ "categoryCode": "jacket", "colorCodes": ["black", "navy"], "genderTarget": "mens", "heightCm": 170, "sizeLabel": "M", "budgetMax": 8000, "note": "通学で着られるもの" }
+```
+
+- 必須は `categoryCode`（子カテゴリか親カテゴリ）。`colorCodes` は 0〜17 色（空 ＝ 色は問わない）、`genderTarget` は `mens` / `womens` / `unisex`（省略 ＝ どちらでも）、`heightCm` 100〜230、`sizeLabel` 20 文字まで、`budgetMax` 300〜9,999,999 円、`note` 100 文字まで（前後の空白は消す）。
+- **連絡先・URL・アプリの外での取引の誘い**（`note`・`sizeLabel`）は、公開のコメントと同じ決まったルール（`comment.ContainsContact`。電話番号・メール・URL・LINE や SNS・直接取引など）で止める → 422 `WANTED_POST_REJECTED`（`fields.note: "contact_info"`、`message` はコメントと同じやさしい文）。AI は使わない。
+- 回数：受付中は 1 人 **5 件**まで → 409 `TOO_MANY_OPEN_POSTS`。新しい投稿は 1 人 1 日（日本時間）**10 件**まで → 429 `RATE_LIMITED`。同時に送られても超えないよう、数えて入れるまでを 1 つのトランザクションで、本人ごとの `pg_advisory_xact_lock` の中で行う。
+- 期限：作ってから **30 日**（`expiresAt`）。
+- 投稿のリクエストの中で（応答の前に。Cloud Run は応答のあと CPU を絞るので goroutine は使わない）：
+  1. 需要ログ：`search_events` に `event_type = 'wanted_post'` を 1 行（demand の `Recorder.RecordWantedPost`。身長・対象がなければ検索と同じくプロフィールから補う。予算は `price_max`。「需要に含めない」の人は書かない。3 秒まで・失敗はログだけ）。
+  2. 「似た服を買った人」へのお知らせ（`wanted_owner`）：下の決まり。失敗はログだけ（投稿は成功させる）。
+- レスポンス：`{ "post": { …上と同じ形… }, "notifiedLabel": "少数" }`。`notifiedLabel` は実際に知らせた人数（k = 3：1〜2 人は「少数」、0 人は `null`）。だれに届いたかは出さない。
+
+**「似た服を買った人」へのお知らせ（`wanted_owner`）の決まり**
+
+| 項目 | 決まり |
+| --- | --- |
+| だれに | このアプリで、投稿の条件に合う服を**買って取引が完了した人**（`transactions.status = 'completed'` の買い手）。カテゴリ：投稿と同じか、その子カテゴリ／色：投稿が色を問わない、または買った服の色が投稿の色のどれか／対象：投稿が「どちらでも」・男女兼用、または買った服が同じ対象か男女兼用 |
+| 除く人 | 投稿した本人、「持っていそうな物」のお知らせをオフにした人（`users.notification_frequency = 'off'`）、今日（日本時間）すでにこの種類のお知らせを受け取った人、この投稿でもう受け取った人 |
+| 上限 | 1 回の投稿で **50 人**まで（新しく受け取った人から）。1 人 1 日 **1 件**まで（`dedupe_key = day:YYYY-MM-DD`）。同じ投稿・同じ人は 1 回（SQL で `payload.postId` を見て除く） |
+| 1 人に 1 件 | 合う服を何着も買った人には、いちばん新しく受け取った 1 着について知らせる |
+| 見出し | 「あなたが前に買った『{買った服のタイトル}』に似た服を探している人がいます（予算 ¥8,000）」（予算がなければ括弧なし） |
+| 本文 | 「探している条件：{label}「{ひとこと}」」 |
+| 開く先 | 買った服のカテゴリ・色・対象・合う身長のまん中を入れた出品フォーム（`/sell?category=…&color=…&gender=…&height=…&from=…`）。売りどき・再出品の PR でワンタップ再出品（`/relist/{itemId}`）に変わる |
+| `payload` | `{ postId, itemId（買った服）, budgetMax }` |
+
+#### `POST /wanted-posts/{postId}/close`（○）→ 200 `{ "post": … }`
+
+- 書いた人だけ。ほかの人の投稿・ない投稿は 404（あるかどうかも教えない）。もう閉じた・期限切れの投稿はそのまま返す（何度押しても同じ）。
+
+#### `GET /users/me/wanted-posts?limit=20&cursor=...`（○）— マイページの「自分の探してます」
+
+- 自分の投稿を、受付中・閉じた・期限切れのすべて、新しい順に。形は上と同じ（`mine: true`）。
+
+#### 出品されたら書いた人に知らせる（`wanted_match`。4.4 の POST・PATCH `/items`）
+
+- **新しく出品されたとき**（`POST /items` で `listed`、または `PATCH /items/{id}` で `standby → listed`）、出品のリクエストの中で、条件の合う受付中の投稿の書き手に「探していた条件の服が出品されました」（本文「『{商品名}』 ¥7,800」、`linkPath` は `/items/{id}`、`payload` は `{ postId, itemId, price }`）。失敗はログだけ（出品は成功させる）。出品中のままの編集・値下げでは送らない。
+- 合う ＝ カテゴリ：投稿が商品と同じか、その親カテゴリ／色：投稿が色を問わない、または商品の色が投稿の色のどれか／対象：どちらかが「どちらでも」・男女兼用、または同じ／身長：投稿に身長がない・商品に幅がない、または投稿の身長が幅 ±2cm に入る／**予算：投稿に予算がない、または商品の価格が予算の上限以下**。出品者本人の投稿は除く。
+- 上限：1 回の出品で **50 人**まで（新しい投稿の人から）。書いた人ごとに 1 件（合う投稿が複数あっても 1 件）。同じ人・同じ商品は 1 回だけ（`dedupe_key = item:{itemId}`。「投稿＋商品ごとに 1 回」より強い）。1 回の SQL で入れる（notification の `NotifyEach` ＝ `CreateNotificationsEach`）。
+
+#### 通知の種類（4.8 に足す）
+
+| type | だれに | 押したとき |
+| --- | --- | --- |
+| `wanted_owner` | 似た服を買った人 | 出品フォーム（売りどき・再出品の PR からワンタップ再出品） |
+| `wanted_match` | 探してますを書いた人 | 商品詳細 |
+
+お知らせ画面の一言：`wanted_owner` は見出しのまま＋「持っていれば、出品してみませんか？」、`wanted_match` は「探していた条件の服が出品されました」＋『商品名』 ¥価格。アイコンは `wanted_owner` がオレンジの炎（需要）、`wanted_match` が虫めがね。

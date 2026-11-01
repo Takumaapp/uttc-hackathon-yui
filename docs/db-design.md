@@ -978,3 +978,40 @@ PK `(comment_id, user_id)`：1 人 1 コメント 1 回。自分のコメント�
 - `GET /api/demand/price-insight` の SQL（db/queries/demand.sql の `PriceInsightBudgets`・`PriceInsightDaily`・`PriceInsightRivals`）：search_events は `search_events_category_created_idx (category_code, created_at)`、items は `items_listed_filter_idx (category_code, color_code, gender_target) WHERE status = 'listed'` を使う。条件の合わせ方は「探している人」（`CountSeekersForCondition`）と同じ。items は demand から読み取り専用で読む（architecture.md の例外）。
 - 値下げのお知らせ：送り先は `ListPriceDropRecipients`（likes・item_saves を `likes_item_idx`・`item_saves_item_idx` で商品ごとに引く。以前の「users を全部なめる」形をやめた。多くても 500 人）。入れるのは notification の `CreateNotificationsBatch`（`unnest` で 1 回の INSERT。`ON CONFLICT (user_id, type, dedupe_key) DO NOTHING`）。
 - `notifications.dedupe_key`（price_drop）：`price_drop:{itemId}:{新しい価格}`（商品＋新しい価格で 1 人 1 件）。前の形（日付）の行はそのまま残り、害はない。
+
+## 追記（2026-11-01）：探してます投稿・ワンタップ再出品（migration 012_wanted_posts_relist）
+
+DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート・ワンタップ再出品）の分を **012 の 1 本**にまとめた。
+
+### wanted_posts（探してます投稿。持ち主は wanted）
+
+| 列 | 型 | 説明 |
+| --- | --- | --- |
+| id | uuid PK | |
+| author_id | uuid → users ON DELETE CASCADE | 書いた人。**API では返さない**（本人かどうかの判定だけに使う） |
+| category_code | text → categories | 子カテゴリか親カテゴリ |
+| color_codes | text[] | 0〜17 色。空 ＝ 色は問わない。マスタにあるかは Go で確かめる（`search_events.color_codes` と同じ考え方） |
+| gender_target | text NULL | mens / womens / unisex。NULL ＝ どちらでも |
+| height_cm | smallint NULL | 100〜230。画面は 5cm のまとまり（155〜180）を選ぶ |
+| size_label | text NULL | 20 文字まで |
+| budget_max | integer NULL | 300〜9,999,999 |
+| note | text | 100 文字まで（連絡先・URL は API で止める） |
+| status | text | open / closed（期限切れは `expires_at` と now() で読むときに決める。行は変えない） |
+| expires_at | timestamptz | 作ってから 30 日 |
+| closed_at | timestamptz NULL | `status = 'closed'` のときだけ（CHECK） |
+| created_at | timestamptz | |
+
+インデックス：`wanted_posts_open_new_idx (created_at DESC, id DESC) WHERE status = 'open'`（一覧の keyset）、`wanted_posts_open_category_idx (category_code, created_at DESC) WHERE status = 'open'`（カテゴリで絞る・出品のときの照合）、`wanted_posts_author_idx (author_id, created_at DESC)`（自分の投稿・1 人 5 件・1 日 10 件の確認）。
+
+### 既存の表への足し算
+
+- **`demand_event_weights` に `('wanted_post', 4, '探してます投稿')`**。既存の重みは変えない。4 にした理由：条件を決め、予算とひとことまで書いて公開する、いちばんはっきりした「欲しい」の合図なので、検索条件の保存・0 件・商品の保存（3）より 1 つ上にした。ただし人数はこれまでどおり 1 人（ビュー `demand_scores_live` は 1 人の中でいちばん強い行動だけを使う）なので、投稿をくり返しても順位を独り占めできない。「探している人」の数（見ただけ以外を数える）にもそのまま入る。
+- **`notifications.type` に `wanted_owner`・`wanted_match`・`sell_timing`**（`sell_timing` は売りどきアラートの PR で使う）。
+- **`items.relisted_from_item_id uuid NULL → items ON DELETE SET NULL`**（ワンタップ再出品の元の商品＝買った商品。売りどき・再出品の PR で使う）。自分自身は指せない（CHECK）。インデックス `items_relisted_from_idx (relisted_from_item_id, seller_id) WHERE relisted_from_item_id IS NOT NULL`（同じ購入品からの再出品がもうあるかを探す）。
+
+### SQL（`db/queries/wanted.sql`）
+
+- 「同じ条件を探している人」（一覧の各投稿に 1 つ）：`search_events` を読み取り専用で見る（例外）。投稿ごとに `search_events_category_created_idx (category_code, created_at)` で 30 日分のそのカテゴリ（と親・子）だけを読む。1 ページ 20 件なので、一覧は 1 回の SQL（相関サブクエリ）。
+- 「似た服を買った人」（`ListLikelyOwnersForWanted`）：`transactions`（完了）・`items`・`users`（お知らせの設定）・`notifications`（今日もう受け取ったか）を読み取り専用で見る。`transactions_buyer_idx`・`notifications_user_created_idx` を使う。
+- 出品のときの照合（`ListWantedPostsMatchingItem`）：受付中の部分インデックスを使う。
+- お知らせはまとめて 1 回の INSERT：notification の `CreateNotificationsEach`（人ごとに見出し・本文・開く先・payload・dedupe_key が違う。`unnest` を並べて 1 行ずつにし、`ON CONFLICT (user_id, type, dedupe_key) DO NOTHING`）。
