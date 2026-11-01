@@ -67,6 +67,7 @@ const (
 // UseSeekers は「探している人」の部品を渡す（main.go）。nil なら seekers・highlight は使えない。
 func (u *Usecase) UseSeekers(repo SeekerRepository) {
 	u.seekers = repo
+	u.usePriceInsight(repo)
 }
 
 // SeekerLabel は「探している人」の言葉。0 人なら nil（タグを出さない）、3 人未満は「少数」（PeopleLabel）。

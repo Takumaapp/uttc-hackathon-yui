@@ -69,6 +69,8 @@ type Usecase struct {
 	now   func() time.Time // テストで時刻を固定できるように
 	// seekers は「探している人」を数える部品（UseSeekers で渡す。nil なら使わない）
 	seekers SeekerRepository
+	// insight は出品フォームの価格のグラフ用（UseSeekers の repo が満たしていれば入る。nil なら空の答え）
+	insight priceInsightReader
 }
 
 func NewUsecase(repo Repository, users Users) *Usecase {

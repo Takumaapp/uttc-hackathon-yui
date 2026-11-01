@@ -98,6 +98,8 @@ export type ItemDetail = {
   isMine: boolean
   /** 探している人（「8人」か「少数」）。いなければ null */
   demandPeopleLabel: string | null
+  /** 値下げしたら通知が届く人（いいね・保存した人。「8人」「少数」）。出品者本人・出品中のときだけ。0 人なら null */
+  priceDropAudienceLabel?: string | null
   // 見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る
   transactionId: string | null
   listedAt: string | null
@@ -385,3 +387,41 @@ export type Seekers = { peopleCount: number | null; peopleLabel: string | null; 
 
 /** PUT /api/items/{itemId}/like */
 export type LikeResponse = { liked: boolean; likeCount: number; countedAsDemand?: boolean }
+
+/** GET /api/demand/price-insight の 1 点（価格と、その価格に予算が届く人。1〜2 人は people = null・label = 「少数」） */
+export type ReachPoint = { price: number; people: number | null; label: string }
+/** 1 日分（過去は people・label、見通しは value も） */
+export type DayPoint = { date: string; people: number | null; value: number | null; label: string }
+export type PriceStrategy = {
+  key: 'fast' | 'balanced' | 'high'
+  label: string
+  price: number
+  reachPeople: number | null
+  reachLabel: string
+  ease: string
+  note: string
+}
+/** GET /api/demand/price-insight（出品フォームの価格のグラフと 3 つの作戦） */
+export type PriceInsight = {
+  peopleCount: number | null
+  peopleLabel: string | null
+  budget: {
+    available: boolean
+    reason?: 'few_people' | 'few_budgets'
+    budgetPeople: number | null
+    center: number | null
+    points: ReachPoint[]
+    entered: ReachPoint | null
+  }
+  outlook: {
+    available: boolean
+    reason?: 'few_people'
+    days: DayPoint[]
+    forecast: DayPoint[]
+    trend?: 'up' | 'flat' | 'down'
+    summary?: string
+    note: string
+  }
+  rivals: { count: number; priceMedian: number | null }
+  strategies: PriceStrategy[]
+}

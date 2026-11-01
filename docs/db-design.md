@@ -904,7 +904,7 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
 - `items.price_negotiation`（`none` = 値下げ交渉を受け付けない / `ok` = 受け付ける。既定は `ok`）と `items.price_negotiation_min`（「〇円まで」の下限。`ok` のときだけ・300〜9,999,999 円）。下限は出品者本人にだけ API で返す。
 - `dm_messages.sender_kind`（`user` / `ai`。既定 `user`）と `dm_messages.escalated_at`（買い手が「出品者本人にも聞く」を押した時刻。`ai` のメッセージだけ）。AI のメッセージの `sender_id` は出品者（出品者の代わりに答えたもの）。未読は「sender_id が自分以外」なので、AI のメッセージは出品者の未読に数えない。AI のメッセージでは既読の時刻（`*_last_read_at`）を進めず、`last_message_at` だけ進める。
 - `ai_jobs.job_type` に `price_suggestion`（価格提案の説明文）と `dm_auto_answer`（DM の自動回答）。価格提案の説明文のキャッシュは `ai_jobs.input->>'cacheKey'`（商品・日本時間の日付・根拠のハッシュ）で探す（部分インデックス `ai_jobs_cache_key_idx`）。新しい表は作らない。
-- `notifications.type` に `price_drop`（いいね・保存した商品の値下げ。dedupe_key = `price_drop:{itemId}:{日本時間の日付}` で 1 人 1 商品 1 日 1 件）と `dm_escalation`（dedupe_key = `dm_escalation:{messageId}`）。
+- `notifications.type` に `price_drop`（いいね・保存した商品の値下げ。dedupe_key = `price_drop:{itemId}:{日本時間の日付}` で 1 人 1 商品 1 日 1 件。2026-11-01 から `price_drop:{itemId}:{新しい価格}`。末尾の追記を参照）と `dm_escalation`（dedupe_key = `dm_escalation:{messageId}`）。
 - 価格提案の材料は ai モジュールが読み取り専用で集める（items・likes・item_saves・item_views・search_events。architecture.md「読み取り専用の JOIN」の例外）。
 
 ## 追記（2026-10-30）：公式の情報をAIで調べる（migration 009）
@@ -971,3 +971,10 @@ PK `(comment_id, user_id)`：1 人 1 コメント 1 回。自分のコメント�
   - 「需要の多い順」の並び替え（`SearchItems` の `demand_people`）と同じ考え方を、集計回（`demand_snapshots`）ではなく生のログに当てたもの。並び替えはこれまでどおり集計回の値（15 分ごと・ジャンルの最大）を使うので、並び順と札の人数がずれることがある（どちらも「探している人」の目安）。
 - **SQL**（`db/queries/demand.sql`）：`CountSeekersForItems`（一覧の商品をまとめて 1 回の SQL。商品ごとに `search_events_category_created_idx (category_code, created_at)` で 30 日分のそのカテゴリだけを読む。N+1 にしない）、`CountSeekersForCondition`（出品フォーム。まだ商品がないので条件を受け取る。予算は 1 人ごとの価格帯のまん中の平均 → その中央値）、`ListMyGenreHints`（ホームのカード用：自分が出品した・買った商品のカテゴリと色。`items`・`transactions` を読み取り専用で見る例外）。`db/queries/item.sql` の `ListFromMySearches`（あなたの検索から生まれた新着。item が `search_events` を読み取り専用で見る例外）と、`ListSellerItems` に `view_count`・`save_count`。
 - **k-匿名性（k = 3）**：正確な人数は DB とサーバーの中だけ。外に出す言葉は `demand.SeekerLabel`（0 人 → 出さない、1〜2 人 → 「少数」、3 人以上 → 「N人」）の 1 か所で決める。予算の中心は「3 人以上」かつ「予算を入れていた人が 3 人以上」のときだけ。誰が探しているかは出さない。
+
+## 追記（2026-11-01）：価格のグラフ・3 つの作戦・値下げのお知らせ（マイグレーションなし）
+
+- **表・インデックスは変えない**（012 は作っていない）。
+- `GET /api/demand/price-insight` の SQL（db/queries/demand.sql の `PriceInsightBudgets`・`PriceInsightDaily`・`PriceInsightRivals`）：search_events は `search_events_category_created_idx (category_code, created_at)`、items は `items_listed_filter_idx (category_code, color_code, gender_target) WHERE status = 'listed'` を使う。条件の合わせ方は「探している人」（`CountSeekersForCondition`）と同じ。items は demand から読み取り専用で読む（architecture.md の例外）。
+- 値下げのお知らせ：送り先は `ListPriceDropRecipients`（likes・item_saves を `likes_item_idx`・`item_saves_item_idx` で商品ごとに引く。以前の「users を全部なめる」形をやめた。多くても 500 人）。入れるのは notification の `CreateNotificationsBatch`（`unnest` で 1 回の INSERT。`ON CONFLICT (user_id, type, dedupe_key) DO NOTHING`）。
+- `notifications.dedupe_key`（price_drop）：`price_drop:{itemId}:{新しい価格}`（商品＋新しい価格で 1 人 1 件）。前の形（日付）の行はそのまま残り、害はない。

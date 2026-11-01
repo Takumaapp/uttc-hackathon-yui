@@ -140,3 +140,54 @@ func TestDBListWithNamesAndMarkRead(t *testing.T) {
 		t.Errorf("buyer unread = %d", n)
 	}
 }
+
+// NotifyMany：1 回の SQL で人ごとの見出しで入り、同じ dedupe_key はくり返しても増えない。
+func TestDBNotifyManyDedupe(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var ids []uuid.UUID
+	for range 2 {
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO users (firebase_uid, display_name) VALUES ($1, 'batch') RETURNING id`,
+			"dbtest-"+uuid.NewString()).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM notifications WHERE user_id = ANY($1)`, ids)
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = ANY($1)`, ids)
+	})
+	w := NewWriter(pool)
+	b := Batch{
+		Type:       TypePriceDrop,
+		Recipients: []Recipient{{UserID: ids[0], Title: "保存した商品が値下げされました"}, {UserID: ids[1], Title: "いいねした商品が値下げされました"}},
+		Body:       "「黒」が ¥5,000 → ¥4,000 になりました",
+		LinkPath:   "/items/x",
+		Payload:    map[string]any{"oldPrice": 5000, "newPrice": 4000},
+		DedupeKey:  "price_drop:x:4000",
+	}
+	if n, err := w.NotifyMany(ctx, b); err != nil || n != 2 {
+		t.Fatalf("first batch: %d %v", n, err)
+	}
+	if n, err := w.NotifyMany(ctx, b); err != nil || n != 0 {
+		t.Fatalf("dedupe: %d %v", n, err)
+	}
+	b.DedupeKey = "price_drop:x:3500"
+	if n, err := w.NotifyMany(ctx, b); err != nil || n != 2 {
+		t.Fatalf("new price: %d %v", n, err)
+	}
+	var title string
+	if err := pool.QueryRow(ctx, `SELECT title FROM notifications WHERE user_id = $1 LIMIT 1`, ids[1]).Scan(&title); err != nil ||
+		title != "いいねした商品が値下げされました" {
+		t.Errorf("title per recipient: %q %v", title, err)
+	}
+}

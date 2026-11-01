@@ -114,6 +114,30 @@ func (q *Queries) CountLikes(ctx context.Context, itemID uuid.UUID) (int32, erro
 	return column_1, err
 }
 
+const countPriceDropRecipients = `-- name: CountPriceDropRecipients :one
+WITH reacted AS (
+    SELECT l.user_id AS rid FROM likes l WHERE l.item_id = $2
+    UNION
+    SELECT s.user_id AS rid FROM item_saves s WHERE s.item_id = $2
+)
+SELECT count(*)::integer AS people
+FROM reacted r
+WHERE r.rid <> $1::uuid
+`
+
+type CountPriceDropRecipientsParams struct {
+	SellerID uuid.UUID
+	ItemID   uuid.UUID
+}
+
+// 編集画面の「値下げすると、いいね・保存した ○人にお知らせが届きます」の人数（出品者本人は除く。2026-11-01）。
+func (q *Queries) CountPriceDropRecipients(ctx context.Context, arg CountPriceDropRecipientsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countPriceDropRecipients, arg.SellerID, arg.ItemID)
+	var people int32
+	err := row.Scan(&people)
+	return people, err
+}
+
 const createMedia = `-- name: CreateMedia :exec
 
 INSERT INTO item_media (id, owner_id, media_type, storage_path, content_type, size_bytes, duration_sec)
@@ -610,7 +634,7 @@ WHERE i.status = 'listed'
         AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
              OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2))
 ORDER BY i.listed_at DESC, i.id DESC
-LIMIT $2::integer
+LIMIT $2
 `
 
 type ListFromMySearchesParams struct {
@@ -742,17 +766,25 @@ func (q *Queries) ListMaterials(ctx context.Context) ([]ListMaterialsRow, error)
 }
 
 const listPriceDropRecipients = `-- name: ListPriceDropRecipients :many
-SELECT us.id AS user_id,
-       EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = $1 AND s.user_id = us.id) AS saved
-FROM users us
-WHERE us.id <> $2
-  AND (EXISTS (SELECT 1 FROM likes l WHERE l.item_id = $1 AND l.user_id = us.id)
-       OR EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = $1 AND s.user_id = us.id))
+WITH reacted AS (
+    SELECT l.user_id AS rid, false AS is_saved, l.created_at AS reacted_at FROM likes l
+    WHERE l.item_id = $3
+    UNION ALL
+    SELECT s.user_id AS rid, true AS is_saved, s.created_at AS reacted_at FROM item_saves s
+    WHERE s.item_id = $3
+)
+SELECT r.rid::uuid AS user_id, bool_or(r.is_saved)::boolean AS saved
+FROM reacted r
+WHERE r.rid <> $1::uuid
+GROUP BY r.rid
+ORDER BY bool_or(r.is_saved) DESC, max(r.reacted_at) DESC, r.rid
+LIMIT $2::integer
 `
 
 type ListPriceDropRecipientsParams struct {
-	ItemID   uuid.UUID
 	SellerID uuid.UUID
+	RowLimit int32
+	ItemID   uuid.UUID
 }
 
 type ListPriceDropRecipientsRow struct {
@@ -761,9 +793,10 @@ type ListPriceDropRecipientsRow struct {
 }
 
 // 値下げの通知を送る人：この商品をいいね・保存した人（出品者本人は除く）。saved は保存した人か（通知の文面を変える）。
-// users を読むのは「読み取り専用」の例外（architecture.md）。likes・item_saves は item の持ち物。
+// 多すぎるときは row_limit 人まで（保存した人 → 新しくいいね・保存した人 を先に。2026-11-01）。
+// likes・item_saves は item の持ち物。likes_item_idx・item_saves_item_idx で商品ごとに引く（users を全部なめない）。
 func (q *Queries) ListPriceDropRecipients(ctx context.Context, arg ListPriceDropRecipientsParams) ([]ListPriceDropRecipientsRow, error) {
-	rows, err := q.db.Query(ctx, listPriceDropRecipients, arg.ItemID, arg.SellerID)
+	rows, err := q.db.Query(ctx, listPriceDropRecipients, arg.SellerID, arg.RowLimit, arg.ItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -806,7 +839,7 @@ WHERE i.hidden_at IS NULL
   AND ($2::uuid IS NULL
        OR (r.reacted_at, i.id) < ($3::timestamptz, $2::uuid))
 ORDER BY r.reacted_at DESC, i.id DESC
-LIMIT $4::integer
+LIMIT $4
 `
 
 type ListReactedItemsParams struct {
@@ -890,7 +923,7 @@ WHERE i.seller_id = $1
   AND ($3::uuid IS NULL
        OR (i.created_at, i.id) < ($4::timestamptz, $3::uuid))
 ORDER BY i.created_at DESC, i.id DESC
-LIMIT $5::integer
+LIMIT $5
 `
 
 type ListSellerItemsParams struct {
@@ -999,7 +1032,7 @@ WHERE $1::uuid IS NULL
    OR (f.match_score, f.listed_at, f.id)
       < ($2::integer, $3::timestamptz, $1::uuid)
 ORDER BY f.match_score DESC, f.listed_at DESC, f.id DESC
-LIMIT $4::integer
+LIMIT $4
 `
 
 type ListVideoFeedParams struct {
@@ -1344,7 +1377,7 @@ ORDER BY
     CASE WHEN $2::text = 'rec'        THEN m.rec_score END DESC,
     CASE WHEN $2::text = 'new'        THEN m.listed_at END DESC,
     m.id DESC
-LIMIT $9::integer
+LIMIT $9
 `
 
 type SearchItemsParams struct {

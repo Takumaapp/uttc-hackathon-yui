@@ -539,9 +539,9 @@ func (r *PostgresRepository) ListReacted(ctx context.Context, kind string, userI
 	return items, nil
 }
 
-// PriceDropRecipients は値下げを知らせる人（この商品をいいね・保存した人。出品者本人は除く）。
-func (r *PostgresRepository) PriceDropRecipients(ctx context.Context, itemID, sellerID uuid.UUID) ([]PriceDropRecipient, error) {
-	rows, err := r.q.ListPriceDropRecipients(ctx, itemdb.ListPriceDropRecipientsParams{ItemID: itemID, SellerID: sellerID})
+// PriceDropRecipients は値下げを知らせる人（この商品をいいね・保存した人。出品者本人は除く。多くても limit 人）。
+func (r *PostgresRepository) PriceDropRecipients(ctx context.Context, itemID, sellerID uuid.UUID, limit int) ([]PriceDropRecipient, error) {
+	rows, err := r.q.ListPriceDropRecipients(ctx, itemdb.ListPriceDropRecipientsParams{ItemID: itemID, SellerID: sellerID, RowLimit: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +550,12 @@ func (r *PostgresRepository) PriceDropRecipients(ctx context.Context, itemID, se
 		out = append(out, PriceDropRecipient{UserID: row.UserID, Saved: row.Saved})
 	}
 	return out, nil
+}
+
+// PriceDropAudience は、この商品をいいね・保存した人の数（出品者本人は除く）。
+func (r *PostgresRepository) PriceDropAudience(ctx context.Context, itemID, sellerID uuid.UUID) (int, error) {
+	n, err := r.q.CountPriceDropRecipients(ctx, itemdb.CountPriceDropRecipientsParams{ItemID: itemID, SellerID: sellerID})
+	return int(n), err
 }
 
 // VideoFeed は動画フィードを読む（GET /api/feed/videos）。

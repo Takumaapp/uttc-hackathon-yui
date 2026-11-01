@@ -106,15 +106,8 @@ func parseRankingFilter(q url.Values) (RankingFilter, httpx.FieldErrors) {
 	return f, errs
 }
 
-// Seekers は GET /api/demand/seekers?category=&color=&gender=&heightMin=&heightMax=（出品フォームの
-// 「この条件を探している人 ○人／予算の中心 ¥○」）。RequireAuth の後ろで動く。自分の行動は数えない。
-func (h *Handler) Seekers(w http.ResponseWriter, r *http.Request) {
-	uid, ok := auth.UID(r.Context())
-	if !ok {
-		writeError(w, r, ErrLoginRequired)
-		return
-	}
-	q := r.URL.Query()
+// parseSeekerCondition は出品フォームの条件（category は必須、color・gender・heightMin・heightMax は省略できる）。
+func parseSeekerCondition(q url.Values) (SeekerCondition, httpx.FieldErrors) {
 	errs := httpx.FieldErrors{}
 	c := SeekerCondition{GenderTarget: "unisex"}
 	if cat := httpx.QueryString(q, "category", errs); cat != nil {
@@ -131,6 +124,18 @@ func (h *Handler) Seekers(w http.ResponseWriter, r *http.Request) {
 	if c.FitHeightMin != nil && c.FitHeightMax != nil && *c.FitHeightMin > *c.FitHeightMax {
 		errs["heightMax"] = "invalid"
 	}
+	return c, errs
+}
+
+// Seekers は GET /api/demand/seekers?category=&color=&gender=&heightMin=&heightMax=（出品フォームの
+// 「この条件を探している人 ○人／予算の中心 ¥○」）。RequireAuth の後ろで動く。自分の行動は数えない。
+func (h *Handler) Seekers(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeError(w, r, ErrLoginRequired)
+		return
+	}
+	c, errs := parseSeekerCondition(r.URL.Query())
 	if len(errs) > 0 {
 		httpx.WriteValidationError(w, errs)
 		return
@@ -151,6 +156,30 @@ func (h *Handler) Highlight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.uc.Highlight(r.Context(), uid)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+// PriceInsight は GET /api/demand/price-insight?category=&color=&gender=&heightMin=&heightMax=&price=
+// （出品フォームの価格のグラフと 3 つの作戦。2026-11-01）。条件は Seekers と同じ。RequireAuth の後ろで動く。
+// 自分の行動・自分の出品は数えない。price（300〜9,999,999）は入れた価格で、送れば「¥X なら ○人に届く」を返す。
+func (h *Handler) PriceInsight(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeError(w, r, ErrLoginRequired)
+		return
+	}
+	q := r.URL.Query()
+	c, errs := parseSeekerCondition(q)
+	price := httpx.QueryInt(q, "price", 300, 9999999, errs)
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	result, err := h.uc.PriceInsight(r.Context(), uid, c, price)
 	if err != nil {
 		writeError(w, r, err)
 		return

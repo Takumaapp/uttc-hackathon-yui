@@ -269,3 +269,77 @@ SELECT i.category_code, i.color_code
 FROM transactions t
 JOIN items i ON i.id = t.item_id
 WHERE t.buyer_id = sqlc.arg(user_id);
+
+-- =========================================================
+-- 出品フォームの価格のグラフと 3 つの作戦（GET /api/demand/price-insight。2026-11-01）
+-- 条件の合わせ方は CountSeekersForCondition と同じ（見ただけの行動は数えない・自分の行動は数えない）。
+-- 数字はすべてここ（SQL）と Go で作る。Gemini は使わない。外に出す前に demand.toPriceInsight で 3 人未満を隠す。
+-- インデックス：search_events_category_created_idx (category_code, created_at)、items_listed_filter_idx。
+-- =========================================================
+
+-- name: PriceInsightBudgets :one
+-- 探している人の数と、1 人ごとの予算（CountSeekersForCondition と同じ「1 人 1 つ」の予算。小さい順）。
+-- 予算の並びは Go で百分位・「¥X なら何人に届くか」を出すためだけに使い、そのまま外には出さない。
+WITH per_user AS (
+    SELECT
+        e.user_id,
+        avg(CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL
+                 THEN (e.price_min + e.price_max) / 2.0
+                 ELSE COALESCE(e.price_max, e.price_min) END) AS budget
+    FROM search_events e
+    WHERE e.created_at >= now() - interval '30 days'
+      AND e.event_type <> 'view'
+      AND e.category_code IN (sqlc.arg(category_code)::text,
+                              (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
+      AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+      AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+      AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
+           OR e.gender_target = sqlc.arg(gender_target)::text)
+      AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
+           OR e.height_bucket BETWEEN sqlc.narg(fit_min)::integer - 2 AND sqlc.narg(fit_max)::integer + 2)
+    GROUP BY e.user_id
+)
+SELECT
+    count(*)::integer AS people,
+    COALESCE(array_agg(round(budget)::integer ORDER BY budget) FILTER (WHERE budget IS NOT NULL),
+             '{}')::integer[] AS budgets
+FROM per_user;
+
+-- name: PriceInsightDaily :many
+-- 直近 14 日（日本時間の日付。今日を含む）の、日ごとの探している人（その日に 1 回以上探した人の数）。
+-- 人がいない日は行がない（Go で 0 を入れる）。
+SELECT
+    (e.created_at AT TIME ZONE 'Asia/Tokyo')::date AS day,
+    count(DISTINCT e.user_id)::integer AS people
+FROM search_events e
+WHERE e.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') - interval '13 days') AT TIME ZONE 'Asia/Tokyo'
+  AND e.event_type <> 'view'
+  AND e.category_code IN (sqlc.arg(category_code)::text,
+                          (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
+  AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+  AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
+       OR e.gender_target = sqlc.arg(gender_target)::text)
+  AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
+       OR e.height_bucket BETWEEN sqlc.narg(fit_min)::integer - 2 AND sqlc.narg(fit_max)::integer + 2)
+GROUP BY 1
+ORDER BY 1;
+
+-- name: PriceInsightRivals :one
+-- いま出品中の似た商品（ライバル）の数と価格の中央値。カテゴリ・色が同じ（色の指定がなければ色は問わない）、
+-- 対象が合う、合う身長の幅が重なる（±2cm。どちらかに幅がなければ重なるとみなす）。自分の出品は数えない。
+-- items は item の表なので、読み取り専用の JOIN の例外（architecture.md）。出品中の商品の価格はもともと公開の情報。
+SELECT
+    count(*)::integer AS items,
+    COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY i.price)::numeric), 0)::integer AS price_median
+FROM items i
+WHERE i.status = 'listed'
+  AND i.hidden_at IS NULL
+  AND i.price IS NOT NULL
+  AND i.category_code = sqlc.arg(category_code)::text
+  AND i.seller_id <> sqlc.arg(exclude_user_id)::uuid
+  AND (sqlc.narg(color_code)::text IS NULL OR i.color_code = sqlc.narg(color_code)::text)
+  AND (i.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
+       OR i.gender_target = sqlc.arg(gender_target)::text)
+  AND (i.fit_height_min IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
+       OR (i.fit_height_min <= sqlc.narg(fit_max)::integer + 2 AND i.fit_height_max >= sqlc.narg(fit_min)::integer - 2));

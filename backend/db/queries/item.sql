@@ -156,7 +156,7 @@ ORDER BY
     CASE WHEN sqlc.arg(sort)::text = 'rec'        THEN m.rec_score END DESC,
     CASE WHEN sqlc.arg(sort)::text = 'new'        THEN m.listed_at END DESC,
     m.id DESC
-LIMIT sqlc.arg(row_limit)::integer;
+LIMIT sqlc.arg(row_limit);
 
 -- =========================================================
 -- マスタ（GET /api/categories・/colors・/materials と、出品の入力チェック）
@@ -311,13 +311,32 @@ WHERE id = sqlc.arg(id);
 
 -- name: ListPriceDropRecipients :many
 -- 値下げの通知を送る人：この商品をいいね・保存した人（出品者本人は除く）。saved は保存した人か（通知の文面を変える）。
--- users を読むのは「読み取り専用」の例外（architecture.md）。likes・item_saves は item の持ち物。
-SELECT us.id AS user_id,
-       EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = sqlc.arg(item_id) AND s.user_id = us.id) AS saved
-FROM users us
-WHERE us.id <> sqlc.arg(seller_id)
-  AND (EXISTS (SELECT 1 FROM likes l WHERE l.item_id = sqlc.arg(item_id) AND l.user_id = us.id)
-       OR EXISTS (SELECT 1 FROM item_saves s WHERE s.item_id = sqlc.arg(item_id) AND s.user_id = us.id));
+-- 多すぎるときは row_limit 人まで（保存した人 → 新しくいいね・保存した人 を先に。2026-11-01）。
+-- likes・item_saves は item の持ち物。likes_item_idx・item_saves_item_idx で商品ごとに引く（users を全部なめない）。
+WITH reacted AS (
+    SELECT l.user_id AS rid, false AS is_saved, l.created_at AS reacted_at FROM likes l
+    WHERE l.item_id = sqlc.arg(item_id)
+    UNION ALL
+    SELECT s.user_id AS rid, true AS is_saved, s.created_at AS reacted_at FROM item_saves s
+    WHERE s.item_id = sqlc.arg(item_id)
+)
+SELECT r.rid::uuid AS user_id, bool_or(r.is_saved)::boolean AS saved
+FROM reacted r
+WHERE r.rid <> sqlc.arg(seller_id)::uuid
+GROUP BY r.rid
+ORDER BY bool_or(r.is_saved) DESC, max(r.reacted_at) DESC, r.rid
+LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: CountPriceDropRecipients :one
+-- 編集画面の「値下げすると、いいね・保存した ○人にお知らせが届きます」の人数（出品者本人は除く。2026-11-01）。
+WITH reacted AS (
+    SELECT l.user_id AS rid FROM likes l WHERE l.item_id = sqlc.arg(item_id)
+    UNION
+    SELECT s.user_id AS rid FROM item_saves s WHERE s.item_id = sqlc.arg(item_id)
+)
+SELECT count(*)::integer AS people
+FROM reacted r
+WHERE r.rid <> sqlc.arg(seller_id)::uuid;
 
 -- name: GetItemHistory :one
 -- 削除の前に、取引・DM が残っていないかを見る（読み取り専用の EXISTS の例外。architecture.md）。
@@ -358,7 +377,7 @@ WHERE i.seller_id = sqlc.arg(seller_id)
   AND (sqlc.narg(cursor_id)::uuid IS NULL
        OR (i.created_at, i.id) < (sqlc.narg(cursor_created_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
 ORDER BY i.created_at DESC, i.id DESC
-LIMIT sqlc.arg(row_limit)::integer;
+LIMIT sqlc.arg(row_limit);
 
 -- name: MarkItemSold :one
 -- 購入（POST /api/items/{itemId}/purchase）。transaction の usecase が始めた DB トランザクションの中で呼ばれる
@@ -456,7 +475,7 @@ WHERE i.hidden_at IS NULL
   AND (sqlc.narg(cursor_id)::uuid IS NULL
        OR (r.reacted_at, i.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
 ORDER BY r.reacted_at DESC, i.id DESC
-LIMIT sqlc.arg(row_limit)::integer;
+LIMIT sqlc.arg(row_limit);
 
 -- name: ListVideoFeed :many
 -- 動画フィード（GET /api/feed/videos。ホームの「動画で探す」）。出品中で動画のある商品だけ。見ている人の出品は出さない。
@@ -509,7 +528,7 @@ WHERE sqlc.narg(cursor_id)::uuid IS NULL
    OR (f.match_score, f.listed_at, f.id)
       < (sqlc.narg(cursor_score)::integer, sqlc.narg(cursor_listed_at)::timestamptz, sqlc.narg(cursor_id)::uuid)
 ORDER BY f.match_score DESC, f.listed_at DESC, f.id DESC
-LIMIT sqlc.arg(row_limit)::integer;
+LIMIT sqlc.arg(row_limit);
 
 -- name: ListFromMySearches :many
 -- あなたの検索から生まれた新着（GET /api/feed/from-my-searches。ホーム）。
@@ -548,4 +567,4 @@ WHERE i.status = 'listed'
         AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
              OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2))
 ORDER BY i.listed_at DESC, i.id DESC
-LIMIT sqlc.arg(row_limit)::integer;
+LIMIT sqlc.arg(row_limit);

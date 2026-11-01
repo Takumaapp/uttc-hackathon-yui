@@ -185,6 +185,7 @@ func run() error {
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))
 	mux.Handle("GET /api/users/me/demand-highlight", requireAuth(http.HandlerFunc(demandHandler.Highlight)))
 	mux.Handle("GET /api/demand/seekers", requireAuth(http.HandlerFunc(demandHandler.Seekers)))
+	mux.Handle("GET /api/demand/price-insight", requireAuth(http.HandlerFunc(demandHandler.PriceInsight)))
 	mux.Handle("GET /api/feed/from-my-searches", requireAuth(http.HandlerFunc(itemHandler.FromMySearches)))
 	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))
 	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）

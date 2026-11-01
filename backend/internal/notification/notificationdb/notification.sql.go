@@ -57,6 +57,42 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 	return err
 }
 
+const createNotificationsBatch = `-- name: CreateNotificationsBatch :execrows
+INSERT INTO notifications (user_id, type, title, body, link_path, payload, dedupe_key)
+SELECT r.user_id, $1, r.title, $2, $3, $4, $5
+FROM (SELECT unnest($6::uuid[]) AS user_id, unnest($7::text[]) AS title) r
+ON CONFLICT (user_id, type, dedupe_key) DO NOTHING
+`
+
+type CreateNotificationsBatchParams struct {
+	Type      string
+	Body      string
+	LinkPath  *string
+	Payload   []byte
+	DedupeKey *string
+	UserIds   []uuid.UUID
+	Titles    []string
+}
+
+// 同じ内容の通知を、たくさんの人にまとめて 1 回の SQL で入れる（値下げの通知。2026-11-01）。
+// 見出し（title）だけは人ごとに変えられる（「いいねした…」「保存した…」）。user_ids と titles は同じ長さで同じ順。
+// 同じ (user_id, type, dedupe_key) がすでにあれば、その人の分は入れない。入った件数を返す。
+func (q *Queries) CreateNotificationsBatch(ctx context.Context, arg CreateNotificationsBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createNotificationsBatch,
+		arg.Type,
+		arg.Body,
+		arg.LinkPath,
+		arg.Payload,
+		arg.DedupeKey,
+		arg.UserIds,
+		arg.Titles,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listNotifications = `-- name: ListNotifications :many
 SELECT
     n.id, n.type, n.title, n.body, n.link_path, n.payload, n.dedupe_key, n.read_at, n.created_at,

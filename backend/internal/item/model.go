@@ -264,7 +264,10 @@ type Detail struct {
 	SavedByMe           bool          `json:"savedByMe"` // 保存（ブックマーク）は本人にしか見えないので数は出さない
 	// DemandPeopleLabel は探している人（「8人」「少数」。いなければ null。2026-11-01）
 	DemandPeopleLabel *string `json:"demandPeopleLabel"`
-	IsMine            bool    `json:"isMine"`
+	// PriceDropAudienceLabel は、値下げしたら通知が届く人（いいね・保存した人。出品者は除く）の「8人」「少数」。
+	// 出品者本人・出品中のときだけ入る（ほかは null。0 人も null）。2026-11-01
+	PriceDropAudienceLabel *string `json:"priceDropAudienceLabel"`
+	IsMine                 bool    `json:"isMine"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
 	TransactionID *uuid.UUID `json:"transactionId"`
 	ListedAt      *time.Time `json:"listedAt"`
