@@ -213,7 +213,7 @@
 - カテゴリ・色・素材・対象・身長は「絞り込み ＋ キーワードの正規化結果」から埋める（キーワードから読み取った分は、画面で選んでいない項目だけ）。身長が絞り込みにもキーワードにもなければ本人のプロフィール（`height_source = profile`）、対象がなければ本人の性別（男性→`mens`、女性→`womens`、それ以外は空）から補う。
 - いいね・保存・閲覧は、その商品のカテゴリ・色・素材・対象で記録する。身長は「本人の身長が商品の合う身長の幅に入る（または幅がない）なら本人の身長（`profile`）、入らないなら幅のまん中（`item`）」。
 - **フィードからのいいね・保存**（`source: "feed"`）は、同じ人が過去 30 日に**同じカテゴリ・同じ色の別の商品**にもいいね・保存・詳細の閲覧をしていたときだけ数える（requirements.md 5 章「いいねの扱い」の簡単な版。画像の近さで見る「見た目の需要」は段階3）。いいね自体は成功する。
-- 記録は**応答を返したあと**に別の処理で行い（3 秒で打ち切り）、失敗してもログに出すだけ。検索・いいねを遅くしたり失敗させたりしない。
+- 記録は**応答を返す前に**同じリクエストの中で行い（3 秒で打ち切り）、失敗してもログに出すだけ。検索・いいねを失敗させない（Cloud Run は応答のあと CPU を絞るので、応答のあとの goroutine では書かない）。
 
 ---
 
@@ -439,7 +439,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 | `rec` | おすすめ順。点数 =「体に合う 1.0（見ている人の身長が合う身長の幅に入る）」＋「対象が合う 0.5」＋「需要 0〜1.5（20 人で頭打ち）」＋「新しさ 0〜1.0（14 日で半分）」。需要の重みを新しさより大きくして、**需要がある古い商品を埋もれさせない**（requirements.md「並び替え」）。未ログインなら体の分はなし | 点数（小数 6 桁の文字列）・ID・`asOf` |
 
 - `demand`・`rec` の点数は計算で出す値なので、1 ページ目を読んだ時刻（`asOf`）をカーソルに入れ、2 ページ目以降も同じ時刻・同じ集計回（`asOf` 以前でいちばん新しい回）で計算する。こうすると、途中で集計が更新されても・時間がたっても、ページの間で点数が変わらず、抜けや重複が出ない。いいね数・閲覧数は（いままでの `likes` と同じく）ページの間で変わることがあり、そのときは多少ずれる。
-- 正確な人数は一覧に出さない。`sort=demand` のときだけ、各商品に `"demandPeopleLabel": "8人"`（3 人未満は `"少数"`、探している人がいなければ項目ごと省く）を付ける。言葉にするのは demand の `PeopleLabel` の 1 か所だけ（画面の「探している人 N人」チップ用。需要のフロントの PR で追加）。
+- 正確な人数は一覧に出さない。**2026-11-01 からはどの並び順でも**（以前は `sort=demand` のときだけ）、各商品に `"demandPeopleLabel": "8人"`（3 人未満は `"少数"`、探している人がいなければ項目ごと省く）を付ける。言葉にするのは demand の `PeopleLabel` の 1 か所だけ（画面の「探している人 N人」チップ用。需要のフロントの PR で追加）。
 
 ```json
 // レスポンス 200
@@ -500,7 +500,7 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 `status` を省くと全部（非表示を除く）。作った順（新しい順）。`limit`（既定 20・最大 50）・`cursor` で続きを読む。
 
-レスポンス：`{ "items": [ItemSummary + "demandPeopleLabel" + "createdAt"], "nextCursor": null }`（スタンバイ品は `price`・`listedAt` が null のことがある。`demandPeopleLabel` はいまは null で、需要の PR で入れる）
+レスポンス：`{ "items": [ItemSummary + "demandPeopleLabel" + "createdAt"], "nextCursor": null }`（スタンバイ品は `price`・`listedAt` が null のことがある。2026-11-01 から `demandPeopleLabel`（探している人。いなければ null）と、出品者本人にだけ `viewCount`・`saveCount` が入る）
 
 #### `GET /items/{itemId}/demand` — この商品を探している人（出品者だけ）
 
@@ -1127,3 +1127,45 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 #### 値下げのお願い（2026-10-31 見直し）
 
 専用の「値下げをお願いする」ボタンは**作らない**（オーナー決定）。公開のコメントでの値下げのお願いは、どの商品でも投稿の前のチェックで止める。値下げ交渉を受け付けない商品は「受け付けない設定です」、相談できる商品は「出品者へのメッセージ（DM。非公開）で相談して」と出し、画面はメッセージの画面へのリンクを出す（DM の AI は「〇円まで」より低い希望をすでに断れる）。
+
+## 追記（2026-11-01）：需要の見える化
+
+「探している人」の数え方は db-design.md の追記（2026-11-01）。言葉にするのは demand の `SeekerLabel` だけ（0 人 → 出さない／null、1〜2 人 → `"少数"`、3 人以上 → `"8人"`）。正確な人数・誰が探しているかは、どの API でも出さない。数えるのは 1 回の SQL で、一覧でも商品ごとに SQL を投げない。
+
+**既存の API に足した項目**
+
+| API | 足した項目 |
+| --- | --- |
+| `GET /items`・`GET /users/me/likes`・`GET /users/me/saved-items` | 各商品に `demandPeopleLabel`（いなければ省く）。どの並び順でも |
+| `GET /items/{itemId}` | `demandPeopleLabel`（いなければ null） |
+| `GET /feed/videos` | 各動画に `demandPeopleLabel`（いなければ null） |
+| `GET /users/me/items` | `demandPeopleLabel`、`viewCount`（見た人の数）、`saveCount`（保存した人の数）。出品者本人の一覧なので数を出してよい |
+| `PUT /items/{itemId}/like` | `countedAsDemand`：このいいねを需要として数えたか（新しいいいねで、需要ログを書けたとき）。画面はこれが true のときだけ「需要として数えます」と出す |
+
+#### `GET /users/me/demand-highlight`（○）— ホームの「今週のあなた向けの需要」
+
+最新の集計回の 3 人以上のジャンルから 1 つ選ぶ（選び方は requirements.md の決定事項 2026-11-01）。なければ `{ "genre": null }`（画面はカードを出さない）。
+
+```json
+{ "genre": { "...": "DemandGenre" },
+  "message": "12人が『ネイビーのジャケット 170cm前後・メンズ』を探しています",
+  "reason": "history" }   // history（出品・購入に近い）/ body（身長・好みに合う）/ top（いちばん多い）
+```
+
+#### `GET /demand/seekers?category=jacket&color=navy&gender=mens&heightMin=165&heightMax=175`（○）— 出品フォームの「この条件を探している人」
+
+`category` は必須。`gender` は省くと `unisex`。`heightMin`・`heightMax` は 100〜230（両方あるときだけ身長で絞る）。**自分の行動は数えない**。
+
+```json
+{ "peopleCount": 7, "peopleLabel": "7人", "budgetCenter": 5000 }
+// 3 人未満：{ "peopleCount": null, "peopleLabel": "少数", "budgetCenter": null }
+// 0 人　　：{ "peopleCount": null, "peopleLabel": null,  "budgetCenter": null }
+```
+
+`budgetCenter` は 3 人以上で、かつ予算（価格帯）を入れていた人が 3 人以上のときだけ（500 円単位）。エラー：400（`category` がない・数字が範囲外）、401、403（未登録）。
+
+#### `GET /feed/from-my-searches`（○）— 作った（形を簡単にした）
+
+自分の過去 30 日の検索・0 件・検索条件の保存の条件（db-design.md の「当てはまる」と同じ決まり）に合い、**その検索のあとに出品された**出品中の他人の商品を、新しい順に最大 20 件。レスポンスは `{ "items": [ItemSummary], "nextCursor": null }`（4.4 の案の `becauseOf` はまだ付けない。続きの読み込みもなし）。「需要に含めない」の人は需要ログがないので空。
+
+**記録のきまりは変えていない**：需要ログは今までどおり応答を返す**前に**同じリクエストの中で書く（Cloud Run は応答のあと CPU を絞るため、応答のあとの goroutine は使わない）。重み（`demand_event_weights`）も変えていない。Gemini は使わない。
