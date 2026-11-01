@@ -192,3 +192,28 @@ func deref[T any](p *T) any {
 	}
 	return *p
 }
+
+func TestRecordWantedPost(t *testing.T) {
+	taro := newUser("taro", ptr(172), user.GenderMale, false)
+	hana := newUser("hana", nil, user.GenderFemale, true) // 需要に含めない
+	repo := &fakeRecorderRepo{}
+	r := NewRecorder(repo, fakeUsers{taro.ID: taro, hana.ID: hana})
+
+	ok, err := r.RecordWantedPost(context.Background(), WantedEvent{
+		UserID: taro.ID, CategoryCode: "jacket", ColorCodes: []string{"black"}, BudgetMax: ptr(8000),
+	})
+	if err != nil || !ok || len(repo.rows) != 1 {
+		t.Fatalf("ok=%v err=%v rows=%d", ok, err, len(repo.rows))
+	}
+	row := repo.rows[0]
+	if row.EventType != EventWantedPost || *row.CategoryCode != "jacket" || *row.PriceMax != 8000 || row.PriceMin != nil {
+		t.Errorf("row = %+v", row)
+	}
+	// 身長・対象は検索と同じくプロフィールから補う
+	if *row.HeightBucket != 170 || *row.HeightSource != heightFromProfile || *row.GenderTarget != "mens" {
+		t.Errorf("height/gender = %v %v %v", *row.HeightBucket, *row.HeightSource, *row.GenderTarget)
+	}
+	if ok, _ := r.RecordWantedPost(context.Background(), WantedEvent{UserID: hana.ID, CategoryCode: "skirt"}); ok || len(repo.rows) != 1 {
+		t.Errorf("opt-out user was recorded")
+	}
+}
