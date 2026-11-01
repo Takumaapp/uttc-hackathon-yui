@@ -99,4 +99,20 @@ func TestCountSeekersOnDB(t *testing.T) {
 	if err != nil || mine != 2 {
 		t.Fatalf("テストの前提: %d %v", mine, err)
 	}
+
+	// 見ただけ（view）の人は「探している人」に数えない
+	viewer := seedUsers(t, pool, 1)[0]
+	if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type, category_code, color_codes,
+		height_bucket, height_source, gender_target) VALUES ($1, 'view', 'jacket', '{navy}', 230, 'filter', 'mens')`,
+		viewer); err != nil {
+		t.Fatal(err)
+	}
+	after, err := repo.CountSeekersForCondition(ctx, SeekerCondition{CategoryCode: "jacket", ColorCode: &navy,
+		GenderTarget: "mens", FitHeightMin: &minH, FitHeightMax: &maxH}, ids[4])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.People != got.People {
+		t.Fatalf("閲覧だけの人が数えられた: before=%d after=%d", got.People, after.People)
+	}
 }

@@ -198,7 +198,7 @@ LIMIT 3;
 -- =========================================================
 -- 探している人（需要の見える化。api-design.md 4.7 追記 2026-11-01）
 -- 「探している人」＝ 過去 30 日に、その商品（または出品しようとしている条件）に当てはまる需要ログ（search_events。
--- 検索・0 件・検索条件の保存・いいね・商品の保存・閲覧・公開の質問。重みは使わない）を 1 回以上残した人の数（同じ人は 1 人）。
+-- 検索・0 件・検索条件の保存・いいね・商品の保存・公開の質問。見ただけ（閲覧 view）は「探している」と言えないので数えない。重みは使わない）を 1 回以上残した人の数（同じ人は 1 人）。
 -- 当てはまる ＝ 次のすべて（SearchItems の「需要の多い順」と同じ考え方を、集計回ではなく生のログに当てたもの）：
 --   カテゴリ：同じカテゴリか、その親カテゴリ（「アウター」で探した人はジャケットの商品も探している）
 --   色　　　：色を指定していない、または選んだ色の中に商品の色がある
@@ -217,6 +217,7 @@ SELECT
     (SELECT count(DISTINCT e.user_id)
      FROM search_events e
      WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
        AND e.category_code IN (i.category_code, c.parent_code)
        AND e.user_id <> i.seller_id
        AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
@@ -240,6 +241,7 @@ WITH per_user AS (
                  ELSE COALESCE(e.price_max, e.price_min) END) AS budget
     FROM search_events e
     WHERE e.created_at >= now() - interval '30 days'
+      AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
       AND e.category_code IN (sqlc.arg(category_code)::text,
                               (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
       AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
