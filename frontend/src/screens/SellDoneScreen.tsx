@@ -28,7 +28,7 @@ export function SellDoneScreen() {
   }, [itemId])
 
   const loaded = res?.id === itemId
-  const who = loaded ? whoText(res.label) : null
+  const who = loaded && res ? whoText(res.label) : null
   let text: string
   if (standby) text = who ? `いま${who}がいます。出品すると、その人たちの新着に表示されます` : '探している人が増えたら出品してみましょう。'
   else text = who ? `${who}の新着に表示されます` : 'これからこの条件を探す人の新着に表示されます'
