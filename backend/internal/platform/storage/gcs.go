@@ -119,3 +119,21 @@ func (g *GCS) PublicURL(key string) string {
 func (g *GCS) GSURI(key string) string {
 	return "gs://" + g.bucket + "/" + key
 }
+
+// Copy はバケットの中でファイルを写す（Copier。GCS のサーバーの中で写すので、Cloud Run はファイルを読まない）。
+// ※ 本物の Cloud Storage ではまだ試していない。実行用サービスアカウントのバケットの roles/storage.objectAdmin
+// （読み取り・作成）で足りるはず。
+func (g *GCS) Copy(ctx context.Context, srcKey, dstKey string) error {
+	if !ValidKey(srcKey) || !ValidKey(dstKey) {
+		return ErrNotFound
+	}
+	b := g.client.Bucket(g.bucket)
+	_, err := b.Object(dstKey).CopierFrom(b.Object(srcKey)).Run(ctx)
+	if errors.Is(err, gcs.ErrObjectNotExist) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("copy object: %w", err)
+	}
+	return nil
+}

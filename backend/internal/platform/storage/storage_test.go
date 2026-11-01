@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -227,5 +228,33 @@ func TestLocalRead(t *testing.T) {
 	}
 	if _, err := l.Read(ctx, "../secret.txt", 100); err != ErrNotFound {
 		t.Errorf("Read odd key: got %v, want ErrNotFound", err)
+	}
+}
+
+func TestLocalCopy(t *testing.T) {
+	l, err := NewLocal(t.TempDir(), "http://localhost:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "media/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222.jpg"
+	dst := "media/33333333-3333-3333-3333-333333333333/44444444-4444-4444-4444-444444444444.jpg"
+	if err := l.Copy(context.Background(), src, dst); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing src: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(l.path(src)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.path(src), []byte("photo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Copy(context.Background(), src, dst); err != nil {
+		t.Fatal(err)
+	}
+	b, err := l.Read(context.Background(), dst, 100)
+	if err != nil || string(b) != "photo" {
+		t.Errorf("copied = %q %v", b, err)
+	}
+	if err := l.Copy(context.Background(), "../etc/passwd", dst); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bad key: %v", err)
 	}
 }
