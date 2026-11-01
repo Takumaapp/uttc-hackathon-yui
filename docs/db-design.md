@@ -283,7 +283,9 @@
 | created_at | timestamptz | NOT NULL | |
 
 `UNIQUE (user_id, type, dedupe_key)`：同じ通知を 2 回送らない。定期ジョブは `INSERT ... ON CONFLICT DO NOTHING` で入れるだけでよくなります。
+`UNIQUE (user_id, type, dedupe_key)`：同じ通知を 2 回送らない。定期ジョブは `INSERT ... ON CONFLICT DO NOTHING` で入れるだけでよくなります。
 
+一覧（`GET /api/notifications`、2026-11-01）は `(created_at, id)` の keyset で `notifications_user_created_idx` を使い、画面の一言のために `payload` の `commentId`・`threadId`・`itemId` と `link_path` の取引 ID から、コメント・DM スレッド・取引・商品を LEFT JOIN して、商品のいまのタイトルと相手の表示名を付けます（ID は形を確かめてから uuid にする）。そのためのカラムやマイグレーションは足していません。
 ### 1.12 transactions（取引）
 
 取引の流れ：**購入 → 発送 → 受取評価（買い手） → 出品者評価 → 取引完了**
@@ -864,7 +866,7 @@ ON CONFLICT (user_id, type, dedupe_key) DO NOTHING;
   2. `transactions` に価格・配送方法を写して 1 行入れる。
   3. 出品者への通知を 1 行入れる。
 - **状態を進める**（発送・受取評価・出品者評価）も `UPDATE ... WHERE status = '前の状態'` で行い、0 行なら 409。評価の行と通知も同じトランザクションの中。
-- **notifications**：取引の各段階で 1 行ずつ入れる（type は `transaction` / `review`、`dedupe_key` は `tx:{取引ID}:{purchased|shipped|received|completed}`）。一覧・既読の API と画面はまだ。
+- **notifications**：取引の各段階で 1 行ずつ入れる（type は `transaction` / `review`、`dedupe_key` は `tx:{取引ID}:{purchased|shipped|received|completed}`）。一覧・未読数・既読は api-design.md 4.8（`/api/notifications`。テーブルは変えていない）。
 - **住所・支払い方法の列は作っていない**：疑似決済だけで、配送先は画面にデモ用の固定の住所を出すだけ（本物の住所を持つときに列かテーブルを足す）。
 
 ## 追記（2026-10-29）：DM の PR で足したもの
