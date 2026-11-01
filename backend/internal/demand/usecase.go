@@ -67,6 +67,8 @@ type Usecase struct {
 	repo  Repository
 	users Users            // nil ならログイン中の人の情報を使わない（matchesMe なし）
 	now   func() time.Time // テストで時刻を固定できるように
+	// seekers は「探している人」を数える部品（UseSeekers で渡す。nil なら使わない）
+	seekers SeekerRepository
 }
 
 func NewUsecase(repo Repository, users Users) *Usecase {

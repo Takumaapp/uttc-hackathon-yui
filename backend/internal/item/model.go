@@ -67,7 +67,8 @@ type Summary struct {
 	LikedByMe    bool      `json:"likedByMe"`
 	SavedByMe    bool      `json:"savedByMe"`
 	ListedAt     time.Time `json:"listedAt"`
-	// 「探している人が多い順」（sort=demand）のときだけ入る。「8人」か「少数」（3 人未満の扱いは demand.PeopleLabel だけが決める）
+	// 探している人（過去 30 日にこの商品の条件で探した・いいねした人など）。「8人」か「少数」。いなければ省く
+	// （3 人未満の扱いは demand.SeekerLabel だけが決める。2026-11-01 からどの並び順でも入る）
 	DemandPeopleLabel *string `json:"demandPeopleLabel,omitempty"`
 
 	ThumbnailPath string `json:"-"` // 1 枚目の写真の保存場所（なければ ""）。usecase が ThumbnailURL にする
@@ -261,7 +262,9 @@ type Detail struct {
 	LikeCount           int           `json:"likeCount"`
 	LikedByMe           bool          `json:"likedByMe"`
 	SavedByMe           bool          `json:"savedByMe"` // 保存（ブックマーク）は本人にしか見えないので数は出さない
-	IsMine              bool          `json:"isMine"`
+	// DemandPeopleLabel は探している人（「8人」「少数」。いなければ null。2026-11-01）
+	DemandPeopleLabel *string `json:"demandPeopleLabel"`
+	IsMine            bool    `json:"isMine"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
 	TransactionID *uuid.UUID `json:"transactionId"`
 	ListedAt      *time.Time `json:"listedAt"`
@@ -360,7 +363,10 @@ type MySummary struct {
 	LikeCount         int        `json:"likeCount"`
 	ListedAt          *time.Time `json:"listedAt"`
 	CreatedAt         time.Time  `json:"createdAt"`
-	DemandPeopleLabel *string    `json:"demandPeopleLabel"` // TODO(需要): この商品を探している人数（「少数」など）。いまは null
+	DemandPeopleLabel *string    `json:"demandPeopleLabel"` // 探している人（「8人」「少数」。いなければ null）
+	// 出品者本人にだけ見せる数（2026-11-01）：閲覧（見た人の数）・保存（保存した人の数）
+	ViewCount int `json:"viewCount"`
+	SaveCount int `json:"saveCount"`
 
 	ThumbnailPath string `json:"-"`
 }
@@ -533,6 +539,9 @@ type ReactionTarget struct {
 type LikeResult struct {
 	Liked     bool `json:"liked"`
 	LikeCount int  `json:"likeCount"`
+	// CountedAsDemand は、このいいねを需要（探している人）として数えたか（新しいいいねで、需要ログを書けたとき）。
+	// 画面はこれが true のときだけ「需要として数えます」と出す（2026-11-01）
+	CountedAsDemand bool `json:"countedAsDemand"`
 }
 
 // SaveResult は PUT/DELETE /api/items/{itemId}/save のレスポンス（保存の数は本人にしか関係ないので出さない）。

@@ -84,7 +84,10 @@ func run() error {
 	itemUsecase := item.NewUsecase(itemRepo, userUsecase, store, ai.NewJobChecker(aiRepo))
 	itemHandler := item.NewHandler(itemUsecase)
 	demandRepo := demand.NewRepository(pool)
-	demandHandler := demand.NewHandler(demand.NewUsecase(demandRepo, userUsecase))
+	demandUsecase := demand.NewUsecase(demandRepo, userUsecase)
+	// 「探している人」（出品フォーム・ホームの「あなた向けの需要」）も demand の repository で数える
+	demandUsecase.UseSeekers(demandRepo)
+	demandHandler := demand.NewHandler(demandUsecase)
 	// 需要まわり：検索・いいね・保存・閲覧の需要ログは demand の Recorder に、キーワードの正規化は ai の Normalizer に頼む。
 	// ai は item を使う（依存の向き ai → item）ので、item には後から小さなインターフェースとして渡す（UseDemand）
 	normalizer := ai.NewNormalizer(aiRepo, gen)
@@ -92,6 +95,7 @@ func run() error {
 		Recorder:   demand.NewRecorder(demandRepo, userUsecase),
 		Normalizer: normalizer,
 		Profiles:   userUsecase,
+		Seekers:    demandRepo, // 商品ごとの「探している人」（一覧は 1 回の SQL）
 	})
 	normalizeHandler := ai.NewNormalizeHandler(normalizer, userUsecase)
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
@@ -174,6 +178,9 @@ func run() error {
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))
+	mux.Handle("GET /api/users/me/demand-highlight", requireAuth(http.HandlerFunc(demandHandler.Highlight)))
+	mux.Handle("GET /api/demand/seekers", requireAuth(http.HandlerFunc(demandHandler.Seekers)))
+	mux.Handle("GET /api/feed/from-my-searches", requireAuth(http.HandlerFunc(itemHandler.FromMySearches)))
 	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))
 	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）
 	requireJob := auth.RequireJobCaller(auth.JobAuthConfig{Audience: cfg.JobAudience, InvokerEmail: cfg.JobInvokerEmail, OnCloudRun: cfg.OnCloudRun}, nil)

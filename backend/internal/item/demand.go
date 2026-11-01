@@ -43,6 +43,13 @@ type DemandDeps struct {
 	Recorder   DemandRecorder
 	Normalizer KeywordNormalizer
 	Profiles   BodyProfiles
+	// Seekers は商品ごとの「探している人」の正確な人数を数える（demand の PostgresRepository が満たす。言葉にするのは demand.SeekerLabel）
+	Seekers SeekerCounter
+}
+
+// SeekerCounter は商品ごとの「探している人」をまとめて数えるもの（一覧でも SQL は 1 回）。
+type SeekerCounter interface {
+	CountSeekersForItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error)
 }
 
 // UseDemand は需要まわりの部品を渡す（main.go で、ほかの部品を作ったあとに呼ぶ）。
@@ -186,14 +193,18 @@ func (u *Usecase) recordView(ctx context.Context, viewerID, itemID uuid.UUID) {
 	})
 }
 
-func (u *Usecase) recordItemEvent(ctx context.Context, ev demand.ItemEvent) {
+// recordItemEvent は需要ログを書き、需要として数えたら true（オプトアウト・フィードの偶然のいいね・失敗は false）。
+func (u *Usecase) recordItemEvent(ctx context.Context, ev demand.ItemEvent) bool {
 	if u.demand.Recorder == nil {
-		return
+		return false
 	}
+	var counted bool
 	u.record(ctx, ev.Type, func(c context.Context) error {
-		_, err := u.demand.Recorder.RecordItemEvent(c, ev)
+		ok, err := u.demand.Recorder.RecordItemEvent(c, ev)
+		counted = ok && err == nil
 		return err
 	})
+	return counted
 }
 
 // RecordFeedView は動画フィードで 2 秒見たことを数える（POST /api/items/{itemId}/views）。
@@ -277,14 +288,15 @@ func (u *Usecase) Like(ctx context.Context, uid, itemID string, in ReactionInput
 	if err != nil {
 		return LikeResult{}, fmt.Errorf("add like: %w", err)
 	}
+	counted := false
 	if added {
-		u.recordItemEvent(ctx, itemEventOf(userID, id, demand.EventLike, deref(in.Source), t))
+		counted = u.recordItemEvent(ctx, itemEventOf(userID, id, demand.EventLike, deref(in.Source), t))
 	}
 	n, err := u.repo.CountLikes(ctx, id)
 	if err != nil {
 		return LikeResult{}, fmt.Errorf("count likes: %w", err)
 	}
-	return LikeResult{Liked: true, LikeCount: n}, nil
+	return LikeResult{Liked: true, LikeCount: n, CountedAsDemand: counted}, nil
 }
 
 // Unlike はいいねを外す（DELETE /api/items/{itemId}/like）。いいねしていなくても成功（何度呼んでも同じ）。
@@ -363,6 +375,7 @@ func (u *Usecase) ListReacted(ctx context.Context, uid, kind string, cursor *Cur
 		c := EncodeCursor(Cursor{Sort: sortReacted, ListedAt: last.ReactedAt, ID: last.ID})
 		next = &c
 	}
+	u.addSeekerLabels(ctx, items)
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
 	}
@@ -379,13 +392,64 @@ func deref(s *string) string {
 	return *s
 }
 
-// addDemandLabels は「探している人が多い順」の一覧に「探している人 8人／少数」の言葉を付ける
-// （正確な人数は出さない。3 人未満の扱いは demand.PeopleLabel の 1 か所だけ）。探している人がいない商品には付けない。
-func addDemandLabels(items []Summary) {
-	for i := range items {
-		if items[i].DemandPeople > 0 {
-			label := demand.PeopleLabel(items[i].DemandPeople)
-			items[i].DemandPeopleLabel = &label
+// =========================================================
+// 探している人（需要の見える化。2026-11-01）
+// =========================================================
+
+// seekerLabels は商品ごとの「探している人」の言葉（「8人」「少数」。いなければ入らない）を、1 回の SQL でまとめて作る。
+// 数え方は db/queries/demand.sql の「探している人」。3 人未満を「少数」にするのは demand.SeekerLabel の 1 か所だけ。
+// 数えられなくても一覧・詳細は出したいので、失敗はログに出して空にする（タグが出ないだけ）。
+func (u *Usecase) seekerLabels(ctx context.Context, ids []uuid.UUID) map[uuid.UUID]*string {
+	out := map[uuid.UUID]*string{}
+	if u.demand.Seekers == nil || len(ids) == 0 {
+		return out
+	}
+	counts, err := u.demand.Seekers.CountSeekersForItems(ctx, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "count seekers failed", "err", err)
+		return out
+	}
+	for id, n := range counts {
+		if l := demand.SeekerLabel(n); l != nil {
+			out[id] = l
 		}
 	}
+	return out
+}
+
+// addSeekerLabels は一覧（ItemSummary）に「探している人」を付ける。
+func (u *Usecase) addSeekerLabels(ctx context.Context, items []Summary) {
+	ids := make([]uuid.UUID, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	labels := u.seekerLabels(ctx, ids)
+	for i := range items {
+		items[i].DemandPeopleLabel = labels[items[i].ID]
+	}
+}
+
+// fromMySearchesLimit は「あなたの検索から生まれた新着」に出す最大の件数。
+const fromMySearchesLimit = 20
+
+// FromMySearches は「あなたの検索から生まれた新着」（GET /api/feed/from-my-searches）。
+// 本人の過去 30 日の検索・0 件・検索条件の保存に合い、その検索のあとに出品された商品（新しい順・最大 20 件）。
+// 「需要に含めない」の人は需要ログがないので、何も出ない（requirements.md 5 章のとおり）。
+func (u *Usecase) FromMySearches(ctx context.Context, uid string) (ReactedItemsResult, error) {
+	userID, err := u.userID(ctx, uid)
+	if err != nil {
+		return ReactedItemsResult{}, err
+	}
+	items, err := u.repo.ListFromMySearches(ctx, userID, fromMySearchesLimit)
+	if err != nil {
+		return ReactedItemsResult{}, fmt.Errorf("list from my searches: %w", err)
+	}
+	for i := range items {
+		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
+	}
+	u.addSeekerLabels(ctx, items)
+	if items == nil {
+		items = []Summary{}
+	}
+	return ReactedItemsResult{Items: items}, nil
 }
