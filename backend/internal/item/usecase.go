@@ -569,6 +569,13 @@ func (u *Usecase) UpdateItem(ctx context.Context, uid, itemID string, in ItemInp
 		return Detail{}, err
 	}
 
+	// ワンタップ再出品の下書きを出品するとき：同じ買った服からの別の再出品が出品中・売り切れなら止める（relist.go）
+	if rec.Detail.Status == StatusStandby && f.Status == StatusListed {
+		if err := u.checkRelistPublish(ctx, rec.Detail.ID, sellerID); err != nil {
+			return Detail{}, err
+		}
+	}
+
 	err = u.repo.UpdateItem(ctx, rec.Detail.ID, sellerID, f, mediaIDs)
 	if errors.Is(err, ErrMediaChanged) {
 		return Detail{}, errMediaAlreadyAttached

@@ -96,6 +96,8 @@ export type ItemDetail = {
   likedByMe: boolean
   savedByMe: boolean
   isMine: boolean
+  /** このアプリで買った人がワンタップ再出品した商品（「このアプリで受け継がれた服」の札） */
+  inherited?: boolean
   /** 探している人（「8人」か「少数」）。いなければ null */
   demandPeopleLabel: string | null
   /** 値下げしたら通知が届く人（いいね・保存した人。「8人」「少数」）。出品者本人・出品中のときだけ。0 人なら null */

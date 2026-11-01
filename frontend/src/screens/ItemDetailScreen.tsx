@@ -100,6 +100,11 @@ export function ItemDetailScreen() {
           <span className="muted">送料込み</span>
           {item.status !== 'listed' && <span className={`status-tag ${item.status}`}>{statusLabels[item.status]}</span>}
         </div>
+        {item.inherited && (
+          <span className="inherited-badge" title="このアプリで買った人が、もう一度出品した服です">
+            このアプリで受け継がれた服
+          </span>
+        )}
         <h2 className="item-title">{item.title}</h2>
         <DemandTag label={item.demandPeopleLabel} variant="lg" countUp />
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}

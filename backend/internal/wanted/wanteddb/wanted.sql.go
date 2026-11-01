@@ -179,6 +179,9 @@ FROM (
     WHERE t.status = 'completed'
       AND t.buyer_id <> $1
       AND u.notification_frequency <> 'off'
+      AND NOT EXISTS (SELECT 1 FROM items r
+                      WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id
+                        AND r.status IN ('listed', 'sold') AND r.hidden_at IS NULL)
       AND i.category_code IN (SELECT c.code FROM categories c
                               WHERE c.code = $2::text OR c.parent_code = $2::text)
       AND (cardinality($3::text[]) = 0 OR i.color_code = ANY ($3::text[]))
@@ -224,6 +227,7 @@ type ListLikelyOwnersForWantedRow struct {
 // 除く人：投稿した本人、「持っていそうな物」のお知らせをオフにした人（users.notification_frequency = 'off'）、
 //
 //	今日（日本時間）すでにこの種類のお知らせを受け取った人（1 人 1 日 1 件まで）、この投稿でもう受け取った人。
+//	その服をもうワンタップ再出品して、出品中・売り切れの服（もう手もとにない・もう出している）。
 //
 // 新しく受け取った人から、多くても row_limit 人（50）。transactions・items・users・notifications は読み取り専用の JOIN の例外。
 func (q *Queries) ListLikelyOwnersForWanted(ctx context.Context, arg ListLikelyOwnersForWantedParams) ([]ListLikelyOwnersForWantedRow, error) {

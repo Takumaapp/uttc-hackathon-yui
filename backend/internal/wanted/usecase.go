@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -233,7 +232,7 @@ func (u *Usecase) recordDemand(ctx context.Context, r NewRecord) {
 //
 //	だれに：投稿の条件（カテゴリ（子カテゴリも）・色・対象）に合う服を買って取引が完了した人。本人・お知らせオフの人は除く
 //	上限　：1 回の投稿で 50 人まで。1 人 1 日（日本時間）1 件まで（dedupe_key = day:日付）。同じ投稿では 1 人 1 回まで
-//	開く先：PR B のワンタップ再出品ができるまでは、買った服の条件を入れた出品フォーム（/sell?...）
+//	開く先：その服のワンタップ再出品（/relist/{買った商品の ID}）
 func (u *Usecase) notifyOwners(ctx context.Context, p Record, now time.Time) int {
 	if u.notify == nil {
 		return 0
@@ -264,7 +263,7 @@ func (u *Usecase) notifyOwners(ctx context.Context, p Record, now time.Time) int
 			UserID:    o.UserID,
 			Title:     fmt.Sprintf("あなたが前に買った『%s』に似た服を探している人がいます%s", truncate(o.Title, noticeTitleLength), budget),
 			Body:      body,
-			LinkPath:  ownerSellPath(o),
+			LinkPath:  "/relist/" + o.ItemID.String(),
 			Payload:   map[string]any{"postId": p.ID.String(), "itemId": o.ItemID.String(), "budgetMax": p.BudgetMax},
 			DedupeKey: "day:" + day,
 		})
@@ -275,22 +274,6 @@ func (u *Usecase) notifyOwners(ctx context.Context, p Record, now time.Time) int
 		return 0
 	}
 	return n
-}
-
-// ownerSellPath は、買った服の条件（カテゴリ・色・対象・合う身長のまん中）を入れた出品フォームの行き先
-// （画面の sellPathFor と同じ形：/sell?category=…&from=…）。
-func ownerSellPath(o Owner) string {
-	q := url.Values{}
-	q.Set("category", o.CategoryCode)
-	if o.ColorCode != nil {
-		q.Set("color", *o.ColorCode)
-	}
-	q.Set("gender", o.GenderTarget)
-	if o.FitHeightMin != nil && o.FitHeightMax != nil {
-		q.Set("height", strconv.Itoa((*o.FitHeightMin+*o.FitHeightMax)/2))
-	}
-	q.Set("from", o.Title)
-	return "/sell?" + q.Encode()
 }
 
 // =========================================================

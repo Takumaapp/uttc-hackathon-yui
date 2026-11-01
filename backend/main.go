@@ -89,6 +89,8 @@ func run() error {
 	demandUsecase := demand.NewUsecase(demandRepo, userUsecase)
 	// 「探している人」（出品フォーム・ホームの「あなた向けの需要」）も demand の repository で数える
 	demandUsecase.UseSeekers(demandRepo)
+	// 売りどきアラート（需要の集計の定期ジョブの中で、このアプリで買った服を探している人が増えたら持ち主に知らせる）
+	demandUsecase.UseSellTiming(notification.NewWriter(pool))
 	demandHandler := demand.NewHandler(demandUsecase)
 	// 需要まわり：検索・いいね・保存・閲覧の需要ログは demand の Recorder に、キーワードの正規化は ai の Normalizer に頼む。
 	// ai は item を使う（依存の向き ai → item）ので、item には後から小さなインターフェースとして渡す（UseDemand）
@@ -200,6 +202,8 @@ func run() error {
 	mux.Handle("POST /api/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.Create)))
 	mux.Handle("POST /api/wanted-posts/{postId}/close", requireAuth(http.HandlerFunc(wantedHandler.Close)))
 	mux.Handle("GET /api/users/me/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.ListMine)))
+	mux.Handle("GET /api/users/me/purchased-items", requireAuth(http.HandlerFunc(itemHandler.ListPurchased)))
+	mux.Handle("POST /api/items/{itemId}/relist", requireAuth(http.HandlerFunc(itemHandler.Relist)))
 	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）
 	requireJob := auth.RequireJobCaller(auth.JobAuthConfig{Audience: cfg.JobAudience, InvokerEmail: cfg.JobInvokerEmail, OnCloudRun: cfg.OnCloudRun}, nil)
 	mux.Handle("POST /api/internal/jobs/refresh-demand", requireJob(http.HandlerFunc(demandHandler.RefreshSnapshot)))

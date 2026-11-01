@@ -312,6 +312,7 @@ func (r *PostgresRepository) GetItem(ctx context.Context, id uuid.UUID, viewerID
 		LikedByMe: row.LikedByMe,
 		SavedByMe: row.SavedByMe,
 		CreatedAt: row.CreatedAt.UTC(),
+		Inherited: row.Relisted,
 	}
 	// 取引の当事者でなければ、SQL が「全部 0 の UUID」を返す（item.sql の GetItemDetail）
 	if row.MyTransactionID != uuid.Nil {

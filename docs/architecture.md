@@ -185,3 +185,9 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 - **人ごとに中身の違う通知をまとめて入れる**：notification の `Writer.NotifyEach`（1 回の INSERT）。
 - 「似た服を買った人」・「同じ条件を探している人」は wanted の SQL が `transactions`・`items`・`users`・`notifications`・`search_events` を読み取り専用で見る（読み取りの例外）。書き込みは持ち主（demand・notification）に頼む。
 - どのお知らせも、投稿・出品のリクエストの中で（応答の前に）入れる（Cloud Run は応答のあと CPU を絞るので goroutine は使わない）。
+
+## 追記（2026-11-01）：売りどきアラート・ワンタップ再出品の PR で決めたこと
+
+- **買った服・ワンタップ再出品は item の中**（`relist.go`）：下書きは item の商品（`standby`）なので持ち主は item。`transactions` は読み取り専用で見る（例外）。新しい DB の頼みごとは `relistRepo`（Repository に足さず、`priceDropReader` と同じ小さなインターフェース）。
+- **写真を写す**：`platform/storage` に `Copier`（`Copy(src, dst)`）を足した（Local はファイルのコピー、GCS はバケットの中の copy）。Storage インターフェースには足していない（テストの偽物を直さなくてよいように、使う側が型で確かめる）。
+- **売りどきアラートは demand の中**（`sell_timing.go`）：需要の集計のジョブ（refresh-demand）の中で、`notification.Writer.NotifyEach` に頼む（依存の向きは demand → notification のまま）。

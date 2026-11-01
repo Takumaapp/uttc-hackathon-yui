@@ -268,6 +268,8 @@ type Detail struct {
 	// 出品者本人・出品中のときだけ入る（ほかは null。0 人も null）。2026-11-01
 	PriceDropAudienceLabel *string `json:"priceDropAudienceLabel"`
 	IsMine                 bool    `json:"isMine"`
+	// Inherited は「このアプリで受け継がれた服」（このアプリで買った人がワンタップ再出品した商品。012 の relisted_from_item_id）
+	Inherited bool `json:"inherited"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
 	TransactionID *uuid.UUID `json:"transactionId"`
 	ListedAt      *time.Time `json:"listedAt"`

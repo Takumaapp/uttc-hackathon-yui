@@ -440,3 +440,56 @@ func (h *Handler) FromMySearches(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
+
+// ListPurchased は GET /api/users/me/purchased-items?limit=&cursor=（自分が買って取引が完了した服。マイページの「買った服」）。
+func (h *Handler) ListPurchased(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	q := r.URL.Query()
+	errs := httpx.FieldErrors{}
+	limit := defaultLimit
+	if n := httpx.QueryInt(q, "limit", 1, maxLimit, errs); n != nil {
+		limit = *n
+	}
+	var cursor *Cursor
+	if s := httpx.QueryString(q, "cursor", errs); s != nil {
+		c, err := DecodeCursor(*s)
+		if err != nil || c.Sort != sortPurchased {
+			errs["cursor"] = "invalid"
+		} else {
+			cursor = &c
+		}
+	}
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	res, err := h.uc.ListPurchased(r.Context(), uid, cursor, limit)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+// Relist は POST /api/items/{itemId}/relist（買った服からワンタップで下書きを作る。新しく作ったら 201、前の下書きなら 200）。
+func (h *Handler) Relist(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	res, err := h.uc.Relist(r.Context(), uid, r.PathValue("itemId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if res.Created {
+		status = http.StatusCreated
+	}
+	httpx.WriteJSON(w, status, res)
+}

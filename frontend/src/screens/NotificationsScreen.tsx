@@ -29,6 +29,7 @@ function typeIcon(type: string): { icon: ReactNode; tone: string } {
     case 'price_drop':
       return { icon: <TagIcon size={20} />, tone: 'hot' }
     case 'wanted_owner': // 探している人がいる（需要）＝ オレンジの炎
+    case 'sell_timing': // 売りどきアラート（需要が増えた）
       return { icon: <FlameIcon size={20} />, tone: 'hot' }
     case 'wanted_match': // 探していた服が出品された
       return { icon: <SearchIcon size={20} />, tone: 'ai' }

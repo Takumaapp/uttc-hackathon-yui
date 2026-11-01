@@ -16,6 +16,7 @@ export type NotificationType =
   | 'saved_search_match'
   | 'wanted_owner'
   | 'wanted_match'
+  | 'sell_timing'
 
 export type AppNotification = {
   id: string
@@ -143,6 +144,9 @@ export function notificationText(n: AppNotification): { main: string; sub: strin
       // 見出しはサーバーが作る（「あなたが前に買った『…』に似た服を探している人がいます（予算 ¥…）」）。下に探している条件
       return { main: n.title, sub: `${n.body}　持っていれば、出品してみませんか？` }
     }
+    case 'sell_timing':
+      // 見出しはサーバーが作る（「前に買った『…』、いま ○人が探しています。売りどきかも」。3 人以上のときだけ届く）
+      return { main: n.title, sub: n.body }
     case 'wanted_match': {
       const price = typeof n.payload.price === 'number' ? yen(n.payload.price) : ''
       return { main: '探していた条件の服が出品されました', sub: q ? `${q} ${price}` : n.body }
@@ -156,5 +160,7 @@ export function notificationTarget(n: AppNotification): string | null {
   const path = n.linkPath
   if (!path || !path.startsWith('/') || path.startsWith('//')) return null
   if (n.type === 'item_comment' || n.type === 'comment_reply') return `${path}#comments`
+  // 「似た服を探している人がいます」は、前の形（出品フォーム）で届いたものも、その服のワンタップ再出品で開く
+  if (n.type === 'wanted_owner' && typeof n.payload.itemId === 'string') return `/relist/${n.payload.itemId}`
   return path
 }
