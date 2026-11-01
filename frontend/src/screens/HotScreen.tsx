@@ -4,7 +4,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { CountUp } from '../components/CountUp'
+import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
+import { SkeletonRows } from '../components/Skeleton'
 import { api } from '../lib/api'
 import { genreQuery, growthText, materialLine, rankMove, sellPath } from '../lib/demand'
 import { agoLabel, yen } from '../lib/labels'
@@ -82,9 +84,14 @@ export function HotScreen() {
             {error}
           </p>
         )}
-        {!data && !error && <p className="muted">読み込み中…</p>}
+        {!data && !error && <SkeletonRows count={5} />}
         {data && data.items.length === 0 && (
-          <p className="muted">{forMe ? 'いまは、あなたに合うジャンルがランキングにありません。' : 'まだランキングがありません。'}</p>
+          <div className="empty-state">
+            <span className="empty-ic" aria-hidden="true">
+              <FlameIcon size={28} />
+            </span>
+            <p className="empty-t">{forMe ? 'いまは、あなたに合うジャンルがランキングにありません。' : 'まだランキングがありません。'}</p>
+          </div>
         )}
         {data && data.items.length > 0 && (
           <ol className="rank-list">
@@ -161,7 +168,7 @@ function LikelySection() {
   return (
     <section className="stack-s">
       <h2 className="sec-h">あなたが持っていそうな物</h2>
-      {!data && <p className="muted">読み込み中…</p>}
+      {!data && <SkeletonRows count={1} />}
       {data?.reason === 'HEIGHT_NOT_SET' && (
         <div className="act-card">
           <p>身長を登録すると、あなたと同じ体型の人に人気のジャンルが出ます。</p>

@@ -714,6 +714,15 @@ textarea[aria-invalid='true'] {
   cursor: pointer;
   font-size: var(--fs-m);
 }
+/* 30px の丸いボタンでも、押せる範囲は 44px にする */
+.pslot-act button {
+  position: relative;
+}
+.pslot-act button::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
 .pslot-act button:disabled {
   opacity: 0.25;
 }
@@ -725,7 +734,7 @@ textarea[aria-invalid='true'] {
   gap: 6px;
 }
 .cchip {
-  min-height: 42px;
+  min-height: var(--tap);
   padding: 0 12px 0 8px;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
@@ -970,7 +979,7 @@ textarea[aria-invalid='true'] {
   background: var(--ph);
 }
 .tabs button {
-  min-height: 40px;
+  min-height: var(--tap);
   border: 0;
   border-radius: 9px;
   background: none;
@@ -1900,8 +1909,9 @@ dl {
   stroke: var(--line);
   stroke-width: 1;
 }
+/* グラフの文字は viewBox（幅 320）の単位。360px の画面では 0.94 倍になるので、13 にして 12px くらいで読めるようにする */
 .pi-tick {
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-s);
   fill: var(--ink-3);
 }
 .pi-area {
@@ -1934,7 +1944,7 @@ dl {
   stroke-width: 1.5;
 }
 .pi-mark-label {
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-s);
   font-weight: 700;
   fill: var(--ink);
 }
@@ -2304,7 +2314,7 @@ dl {
   display: contents;
 }
 .cmore {
-  min-height: 42px;
+  min-height: var(--tap);
   padding: 0 14px;
   border-radius: var(--r-pill);
   border: 1px dashed var(--ink-3);
@@ -2863,12 +2873,12 @@ dl {
   display: inline-flex;
   align-self: flex-start;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--r-pill);
   background: var(--ph);
 }
 .hseg button {
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 0 16px;
   border: 0;
   border-radius: var(--r-pill);
@@ -3322,7 +3332,8 @@ dl {
 .cm-reply-btn {
   align-self: flex-start;
   margin-left: 42px;
-  min-height: 36px;
+  min-height: var(--tap);
+  margin-block: -4px;
   border: 0;
   background: none;
   color: var(--accent-ink);
@@ -3383,7 +3394,8 @@ dl {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
+  min-height: var(--tap);
+  margin-block: -6px;
   padding: 0 6px;
   margin-left: -6px;
   border: 0;
