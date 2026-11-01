@@ -1714,6 +1714,148 @@ dl {
   color: var(--ink-3);
   font-weight: 400;
 }
+/* 出品フォームの価格の目安（PriceInsightPanel・PriceCharts。2026-11-01） */
+.pi-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.pi-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 4px 0 0;
+}
+.pi-lead {
+  margin: 0;
+  color: var(--hot-ink);
+  font-weight: 700;
+  font-size: 14px;
+}
+.pi-caption,
+.pi-rivals {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+.pi-rivals {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.pi-thin {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-3);
+  display: grid;
+  gap: 8px;
+}
+.pi-thin p {
+  margin: 0;
+}
+.pi-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pi-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.pi-axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.pi-tick {
+  font-size: 11px;
+  fill: var(--ink-3);
+}
+.pi-area {
+  fill: var(--hot-soft);
+  stroke: var(--hot);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.pi-bar {
+  fill: var(--hot);
+}
+.pi-few {
+  fill: var(--hot-soft);
+  stroke: var(--hot);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.pi-future {
+  fill: var(--ph);
+  opacity: 0.6;
+}
+.pi-forecast {
+  fill: none;
+  stroke: var(--hot-ink);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.pi-mark {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.pi-mark-label {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+.pi-strategies {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pi-strategy {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  text-align: center;
+  padding: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.pi-strategy.on {
+  border-color: var(--hot);
+  background: var(--hot-soft);
+  box-shadow: inset 0 0 0 1px var(--hot);
+}
+.pi-s-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hot-ink);
+}
+.pi-s-price {
+  font-size: 16px;
+  font-weight: 700;
+}
+.pi-s-reach,
+.pi-s-ease {
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.pi-drop-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.pi-drop-note.on {
+  color: var(--hot-ink);
+  font-weight: 700;
+}
 .my-stats {
   display: flex;
   flex-wrap: wrap;

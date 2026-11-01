@@ -10,6 +10,7 @@ import { requestPhotoDraft, requestVideoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import { OfficialInfoPanel } from './OfficialInfoPanel'
+import { PriceInsightPanel } from './PriceInsightPanel'
 import { SeekersLine } from './SeekersLine'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
 import {
@@ -118,6 +119,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, e
   const [sizeLabel, setSizeLabel] = useState(initial?.sizeLabel ?? '')
   const [condition, setCondition] = useState<number | null>(initial?.condition ?? null)
   const [price, setPrice] = useState(initial?.price != null ? String(initial.price) : '')
+  // AI の下書きの価格（中古相場の目安）。価格の目安（PriceInsightPanel）でデータが足りないときに出す
+  const [aiPrice, setAIPrice] = useState<number | null>(null)
   const [shipping, setShipping] = useState<ShippingMethod>(initial?.shippingMethod ?? 'anonymous_small')
   // 値下げ交渉（受け付ける / 受け付けない）と「〇円まで」の下限（空欄なら下限なし）
   const [negotiation, setNegotiation] = useState<PriceNegotiation>(initial?.priceNegotiation ?? 'ok')
@@ -325,6 +328,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, e
       filled.add('fitHeight')
     }
     put('price', price === '', d.suggestedPrice != null ? String(d.suggestedPrice) : null, setPrice)
+    if (d.suggestedPrice != null) setAIPrice(d.suggestedPrice) // 価格の目安のデータが足りないときの代わりにも使う
 
     setAIFilled(filled)
     // 目立たせるのは、AI が入れた項目と、AI が埋められなかった必須の項目（タイトル・カテゴリ・状態）だけ
@@ -813,7 +817,17 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, allowStandby, e
           </div>
           {aiFilled.has('price') && <p className="hint">AIによる中古相場の大まかな目安です。</p>}
           {err('price')}
+          {initial?.status === 'listed' && initial.priceDropAudienceLabel && (
+            <p className={`pi-drop-note${initial.price != null && Number(price) < initial.price && price.trim() !== '' ? ' on' : ''}`}>
+              🔔 値下げすると、いいね・保存した{initial.priceDropAudienceLabel === '少数' ? '少数の人' : ` ${initial.priceDropAudienceLabel}`}
+              にお知らせが届きます
+            </p>
+          )}
         </div>
+
+        <PriceInsightPanel categoryCode={categoryCode} colorCode={colorCode} gender={gender} fitMin={fitMin} fitMax={fitMax}
+          price={price} aiPrice={aiPrice}
+          onPick={(p) => { setPrice(String(p)); touched('price') }} />
 
         <fieldset className="field">
           <legend>
