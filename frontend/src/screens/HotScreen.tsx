@@ -1,9 +1,12 @@
 // ホット：近日ホットなジャンルのランキング（GET /api/demand/rankings）と、
 // 「あなたが持っていそうな物」（GET /api/users/me/likely-items）。
 // 「人気」「急上昇」の切り替えと「あなたに合うものだけ」は URL のクエリに入れる（戻ったときに同じ表示になる）。
+// 上の切り替えで「需要マップ」（出品者向け。components/DemandMap.tsx）にもできる（?view=map&dim=height&mg=mens）。
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import { CountUp } from '../components/CountUp'
+import { DemandMap, type MapGender } from '../components/DemandMap'
 import { DemandTag } from '../components/DemandTag'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
@@ -14,6 +17,47 @@ import { agoLabel, yen } from '../lib/labels'
 import type { DemandGenre, LikelyItemsResponse, RankingsResponse } from '../lib/types'
 
 export function HotScreen() {
+  const [sp, setSp] = useSearchParams()
+  const { state } = useAuth()
+  const view = sp.get('view') === 'map' ? 'map' : 'ranking'
+  const dim = sp.get('dim') === 'height' ? 'height' : 'color'
+  // 需要マップの「メンズ／レディース／すべて」：選んでいなければ、よく着る服（プロフィール）に合わせる
+  const myGender = 'me' in state ? state.me.gender : null
+  const preferred: MapGender = myGender === 'male' ? 'mens' : myGender === 'female' ? 'womens' : 'all'
+  const mg = sp.get('mg')
+  const gender: MapGender = mg === 'mens' || mg === 'womens' || mg === 'all' ? mg : preferred
+
+  function setView(patch: { view?: 'ranking' | 'map'; dim?: string; gender?: MapGender }) {
+    const q = new URLSearchParams(sp)
+    if (patch.view === 'map') q.set('view', 'map')
+    else if (patch.view === 'ranking') q.delete('view')
+    if (patch.dim === 'height') q.set('dim', 'height')
+    else if (patch.dim === 'color') q.delete('dim')
+    if (patch.gender) q.set('mg', patch.gender)
+    setSp(q, { replace: true })
+  }
+
+  return (
+    <main className="screen tabbed">
+      <PageHeader title="ホット" />
+      <div className="seg" role="group" aria-label="ホットの表示">
+        <button type="button" className="seg-btn" aria-pressed={view === 'ranking'} onClick={() => setView({ view: 'ranking' })}>
+          ランキング
+        </button>
+        <button type="button" className="seg-btn" aria-pressed={view === 'map'} onClick={() => setView({ view: 'map' })}>
+          需要マップ
+        </button>
+      </div>
+      {view === 'map' ? (
+        <DemandMap dim={dim} gender={gender} onChange={(p) => setView(p)} />
+      ) : (
+        <RankingView />
+      )}
+    </main>
+  )
+}
+
+function RankingView() {
   const [sp, setSp] = useSearchParams()
   const sort = sp.get('sort') === 'growth' ? 'growth' : 'people'
   const forMe = sp.get('forMe') === 'true'
@@ -51,9 +95,7 @@ export function HotScreen() {
   }
 
   return (
-    <main className="screen tabbed">
-      <PageHeader title="ホット" />
-
+    <>
       <LikelySection />
 
       <section className="stack">
@@ -107,7 +149,7 @@ export function HotScreen() {
           人数は同じ条件を探した人の数です（同じ人の繰り返し検索は1人）。3人未満は「少数」と表示し、くわしい数字は出しません。
         </p>
       </section>
-    </main>
+    </>
   )
 }
 

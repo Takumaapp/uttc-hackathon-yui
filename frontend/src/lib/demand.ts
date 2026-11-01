@@ -22,8 +22,13 @@ export function sameGenre(g: DemandGenre, q: URLSearchParams): boolean {
 
 /** 「この条件で出品する」の行き先。出品のしかた（動画か写真か）を選ぶ画面に、カテゴリ・色・対象・身長を引き継ぐ */
 export function sellPath(g: DemandGenre): string {
-  const q = genreQuery(g)
-  q.set('from', g.label)
+  return sellPathFor(genreQuery(g), g.label)
+}
+
+/** 条件（category・color・height・gender のクエリ）と見出しから「この条件で出品する」の行き先を作る（需要マップでも使う） */
+export function sellPathFor(cond: URLSearchParams, label: string): string {
+  const q = new URLSearchParams(cond)
+  q.set('from', label)
   return `/sell?${q}`
 }
 
