@@ -2,6 +2,7 @@
 // 「あなたが持っていそうな物」（GET /api/users/me/likely-items）。
 // 「人気」「急上昇」の切り替えと「あなたに合うものだけ」は URL のクエリに入れる（戻ったときに同じ表示になる）。
 // 上の切り替えで「需要マップ」（出品者向け。components/DemandMap.tsx）にもできる（?view=map&dim=height&mg=mens）。
+// 3 つめの「探してます」は、買いたい人の投稿の一覧（components/WantedView.tsx。?view=wanted&wcat=jacket）。
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
@@ -11,6 +12,7 @@ import { DemandTag } from '../components/DemandTag'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { SkeletonRows } from '../components/Skeleton'
+import { WantedView } from '../components/WantedView'
 import { api } from '../lib/api'
 import { genreQuery, growthText, materialLine, rankMove, sellPath } from '../lib/demand'
 import { agoLabel, yen } from '../lib/labels'
@@ -19,7 +21,8 @@ import type { DemandGenre, LikelyItemsResponse, RankingsResponse } from '../lib/
 export function HotScreen() {
   const [sp, setSp] = useSearchParams()
   const { state } = useAuth()
-  const view = sp.get('view') === 'map' ? 'map' : 'ranking'
+  const v = sp.get('view')
+  const view = v === 'map' || v === 'wanted' ? v : 'ranking'
   const dim = sp.get('dim') === 'height' ? 'height' : 'color'
   // 需要マップの「メンズ／レディース／すべて」：選んでいなければ、よく着る服（プロフィール）に合わせる
   const myGender = 'me' in state ? state.me.gender : null
@@ -27,9 +30,9 @@ export function HotScreen() {
   const mg = sp.get('mg')
   const gender: MapGender = mg === 'mens' || mg === 'womens' || mg === 'all' ? mg : preferred
 
-  function setView(patch: { view?: 'ranking' | 'map'; dim?: string; gender?: MapGender }) {
+  function setView(patch: { view?: 'ranking' | 'map' | 'wanted'; dim?: string; gender?: MapGender }) {
     const q = new URLSearchParams(sp)
-    if (patch.view === 'map') q.set('view', 'map')
+    if (patch.view === 'map' || patch.view === 'wanted') q.set('view', patch.view)
     else if (patch.view === 'ranking') q.delete('view')
     if (patch.dim === 'height') q.set('dim', 'height')
     else if (patch.dim === 'color') q.delete('dim')
@@ -47,12 +50,13 @@ export function HotScreen() {
         <button type="button" className="seg-btn" aria-pressed={view === 'map'} onClick={() => setView({ view: 'map' })}>
           需要マップ
         </button>
+        <button type="button" className="seg-btn" aria-pressed={view === 'wanted'} onClick={() => setView({ view: 'wanted' })}>
+          探してます
+        </button>
       </div>
-      {view === 'map' ? (
-        <DemandMap dim={dim} gender={gender} onChange={(p) => setView(p)} />
-      ) : (
-        <RankingView />
-      )}
+      {view === 'map' && <DemandMap dim={dim} gender={gender} onChange={(p) => setView(p)} />}
+      {view === 'wanted' && <WantedView />}
+      {view === 'ranking' && <RankingView />}
     </main>
   )
 }

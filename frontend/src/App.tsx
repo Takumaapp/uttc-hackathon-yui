@@ -21,6 +21,7 @@ import { SellDoneScreen } from './screens/SellDoneScreen'
 import { SellMenuScreen } from './screens/SellMenuScreen'
 import { SellPhotoScreen, SellVideoScreen } from './screens/SellPhotoScreen'
 import { TransactionScreen } from './screens/TransactionScreen'
+import { WantedNewScreen } from './screens/WantedNewScreen'
 
 export default function App() {
   const { state, reload, signOut } = useAuth()
@@ -71,6 +72,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="sell/done/:itemId" element={<SellDoneScreen />} />
         <Route path="hot" element={<HotScreen />} />
         <Route path="hot/genre" element={<GenreScreen />} />
+        <Route path="wanted/new" element={<WantedNewScreen />} />
         <Route path="mypage" element={<MyPageScreen me={me} />} />
         <Route path="notifications" element={<NotificationsScreen />} />
         <Route path="items/:itemId" element={<ItemDetailScreen />} />

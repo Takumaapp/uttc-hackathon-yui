@@ -3896,3 +3896,104 @@ dl {
     transition: none;
   }
 }
+
+/* =========================================================
+   探してます（ホットの 3 つめ・投稿フォーム・マイページ。2026-11-01）
+   需要の合図なので、見出しの上の札と人数はオレンジ（--hot 系）＋ 炎。押すボタンは青（主ボタン）。
+   ========================================================= */
+.wanted-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.wanted-cats {
+  flex-wrap: wrap;
+}
+.wanted-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.wanted-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.wanted-card.done {
+  opacity: 0.72;
+}
+.wanted-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wanted-eyebrow {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--hot-ink);
+  background: var(--hot-soft);
+  border-radius: var(--r-pill);
+  padding: 1px 10px;
+}
+.wanted-time {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.wanted-label {
+  font-family: var(--font-display);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.wanted-budget {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  margin: 0;
+}
+.wanted-budget b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.wanted-note {
+  font-size: var(--fs-m);
+  color: var(--ink-2);
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wanted-card .btn-row {
+  align-items: center;
+}
+.wanted-card .btn-row .you-chip {
+  margin-left: 0;
+}
+.wanted-done p {
+  margin: 0;
+  line-height: 1.7;
+}
+.zero .wanted-cta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.seek-wanted {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--accent-ink);
+}

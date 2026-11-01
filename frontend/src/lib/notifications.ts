@@ -14,6 +14,8 @@ export type NotificationType =
   | 'likely_item'
   | 'standby_demand'
   | 'saved_search_match'
+  | 'wanted_owner'
+  | 'wanted_match'
 
 export type AppNotification = {
   id: string
@@ -136,6 +138,14 @@ export function notificationText(n: AppNotification): { main: string; sub: strin
       const { oldPrice, newPrice } = n.payload
       const prices = typeof oldPrice === 'number' && typeof newPrice === 'number' ? `${yen(oldPrice)} → ${yen(newPrice)}` : ''
       return { main: `${kind}した商品${q}が値下げされました`, sub: prices || n.body }
+    }
+    case 'wanted_owner': {
+      // 見出しはサーバーが作る（「あなたが前に買った『…』に似た服を探している人がいます（予算 ¥…）」）。下に探している条件
+      return { main: n.title, sub: `${n.body}　持っていれば、出品してみませんか？` }
+    }
+    case 'wanted_match': {
+      const price = typeof n.payload.price === 'number' ? yen(n.payload.price) : ''
+      return { main: '探していた条件の服が出品されました', sub: q ? `${q} ${price}` : n.body }
     }
   }
   return { main: n.title, sub: n.body }
