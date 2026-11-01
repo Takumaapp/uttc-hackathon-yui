@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { api, ApiError } from './api'
 import { showToast } from './toast'
-import type { ReactionSource } from './types'
+import type { LikeResponse, ReactionSource } from './types'
 
 type Reactable = { id: string; likeCount: number; likedByMe?: boolean; savedByMe?: boolean }
 
@@ -30,9 +30,11 @@ export function useReactions(item: Reactable, source: ReactionSource) {
     setLikeCount((n) => Math.max(0, n + (next ? 1 : -1)))
     setBusy((b) => ({ ...b, like: true }))
     try {
-      const r = await api<{ liked: boolean; likeCount: number }>(next ? 'PUT' : 'DELETE', `/items/${item.id}/like`, next ? { source } : undefined)
+      const r = await api<LikeResponse>(next ? 'PUT' : 'DELETE', `/items/${item.id}/like`, next ? { source } : undefined)
       setLiked(r.liked)
       setLikeCount(r.likeCount)
+      // サーバーが需要（探している人）として数えたときだけ伝える（「需要に含めない」の人・フィードの偶然のいいねは数えない）
+      if (r.liked && r.countedAsDemand) showToast('いいねしました（需要として数えます）')
     } catch (err) {
       setLiked(before.liked)
       setLikeCount(before.likeCount)

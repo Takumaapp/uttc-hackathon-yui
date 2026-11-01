@@ -3087,3 +3087,15 @@ dl {
 .cm-like.mine {
   cursor: default;
 }
+.my-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.my-stats .dem-n b {
+  color: var(--hot-ink);
+}
+.seek-note {
+  margin-top: -4px;
+}

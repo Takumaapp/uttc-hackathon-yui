@@ -112,16 +112,18 @@ export function MyPageScreen({ me }: { me: Me }) {
         {items?.length === 0 && <p className="muted">まだありません。</p>}
         <div className="grid">
           {items?.map((it) => (
-            <ItemCard
-              key={it.id}
-              id={it.id}
-              title={it.title}
-              price={it.price}
-              thumbnailUrl={it.thumbnailUrl}
-              hasVideo={it.hasVideo}
-              status={it.status}
-              showStatus
-            />
+            <div key={it.id} className="my-item">
+              <ItemCard
+                id={it.id}
+                title={it.title}
+                price={it.price}
+                thumbnailUrl={it.thumbnailUrl}
+                hasVideo={it.hasVideo}
+                status={it.status}
+                showStatus
+              />
+              <MyItemStats item={it} />
+            </div>
           ))}
         </div>
         {cursor && (
@@ -135,5 +137,25 @@ export function MyPageScreen({ me }: { me: Me }) {
         ログアウト
       </button>
     </main>
+  )
+}
+
+/** 自分の出品の数字（出品者本人にだけ見える）。探している人は 3 人未満なら「少数」（サーバーが決める） */
+function MyItemStats({ item }: { item: MyItemSummary }) {
+  return (
+    <p className="my-stats" aria-label="この商品の数字（あなたにだけ見えます）">
+      <span className="dem-n">
+        探している人 <b>{item.demandPeopleLabel ?? '0人'}</b>
+      </span>
+      <span>
+        閲覧 <b>{item.viewCount}</b>
+      </span>
+      <span>
+        いいね <b>{item.likeCount}</b>
+      </span>
+      <span>
+        保存 <b>{item.saveCount}</b>
+      </span>
+    </p>
   )
 }

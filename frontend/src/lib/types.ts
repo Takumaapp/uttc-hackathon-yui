@@ -9,9 +9,6 @@ export type Me = {
   id: string
   displayName: string
   avatarUrl: string | null
-  /** 出品者本人にだけ見える数（閲覧した人・保存した人） */
-  viewCount: number
-  saveCount: number
   bio: string
   heightCm: number | null
   gender: Gender
@@ -56,6 +53,9 @@ export type MyItemSummary = Omit<ItemSummary, 'price' | 'listedAt' | 'demandPeop
   listedAt: string | null
   createdAt: string
   demandPeopleLabel: string | null
+  /** 出品者本人にだけ見える数（閲覧した人・保存した人） */
+  viewCount: number
+  saveCount: number
 }
 
 export type Page<T> = { items: T[]; nextCursor: string | null }

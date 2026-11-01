@@ -1,6 +1,7 @@
 // ホーム：上の切りかえで「写真で探す」（新着の商品を 2 列で並べる。GET /api/items）と
 // 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
 import { useEffect, useState, type ReactNode } from 'react'
+import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
 import { VideoFeed } from '../components/VideoFeed'
 import { api } from '../lib/api'
@@ -109,6 +110,10 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
         {toggle}
       </header>
 
+      <DemandHighlightCard />
+      <SeekingTop3 />
+      <FromMySearches />
+
       <section className="stack">
         <h2 className="sec-h">新着</h2>
         {items.length === 0 && !loading && !error && <p className="muted">まだ商品がありません。</p>}
@@ -122,6 +127,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
               thumbnailUrl={it.thumbnailUrl}
               hasVideo={it.hasVideo}
               status={it.status}
+              demandLabel={it.demandPeopleLabel}
               reactions={{ source: 'search', likeCount: it.likeCount, likedByMe: it.likedByMe, savedByMe: it.savedByMe }}
             />
           ))}
