@@ -1,12 +1,15 @@
 // 購入確認（POST /api/items/{itemId}/purchase）。疑似決済なので、実際のお金は動かない。
-// 配送先はデモ用の固定の住所（住所の登録はまだ作っていない）。
+// 支払い方法は 3 つ（クレジットカード・コンビニ払い・売上金）。売上金は残高が商品代金以上のときだけ選べる
+// （残高はサーバーが購入のときに改めて確かめる）。配送先はデモ用の固定の住所（住所の登録はまだ作っていない）。
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
 import { shippingLabels, yen } from '../lib/labels'
-import type { ItemDetail, ItemResponse, Me, TransactionResponse } from '../lib/types'
+import type { BalanceResponse, ItemDetail, ItemResponse, Me, TransactionResponse } from '../lib/types'
+
+type Method = 'card' | 'konbini' | 'balance'
 
 export function PurchaseScreen({ me }: { me: Me }) {
   const { itemId } = useParams()
@@ -14,6 +17,8 @@ export function PurchaseScreen({ me }: { me: Me }) {
   const [item, setItem] = useState<ItemDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [balance, setBalance] = useState<number | null>(null)
+  const [method, setMethod] = useState<Method>('card')
 
   useEffect(() => {
     let alive = true
@@ -30,16 +35,38 @@ export function PurchaseScreen({ me }: { me: Me }) {
     }
   }, [itemId])
 
+  useEffect(() => {
+    let alive = true
+    api<BalanceResponse>('GET', '/users/me/balance').then(
+      (r) => {
+        if (alive) setBalance(r.balance)
+      },
+      () => {
+        if (alive) setBalance(0) // 読めなければ、売上金は選べないことにする
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const price = item?.price ?? 0
+  const shortBy = balance === null ? 0 : Math.max(0, price - balance)
+  const balanceOk = balance !== null && shortBy === 0
+  const chosen: Method = method === 'balance' && !balanceOk ? 'card' : method
+
   async function confirm() {
     if (!item) return
     setBusy(true)
     setError(null)
     try {
-      const r = await api<TransactionResponse>('POST', `/items/${item.id}/purchase`, { paymentMethod: 'mock' })
+      const r = await api<TransactionResponse>('POST', `/items/${item.id}/purchase`, { paymentMethod: chosen })
       navigate(`/transactions/${r.transaction.id}/done`, { replace: true })
     } catch (err) {
       if (err instanceof ApiError && err.code === 'ITEM_NOT_AVAILABLE') {
         setError('ひと足先に、ほかの人が購入しました。')
+      } else if (err instanceof ApiError && err.code === 'INSUFFICIENT_BALANCE') {
+        setError('売上金が足りません。ほかの支払い方法を選んでください。')
       } else if (err instanceof ApiError && err.code === 'CANNOT_BUY_OWN_ITEM') {
         setError('自分の商品は購入できません。')
       } else {
@@ -64,11 +91,39 @@ export function PurchaseScreen({ me }: { me: Me }) {
       <PageHeader title="購入手続き" back />
       <ItemMini title={item.title} price={item.price} thumbnailUrl={item.media.find((m) => m.type === 'photo')?.url ?? null} />
 
+      <fieldset className="pay-list">
+        <legend>支払い方法</legend>
+        <label className="pay-row">
+          <input type="radio" name="pay" checked={chosen === 'card'} onChange={() => setMethod('card')} />
+          <span className="pay-body">
+            <span className="pay-name">クレジットカード</span>
+            <span className="pay-sub">VISA •••• 4242（デモ）</span>
+          </span>
+        </label>
+        <label className="pay-row">
+          <input type="radio" name="pay" checked={chosen === 'konbini'} onChange={() => setMethod('konbini')} />
+          <span className="pay-body">
+            <span className="pay-name">コンビニ払い</span>
+            <span className="pay-sub">デモのため、すぐ支払い済みになります</span>
+          </span>
+        </label>
+        <label className={`pay-row highlight${balanceOk ? '' : ' disabled'}`}>
+          <input
+            type="radio"
+            name="pay"
+            checked={chosen === 'balance'}
+            disabled={!balanceOk}
+            onChange={() => setMethod('balance')}
+          />
+          <span className="pay-body">
+            <span className="pay-name">売上金で払う</span>
+            <span className="pay-sub">{balance === null ? '残高を確認しています…' : `売上金 ${yen(balance)}`}</span>
+            {balance !== null && !balanceOk && <span className="pay-short">あと{yen(shortBy)}足りません</span>}
+          </span>
+        </label>
+      </fieldset>
+
       <dl className="kv-list">
-        <div className="kv">
-          <dt>支払い方法</dt>
-          <dd>アプリ内の疑似決済（実際のお金は動きません）</dd>
-        </div>
         <div className="kv">
           <dt>配送先</dt>
           <dd>東京都○○区○○ 1-2-3　{me.displayName} 様（デモ用）</dd>

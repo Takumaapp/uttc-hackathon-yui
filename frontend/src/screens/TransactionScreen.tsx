@@ -9,7 +9,7 @@ import { ShippingPanel, TrackingFields } from '../components/ShippingPanel'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
 import { normalizeTracking } from '../lib/shipping'
-import { ratingLabels, shippingLabels, shortDateTime } from '../lib/labels'
+import { paymentLabels, ratingLabels, shippingLabels, shortDateTime } from '../lib/labels'
 import type { Carrier, DmThread, Rating, Review, Transaction, TransactionDetailResponse } from '../lib/types'
 
 // 取引相手とのメッセージへの入口。買い手：スレッドがあれば開く・なければ始められる。
@@ -117,7 +117,7 @@ export function TransactionScreen() {
         <ItemMini title={tx.item.title} price={tx.price} thumbnailUrl={tx.item.thumbnailUrl} />
       </Link>
       <p className="muted small">
-        {tx.myRole === 'buyer' ? '出品者' : '購入者'}：{partner.displayName}さん ／ 配送：{shippingLabels[tx.shippingMethod]}
+        {tx.myRole === 'buyer' ? '出品者' : '購入者'}：{partner.displayName}さん ／ 配送：{shippingLabels[tx.shippingMethod]} ／ 支払い：{paymentLabels[tx.paymentMethod]}
       </p>
 
       <TxDmLink tx={tx} threads={threads} />
@@ -161,7 +161,7 @@ export function TransactionScreen() {
 // 取引の流れ（購入 → 発送 → 受取・評価 → 完了）。済んだところは時刻つき、いまの段階は強調。
 function Steps({ tx }: { tx: Transaction }) {
   const steps = [
-    { label: '購入', note: '支払いが完了しました（疑似決済）', at: tx.purchasedAt },
+    { label: '購入', note: `支払いが完了しました（${paymentLabels[tx.paymentMethod]}・疑似決済）`, at: tx.purchasedAt },
     { label: '発送', note: '出品者が発送します', at: tx.shippedAt },
     { label: '受取・評価', note: '買い手が受け取って出品者を評価します', at: tx.receivedAt },
     { label: '完了', note: '出品者が買い手を評価して完了', at: tx.completedAt },

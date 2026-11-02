@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import { DmThreadList } from '../components/DmThreadList'
 import { FlameIcon } from '../components/Icons'
 import { ItemCard } from '../components/ItemCard'
+import { MyBalance } from '../components/MyBalance'
 import { MyPriceSuggestions } from '../components/MyPriceSuggestions'
 import { MyReactedItems } from '../components/MyReactedItems'
 import { MyTransactions } from '../components/MyTransactions'
@@ -89,6 +90,8 @@ export function MyPageScreen({ me }: { me: Me }) {
         </div>
         <DmThreadList limit={5} showMore={false} />
       </section>
+
+      <MyBalance />
 
       <MyTransactions />
 
