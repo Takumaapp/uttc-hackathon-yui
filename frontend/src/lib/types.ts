@@ -60,6 +60,17 @@ export type MyItemSummary = Omit<ItemSummary, 'price' | 'listedAt' | 'demandPeop
 
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
+// ---------- おすすめ（api-design.md 4.4。2026-11-02） ----------
+
+/** GET /api/items/{itemId}/recommendations。出せない列は空の配列 */
+export type RecommendationsResponse = { coViewed: ItemSummary[]; similar: ItemSummary[] }
+
+/** 検索が 0 件のときに外した条件（外した順） */
+export type RelaxedCondition = 'size' | 'height' | 'color' | 'material' | 'price' | 'condition' | 'category' | 'keyword'
+
+/** GET /api/items/similar-search。見つからなければ items も relaxed も空 */
+export type SimilarSearchResponse = { items: ItemSummary[]; relaxed: RelaxedCondition[] }
+
 export type FitHeight = { min: number; max: number; source: 'ai' | 'seller' }
 
 export type ItemMedia = {

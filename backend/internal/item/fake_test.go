@@ -32,6 +32,11 @@ type fakeRepository struct {
 	// 動画フィード（VideoFeed）用：返す行と、頼まれた条件
 	feed     []feedRow
 	lastFeed FeedParams
+	// おすすめ（recommend_test.go）：返す行と、検索の条件ごとの結果（nil ならいつも items）
+	coViewed    []Summary
+	similar     []Summary
+	searchFn    func(SearchParams) []Summary
+	searchCalls []SearchParams
 }
 
 func newFakeRepository() *fakeRepository {
@@ -54,6 +59,11 @@ func newFakeRepository() *fakeRepository {
 
 func (f *fakeRepository) Search(_ context.Context, p SearchParams) ([]Summary, int, error) {
 	f.gotParams = p
+	f.searchCalls = append(f.searchCalls, p)
+	if f.searchFn != nil {
+		res := f.searchFn(p)
+		return res, len(res), nil
+	}
 	if len(f.items) > p.Limit {
 		return f.items[:p.Limit], f.total, nil
 	}
@@ -264,4 +274,18 @@ func newTestEnv() *testEnv {
 
 func (f *fakeRepository) ListFromMySearches(_ context.Context, _ uuid.UUID, _ int) ([]Summary, error) {
 	return nil, nil
+}
+
+func (f *fakeRepository) ListCoViewed(_ context.Context, _ uuid.UUID, _ *uuid.UUID, _, limit int) ([]Summary, error) {
+	if len(f.coViewed) > limit {
+		return f.coViewed[:limit], nil
+	}
+	return f.coViewed, nil
+}
+
+func (f *fakeRepository) ListSimilar(_ context.Context, _ uuid.UUID, _ *uuid.UUID, limit int) ([]Summary, error) {
+	if len(f.similar) > limit {
+		return f.similar[:limit], nil
+	}
+	return f.similar, nil
 }

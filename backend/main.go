@@ -153,6 +153,8 @@ func run() error {
 	mux.Handle("GET /api/feed/videos", optionalAuth(http.HandlerFunc(itemHandler.VideoFeed)))
 	mux.Handle("POST /api/items", requireAuth(http.HandlerFunc(itemHandler.Create)))
 	mux.Handle("GET /api/items/{itemId}", optionalAuth(http.HandlerFunc(itemHandler.Get)))
+	mux.Handle("GET /api/items/{itemId}/recommendations", optionalAuth(http.HandlerFunc(itemHandler.Recommendations)))
+	mux.Handle("GET /api/items/similar-search", optionalAuth(http.HandlerFunc(itemHandler.SimilarSearch)))
 	mux.Handle("PATCH /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Update)))
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
 	mux.Handle("GET /api/items/{itemId}/price-suggestion", requireAuth(http.HandlerFunc(priceHandler.Suggest)))

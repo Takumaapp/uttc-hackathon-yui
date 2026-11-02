@@ -493,3 +493,32 @@ func (h *Handler) Relist(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, status, res)
 }
+
+// Recommendations は GET /api/items/{itemId}/recommendations（商品詳細の下の「一緒に見られている商品」「似た商品」）。
+// 商品詳細と同じく OptionalAuth の後ろで動く（ログインしていれば本人の商品・本人の行動を除く）。
+func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UID(r.Context())
+	res, err := h.uc.Recommendations(r.Context(), uid, r.PathValue("itemId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+// SimilarSearch は GET /api/items/similar-search（検索が 0 件のときの「条件を少しゆるめた似た商品」）。
+// クエリは GET /api/items と同じ（sort・limit・cursor・includeSold は読むが使わない）。
+func (h *Handler) SimilarSearch(w http.ResponseWriter, r *http.Request) {
+	params, errs := parseSearchParams(r.URL.Query())
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	uid, _ := auth.UID(r.Context())
+	res, err := h.uc.SimilarSearch(r.Context(), uid, params)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}

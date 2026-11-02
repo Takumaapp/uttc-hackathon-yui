@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { FilterSheet } from '../components/FilterSheet'
 import { ItemCard } from '../components/ItemCard'
 import { PageHeader } from '../components/PageHeader'
+import { RelaxedSimilar } from '../components/RelaxedSimilar'
 import { api } from '../lib/api'
 import { conditionLabels, genderTargetLabels, swatch } from '../lib/labels'
 import { useMasters, type Masters } from '../lib/masters'
@@ -145,7 +146,11 @@ export function SearchScreen({ me }: { me: Me }) {
       {!searching && <PopularConditions onPick={(f) => go({ ...state, filters: f })} />}
 
       {zero && searching ? (
-        <ZeroResult state={state} masters={masters} normalized={current?.normalized ?? null} onClear={() => go({ q: '', sort: state.sort, filters: emptyFilters })} />
+        <>
+          <ZeroResult state={state} masters={masters} normalized={current?.normalized ?? null} onClear={() => go({ q: '', sort: state.sort, filters: emptyFilters })} />
+          {/* 0 件のときは、条件を少しゆるめた似た商品を下に出す（見つからなければ何も出ない） */}
+          <RelaxedSimilar state={state} masters={masters} normalized={current?.normalized ?? null} />
+        </>
       ) : (
         <section className="stack">
           <div className="sec-row">
