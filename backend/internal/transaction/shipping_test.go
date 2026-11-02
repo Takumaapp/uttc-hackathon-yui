@@ -39,7 +39,7 @@ func TestShipWithTracking(t *testing.T) {
 		t.Errorf("yamato should link to the page without a prefilled number: %+v", sh)
 	}
 	last := w.notes.sent[len(w.notes.sent)-1]
-	if last.UserID != w.buyerID || !strings.Contains(last.Body, "ヤマト運輸") {
+	if last.UserID != w.buyerID || !strings.Contains(last.Body, "ヤマト運輸") || last.Payload["carrierName"] != "ヤマト運輸" {
 		t.Errorf("notification should mention the carrier: %+v", last)
 	}
 	// 買い手にも見える

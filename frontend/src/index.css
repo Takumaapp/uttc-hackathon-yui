@@ -4142,3 +4142,64 @@ dl {
   align-items: baseline;
   gap: 4px 10px;
 }
+
+/* ---------- 配送（追跡番号・到着の目安・目安のタイムライン） ---------- */
+.track {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.track-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.track-no {
+  font-size: var(--fs-l);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.track-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.track-actions .btn {
+  flex: 1 1 140px;
+  text-decoration: none;
+}
+.eta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--accent-soft);
+  border-radius: var(--r-m);
+}
+.eta b {
+  font-size: var(--fs-l);
+}
+.eta-l {
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  font-weight: 700;
+}
+/* 目安のタイムラインは、実際の位置ではないので点線で控えめに */
+.tl.est li::before {
+  background: none;
+  border-left: 2px dashed var(--line);
+  width: 0;
+}
+.tl.est li.done::before {
+  border-left-color: var(--accent);
+}
+.tl.est .dot {
+  border-style: dashed;
+}
+.tl.est li.done .dot {
+  border-style: solid;
+}

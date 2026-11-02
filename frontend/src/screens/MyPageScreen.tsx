@@ -12,6 +12,7 @@ import { MyTransactions } from '../components/MyTransactions'
 import { MyPurchasedItems } from '../components/MyPurchasedItems'
 import { MyWantedPosts } from '../components/MyWantedPosts'
 import { PageHeader } from '../components/PageHeader'
+import { PrefectureCard } from '../components/PrefectureCard'
 import { api } from '../lib/api'
 import type { Me, MyItemSummary, Page } from '../lib/types'
 
@@ -76,6 +77,8 @@ export function MyPageScreen({ me }: { me: Me }) {
         </p>
         <p className="muted">{me.heightCm ? `${me.heightCm}cm` : '身長 未設定'}（ほかの人には見えません）</p>
       </section>
+
+      <PrefectureCard me={me} />
 
       <section className="stack">
         <div className="sec-row">

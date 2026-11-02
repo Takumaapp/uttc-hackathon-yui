@@ -195,6 +195,7 @@ func (u *Usecase) Ship(ctx context.Context, uid, txID string, in ShipInput) (Tra
 			Title:     "商品が発送されました",
 			Body:      shippedBody(t.Item.Title, carrier, number),
 			LinkPath:  linkPath(t.ID),
+			Payload:   carrierPayload(carrier),
 			DedupeKey: "tx:" + t.ID.String() + ":shipped",
 		})
 	})
@@ -459,6 +460,7 @@ func (u *Usecase) SetTracking(ctx context.Context, uid, txID string, in Tracking
 			Title:     "追跡番号が登録されました",
 			Body:      fmt.Sprintf("「%s」の追跡番号が登録されました（%s %s）。取引画面から配送状況を確認できます。", t.Item.Title, shipping.CarrierNames[carrier], number),
 			LinkPath:  linkPath(t.ID),
+			Payload:   carrierPayload(carrier),
 			DedupeKey: "tx:" + t.ID.String() + ":tracking",
 		})
 	})
@@ -539,4 +541,12 @@ func (u *Usecase) shippingView(rec Record, role string) Shipping {
 		}
 	}
 	return s
+}
+
+// carrierPayload は通知の payload（画面が「ヤマト運輸で発送」と出すため）。運送会社がなければ nil。
+func carrierPayload(carrier string) map[string]any {
+	if carrier == "" {
+		return nil
+	}
+	return map[string]any{"carrier": carrier, "carrierName": shipping.CarrierNames[carrier]}
 }
