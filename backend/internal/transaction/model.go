@@ -39,8 +39,14 @@ const (
 	ActionNone                = "none"                   // 取引完了
 )
 
-// PaymentMock は疑似決済。いまはこれしかない（実際のお金は動かない）。
-const PaymentMock = "mock"
+// 支払い方法（db-design.md 1.12。DB の CHECK 制約と同じ。どれも疑似決済で、実際のお金は動かない）。
+const (
+	PaymentCard    = "card"    // クレジットカード（デモの固定カード）
+	PaymentKonbini = "konbini" // コンビニ払い（すぐ支払い済みになる）
+	PaymentBalance = "balance" // 売上金で払う
+	// PaymentMock は 015 より前の取引の値（新しい購入では使わない。入力で "mock" が来たら card として扱う）。
+	PaymentMock = "mock"
+)
 
 // 評価（requirements.md「取引の評価」：良い・普通・悪いの 3 段階。006 のマイグレーション）。
 var ratings = []string{"good", "normal", "bad"}
@@ -123,7 +129,7 @@ type NewReview struct {
 
 // PurchaseInput は POST /items/{itemId}/purchase の入力。
 type PurchaseInput struct {
-	PaymentMethod *string `json:"paymentMethod"` // 省略したら mock
+	PaymentMethod *string `json:"paymentMethod"` // card / konbini / balance（省略か mock なら card）
 }
 
 // ListParams は GET /users/me/transactions の条件。
@@ -189,9 +195,10 @@ type ConflictError struct {
 func (e *ConflictError) Error() string { return e.Code }
 
 var (
-	errItemNotAvailable = &ConflictError{Code: "ITEM_NOT_AVAILABLE", Message: "この商品は売り切れです"}
-	errCannotBuyOwnItem = &ConflictError{Code: "CANNOT_BUY_OWN_ITEM", Message: "自分の商品は購入できません"}
-	errInvalidState     = &ConflictError{Code: "INVALID_TRANSACTION_STATE", Message: "取引の状態が変わっています。画面を読み込み直してください"}
+	errItemNotAvailable    = &ConflictError{Code: "ITEM_NOT_AVAILABLE", Message: "この商品は売り切れです"}
+	errCannotBuyOwnItem    = &ConflictError{Code: "CANNOT_BUY_OWN_ITEM", Message: "自分の商品は購入できません"}
+	errInvalidState        = &ConflictError{Code: "INVALID_TRANSACTION_STATE", Message: "取引の状態が変わっています。画面を読み込み直してください"}
+	errInsufficientBalance = &ConflictError{Code: "INSUFFICIENT_BALANCE", Message: "売上金が足りません"}
 )
 
 // ShipInput は POST /transactions/{txId}/ship の入力（省略できる。運送会社と追跡番号は 2 つそろえて送る）。
@@ -230,3 +237,26 @@ type ETAInfo struct {
 	// MyPrefectureMissing は見ている人が都道府県を設定していないこと（画面が設定をすすめる）。
 	MyPrefectureMissing bool `json:"myPrefectureMissing"`
 }
+
+// 売上金の出入りの種類。
+const (
+	HistorySale     = "sale"     // + 完了した売上
+	HistoryPurchase = "purchase" // − 売上金で払った購入
+)
+
+// BalanceEntry は売上金の出入り 1 件（api-design.md 4.10）。Amount は常に正で、符号は Kind で決まる。
+type BalanceEntry struct {
+	TransactionID uuid.UUID `json:"transactionId"`
+	Kind          string    `json:"kind"`
+	Amount        int       `json:"amount"`
+	ItemTitle     string    `json:"itemTitle"`
+	At            time.Time `json:"at"`
+}
+
+// Balance は GET /users/me/balance のレスポンス。
+type Balance struct {
+	Balance int            `json:"balance"`
+	History []BalanceEntry `json:"history"`
+}
+
+const balanceHistoryLimit = 30

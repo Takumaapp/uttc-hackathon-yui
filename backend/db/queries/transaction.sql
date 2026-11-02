@@ -4,8 +4,8 @@
 
 -- name: CreateTransaction :one
 -- 購入した瞬間の価格・配送方法を写して残す（あとで商品の価格が変わっても取引の価格は変わらない）。
-INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method)
-VALUES (sqlc.arg(item_id), sqlc.arg(buyer_id), sqlc.arg(seller_id), sqlc.arg(price), sqlc.arg(shipping_method))
+INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method, payment_method)
+VALUES (sqlc.arg(item_id), sqlc.arg(buyer_id), sqlc.arg(seller_id), sqlc.arg(price), sqlc.arg(shipping_method), sqlc.arg(payment_method))
 RETURNING id;
 
 -- name: GetTransaction :one
@@ -13,7 +13,7 @@ RETURNING id;
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
-    t.carrier, t.tracking_number,
+    t.carrier, t.tracking_number, t.payment_method,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     -- sqlc はサブクエリが NULL になりうるのを見分けられないので、'' を返す（item.sql と同じ）
     COALESCE((SELECT m.storage_path FROM item_media m
@@ -35,7 +35,7 @@ WHERE t.id = sqlc.arg(id);
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
-    t.carrier, t.tracking_number,
+    t.carrier, t.tracking_number, t.payment_method,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
@@ -94,3 +94,32 @@ ORDER BY r.created_at;
 UPDATE transactions
 SET carrier = sqlc.arg(carrier), tracking_number = sqlc.arg(tracking_number)
 WHERE id = sqlc.arg(id) AND shipped_at IS NOT NULL;
+
+-- name: LockUserForBalance :one
+-- 売上金で払う購入の頭で、買い手の users の行をロックする（同じ人の購入を 1 つずつにして、残高の使いすぎを防ぐ）。
+-- 書き込みはしない。トランザクションが終わると外れる。
+SELECT id FROM users WHERE id = sqlc.arg(user_id) FOR UPDATE;
+
+-- name: GetBalance :one
+-- 売上金 ＝ 完了した自分の売上の合計 − 売上金で払った購入の合計（保存せず、取引から計算する）。手数料は取らない。
+SELECT (
+    COALESCE((SELECT sum(x.price) FROM transactions x
+              WHERE x.seller_id = sqlc.arg(user_id) AND x.status = 'completed'), 0)
+  - COALESCE((SELECT sum(x.price) FROM transactions x
+              WHERE x.buyer_id = sqlc.arg(user_id) AND x.payment_method = 'balance'), 0)
+)::bigint AS balance;
+
+-- name: ListBalanceHistory :many
+-- 売上金の出入り（新しい順）。sale は +、purchase は −。
+SELECT * FROM (
+    SELECT t.id AS transaction_id, 'sale'::text AS kind, t.price::integer AS amount,
+           i.title AS item_title, t.completed_at AS happened_at
+    FROM transactions t JOIN items i ON i.id = t.item_id
+    WHERE t.seller_id = sqlc.arg(user_id) AND t.status = 'completed'
+    UNION ALL
+    SELECT t.id, 'purchase'::text, t.price::integer, i.title, t.purchased_at
+    FROM transactions t JOIN items i ON i.id = t.item_id
+    WHERE t.buyer_id = sqlc.arg(user_id) AND t.payment_method = 'balance'
+) h
+ORDER BY happened_at DESC, transaction_id DESC
+LIMIT sqlc.arg(row_limit);

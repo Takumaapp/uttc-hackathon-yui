@@ -34,7 +34,7 @@ func TestFullFlow(t *testing.T) {
 	if tx.Status != StatusPurchased || tx.Price != 4800 || tx.MyRole != RoleBuyer || tx.NextAction != ActionWaitForShipping {
 		t.Fatalf("purchase result: %+v", tx)
 	}
-	if tx.Item.ThumbnailURL == nil || *tx.Item.ThumbnailURL != "http://test/media/x.jpg" || tx.PaymentMethod != "mock" {
+	if tx.Item.ThumbnailURL == nil || *tx.Item.ThumbnailURL != "http://test/media/x.jpg" || tx.PaymentMethod != PaymentCard {
 		t.Errorf("thumbnail/payment: %+v", tx)
 	}
 	if w.items.items[w.itemID].status != item.StatusSold {
@@ -140,7 +140,7 @@ func TestPurchaseErrors(t *testing.T) {
 	})
 	t.Run("unknown payment method", func(t *testing.T) {
 		w := newWorld()
-		_, err := w.uc.Purchase(ctx, "buyer", w.itemID.String(), PurchaseInput{PaymentMethod: ptr("card")})
+		_, err := w.uc.Purchase(ctx, "buyer", w.itemID.String(), PurchaseInput{PaymentMethod: ptr("bitcoin")})
 		var v *ValidationError
 		if !errors.As(err, &v) || v.Fields["paymentMethod"] != "invalid" {
 			t.Errorf("got %v", err)
@@ -261,5 +261,45 @@ func TestNextAction(t *testing.T) {
 		if got := NextAction(tt.status, tt.role); got != tt.want {
 			t.Errorf("%s/%s: got %s want %s", tt.status, tt.role, got, tt.want)
 		}
+	}
+}
+
+func TestPaymentMethods(t *testing.T) {
+	ctx := context.Background()
+	for _, m := range []string{PaymentCard, PaymentKonbini} {
+		w := newWorld()
+		tx, err := w.uc.Purchase(ctx, "buyer", w.itemID.String(), PurchaseInput{PaymentMethod: ptr(m)})
+		if err != nil || tx.PaymentMethod != m {
+			t.Errorf("%s: %+v %v", m, tx, err)
+		}
+	}
+	// 売上金が足りなければ買えない（商品が売り切れのままにならないのは DB のテストで見る）
+	w := newWorld()
+	_, err := w.uc.Purchase(ctx, "buyer", w.itemID.String(), PurchaseInput{PaymentMethod: ptr(PaymentBalance)})
+	if conflictCode(err) != "INSUFFICIENT_BALANCE" {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestSaleCompletionNotifiesBalance(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld()
+	tx, _ := w.uc.Purchase(ctx, "buyer", w.itemID.String(), PurchaseInput{})
+	if _, err := w.uc.Ship(ctx, "seller", tx.ID.String(), ShipInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.uc.Receive(ctx, "buyer", tx.ID.String(), ReviewInput{Rating: ptr("good")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.uc.SellerReview(ctx, "seller", tx.ID.String(), ReviewInput{Rating: ptr("good")}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := w.uc.Balance(ctx, "seller")
+	if err != nil || b.Balance != 4800 {
+		t.Errorf("balance: %+v %v", b, err)
+	}
+	last := w.notes.sent[len(w.notes.sent)-1]
+	if last.UserID != w.sellerID || last.Title != "売上金が入りました" || !strings.Contains(last.Body, "¥4,800") {
+		t.Errorf("last notification: %+v", last)
 	}
 }

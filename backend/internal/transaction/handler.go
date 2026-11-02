@@ -208,3 +208,18 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 func writeUnauthenticated(w http.ResponseWriter) {
 	httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
 }
+
+// Balance は GET /api/users/me/balance（売上金と出入りの履歴）。
+func (h *Handler) Balance(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	res, err := h.uc.Balance(r.Context(), uid)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}

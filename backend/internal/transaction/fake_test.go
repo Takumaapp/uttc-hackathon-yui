@@ -49,10 +49,10 @@ func (f *fakeRepository) InTx(ctx context.Context, fn func(ctx context.Context) 
 	return nil
 }
 
-func (f *fakeRepository) Create(_ context.Context, sold item.SoldItem, buyerID uuid.UUID) (uuid.UUID, error) {
+func (f *fakeRepository) Create(_ context.Context, sold item.SoldItem, buyerID uuid.UUID, paymentMethod string) (uuid.UUID, error) {
 	id := uuid.New()
 	f.txs[id] = &Record{Transaction: Transaction{
-		ID: id, Status: StatusPurchased, Price: sold.Price, ShippingMethod: sold.ShippingMethod,
+		ID: id, Status: StatusPurchased, Price: sold.Price, ShippingMethod: sold.ShippingMethod, PaymentMethod: paymentMethod,
 		Item:        ItemSummary{ID: sold.ID, Title: f.itemsOf[sold.ID], Price: sold.Price, Status: "sold"},
 		Buyer:       Party{ID: buyerID, DisplayName: f.names[buyerID]},
 		Seller:      Party{ID: sold.SellerID, DisplayName: f.names[sold.SellerID]},
@@ -216,4 +216,24 @@ func (f *fakeRepository) SetTracking(_ context.Context, id uuid.UUID, carrier, n
 	}
 	r.Carrier, r.TrackingNumber = &carrier, &number
 	return true, nil
+}
+
+func (f *fakeRepository) LockBalance(context.Context, uuid.UUID) error { return nil }
+
+func (f *fakeRepository) Balance(_ context.Context, userID uuid.UUID) (int, error) {
+	n := 0
+	for _, r := range f.txs {
+		t := r.Transaction
+		if t.Seller.ID == userID && t.Status == StatusCompleted {
+			n += t.Price
+		}
+		if t.Buyer.ID == userID && t.PaymentMethod == PaymentBalance {
+			n -= t.Price
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeRepository) BalanceHistory(context.Context, uuid.UUID, int) ([]BalanceEntry, error) {
+	return nil, nil
 }
