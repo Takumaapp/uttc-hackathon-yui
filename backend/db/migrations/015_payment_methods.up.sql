@@ -1,5 +1,5 @@
 -- 015_payment_methods.up.sql
--- 支払い方法の選択（疑似決済のまま。requirements.md「支払い方法と売上金の決定事項」、api-design.md 4.9・4.10、db-design.md 1.12）。
+-- 支払い方法の選択（疑似決済のまま。requirements.md「支払い方法と売上金の決定事項」、api-design.md 4.9、db-design.md 1.12）。
 --
 -- transactions.payment_method：card（クレジットカード）/ konbini（コンビニ払い）/ balance（売上金）。
 -- 'mock' は 015 より前の取引の値（既存の行はそのまま 'mock'）。新しい購入では使わない。

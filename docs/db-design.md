@@ -315,6 +315,7 @@
 | received_at | timestamptz | | 受取評価の時刻（＝買い手の評価時刻） |
 | seller_reviewed_at | timestamptz | | 出品者評価の時刻 |
 | completed_at | timestamptz | | 取引完了の時刻 |
+| payment_method | text | NOT NULL, CHECK, 既定 'mock' | 支払い方法（015）。`card` / `konbini` / `balance`（売上金）。`mock` は 015 より前の取引（新しい購入では使わない） |
 | carrier | text | CHECK | 運送会社（014）。`yamato` / `sagawa` / `japanpost` / `other`。出品者が発送のとき、またはあとで入れる |
 | tracking_number | text | CHECK | 追跡番号（014）。数字とハイフンだけ・先頭と末尾は数字・30 文字まで（数字の個数 8〜20 は usecase で確認） |
 
@@ -323,6 +324,7 @@
 - `FOREIGN KEY (item_id, seller_id) REFERENCES items (id, seller_id)`：**「その商品の本当の出品者」以外が seller_id に入らない**ことを DB が保証します。
 - 買い手 ≠ 出品者。
 - 状態と時刻が矛盾しない（例：`shipped` なのに `shipped_at` が空、を禁止）。
+- 売上金（015）：残高の列は持たない。売上金 ＝ 出品者が自分の `completed` の取引の `price` の合計 − 買い手が自分の `payment_method = 'balance'` の取引の `price` の合計。売上金払いの購入は、買い手の `users` の行を `FOR UPDATE` でロックしてから計算する（同じ人の購入が 1 つずつになり、使いすぎない）。索引 `transactions_balance_buyer_idx`（`buyer_id` の部分索引。`payment_method = 'balance'` のみ）。
 - 追跡番号（014）：`carrier` と `tracking_number` は「両方ある」か「両方ない」（CHECK `transactions_tracking_pair`）。発送の前には入れられない（CHECK `transactions_tracking_after_ship`。`shipped_at` が入ってから）。入れる・直すのは出品者だけ（usecase で確認）。
 - `seller_reviewed_at` と `completed_at` を分けているのは、段階3 の「配達完了から 48 時間で自動完了」（出品者評価なしで完了）に備えるためです。
 
@@ -1044,3 +1046,12 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - 取引を読む SQL（`GetTransaction`・`ListUserTransactions`）は、到着日数を計算するために買い手・出品者の `users.prefecture` も読む（読み取り専用の JOIN）。都道府県そのものは API に出さず、日数と日付の目安だけを返す。
 - 新しい索引はなし。down では 2 つの制約と 3 つの列を落とす（`014_shipping_tracking.down.sql`）。
 - 本番への適用：自動デプロイの前に、または代わりに、本番のマイグレーションのスクリプトを実行する。
+
+## 追記（2026-11-02）：支払い方法と売上金（migration 015_payment_methods）
+
+- `transactions.payment_method`（text、NOT NULL、既定 `'mock'`）：CHECK は `mock` / `card` / `konbini` / `balance`。既存の行は `mock` のまま。新しい購入は `card` / `konbini` / `balance` のどれか（入力が省略か `mock` なら `card`）。
+- 売上金は保存しない。取引から計算する（`GetBalance`）。出入りの履歴は `ListBalanceHistory`（完了した売上と売上金払いの購入を UNION ALL）。
+- 売上金払いの購入：`LockUserForBalance`（`SELECT ... FROM users WHERE id = $1 FOR UPDATE`。書き込みはしない）→ 商品を sold に → 残高を計算 → 足りなければ `INSUFFICIENT_BALANCE` でロールバック → 取引を作る。本物の DB のテスト（`TestConcurrentBalancePurchaseDB`）で、残高 1,500 円・1,000 円の商品 5 つの同時購入が 1 つだけ通ることを確かめている。
+- 新しい索引：`transactions_balance_buyer_idx`（`buyer_id`、`WHERE payment_method = 'balance'`）。down では索引と列を落とす（`015_payment_methods.down.sql`）。
+- 本番への適用：自動デプロイの前に、または代わりに、本番のマイグレーションのスクリプトを実行する（コードが新しい列を読むので、先に）。
+

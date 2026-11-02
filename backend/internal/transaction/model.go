@@ -244,7 +244,7 @@ const (
 	HistoryPurchase = "purchase" // − 売上金で払った購入
 )
 
-// BalanceEntry は売上金の出入り 1 件（api-design.md 4.10）。Amount は常に正で、符号は Kind で決まる。
+// BalanceEntry は売上金の出入り 1 件（api-design.md 4.9）。Amount は常に正で、符号は Kind で決まる。
 type BalanceEntry struct {
 	TransactionID uuid.UUID `json:"transactionId"`
 	Kind          string    `json:"kind"`
