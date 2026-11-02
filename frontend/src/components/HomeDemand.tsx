@@ -114,7 +114,7 @@ export function SeekingTop3() {
                 <span className="rank-n">{g.rank}</span>
                 <span className="seek-body">
                   <span className="seek-label">{g.label}</span>
-                  <DemandTag label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" countUp />
+                  <DemandTag showFew label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" countUp />
                 </span>
                 {a && (
                   <span

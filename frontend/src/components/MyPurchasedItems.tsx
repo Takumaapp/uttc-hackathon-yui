@@ -58,7 +58,7 @@ export function MyPurchasedItems() {
               <div className="bought-main">
                 <p className="bought-title">{it.title}</p>
                 <p className="bought-meta">{yen(it.price)}で購入</p>
-                <DemandTag label={it.demandPeopleLabel} hint="過去30日にこの服の条件で探した人の数（あなたは数えません。名前は出ません）" />
+                <DemandTag showFew label={it.demandPeopleLabel} hint="過去30日にこの服の条件で探した人の数（あなたは数えません。名前は出ません）" />
                 <RelistAction item={it} />
               </div>
             </li>
