@@ -173,7 +173,8 @@
 | 取引 | `POST /items/{itemId}/purchase` | ○ | |
 | | `GET /users/me/transactions` | ○ | |
 | | `GET /transactions/{txId}` | ○ | |
-| | `POST /transactions/{txId}/ship` | ○ | |
+| | `POST /transactions/{txId}/ship`（運送会社・追跡番号は任意） | ○ | |
+| | `PUT /transactions/{txId}/tracking`（出品者だけ。014） | ○ | |
 | | `POST /transactions/{txId}/receive` | ○ | |
 | | `POST /transactions/{txId}/seller-review` | ○ | |
 | DM | `POST /items/{itemId}/dm-threads` | ○ | |
@@ -245,7 +246,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 ```json
 // レスポンス 200
 { "user": { "id": "u-1", "displayName": "たくま", "avatarUrl": null, "bio": "",
-            "heightCm": 171, "gender": "male", "notificationFrequency": "weekly",
+            "heightCm": 171, "gender": "male", "prefecture": "東京都", "notificationFrequency": "weekly",
             "demandOptOut": false, "onboarded": true, "createdAt": "2026-10-26T03:00:00Z" } }
 ```
 
@@ -258,12 +259,14 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 
 ```json
 // リクエスト
-{ "heightCm": 171, "gender": "male", "displayName": "たくま", "bio": "古着が好き" }
+{ "heightCm": 171, "gender": "male", "displayName": "たくま", "bio": "古着が好き", "prefecture": "東京都" }
 // レスポンス 200
 { "user": { "...": "GET /users/me と同じ形" } }
 ```
 
-エラー：400（身長が 100〜230 の外、性別が `male/female/other/unspecified` 以外、表示名が 1〜30 文字の外、自己紹介が 500 文字超）、403 `USER_NOT_REGISTERED`
+エラー：400（身長が 100〜230 の外、性別が `male/female/other/unspecified` 以外、表示名が 1〜30 文字の外、自己紹介が 500 文字超、都道府県が 47 の名前以外）、403 `USER_NOT_REGISTERED`
+
+`prefecture`（2026-11-02 追加、014）：任意の都道府県の名前（`東京都`・`北海道`・`京都府` など 47 のどれか。住所は受け付けない）。荷物の到着日の目安にだけ使う。**`""`（空文字）を送ると未設定に戻る**（送らない・`null` は変えない）。本人にだけ見え、他のユーザーの API・取引の相手には出さない。
 
 > 画面の初期設定では、性別は「メンズ」（`male`）・「レディース」（`female`）・「回答しない」（`unspecified`）の 3 つから選び、身長は 120〜220cm に絞って入力させる（API は 100〜230 を受け付ける）。
 
@@ -732,7 +735,7 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
   - `item_comment`・`comment_reply`：`payload.commentId` のコメントを書いた人（消されたコメント・AI の回答では `""`）
   - `dm_message`：スレッドの相手。`dm_escalation`：スレッドの買い手
   - `transaction`・`review`：取引の相手
-- `event`：`transaction`・`review` だけ。`dedupe_key`（`tx:{id}:purchased` など）の最後の部分 `purchased` / `shipped` / `received` / `completed`。
+- `event`：`transaction`・`review` だけ。`dedupe_key`（`tx:{id}:purchased` など）の最後の部分 `purchased` / `shipped` / `tracking`（追跡番号の登録。014）/ `received` / `completed`。
 - 画面の一言（「○○さんがあなたの商品『…』に質問しました」など）は画面で作る（requirements.md「お知らせの決定事項」）。`title`・`body` は名前を出さない予備の文。
 
 #### `GET /notifications/unread-count` → `{ "count": 3 }`
@@ -784,10 +787,40 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 `nextAction` の値：`ship`（出品者が発送する）/ `wait_for_shipping` / `receive_and_review`（買い手）/ `wait_for_receive` / `seller_review`（出品者）/ `wait_for_seller_review` / `none`
 
+**`shipping`（2026-11-02 追加、014）**：Transaction に入る配送の情報。取引の当事者（買い手・出品者）だけが読める。
+
+```json
+"shipping": {
+  "carrier": "japanpost", "carrierName": "日本郵便", "trackingNumber": "1234-5678-9012",
+  "trackingUrl": "https://trackings.post.japanpost.jp/services/srv/search/direct?reqCodeNo1=123456789012&locale=ja",
+  "trackingPrefilled": true,
+  "eta": { "minDays": 1, "maxDays": 2, "earliestAt": "2026-11-03T03:00:00Z", "latestAt": "2026-11-04T03:00:00Z",
+           "basis": "prefecture", "myPrefectureMissing": false },
+  "timeline": [
+    { "key": "shipped", "label": "発送済み", "state": "done", "at": "2026-11-02T03:00:00Z" },
+    { "key": "in_transit", "label": "集荷・輸送中", "state": "current", "at": "..." },
+    { "key": "nearby", "label": "配達エリアに到着", "state": "upcoming", "at": "..." },
+    { "key": "delivery", "label": "お届け予定", "state": "upcoming", "at": "..." } ]
+}
+```
+
+- `carrier` は `yamato` / `sagawa` / `japanpost` / `other`。登録前は `carrier`・`carrierName`・`trackingNumber`・`trackingUrl` が null。`trackingUrl` は公式の追跡ページ（`other` は null）。`trackingPrefilled` が false なら URL に番号が入っていない（ヤマト運輸。画面は「番号をコピー」を目立たせる）。URL の定義は `backend/internal/shipping/carriers.go`。
+- `eta` は**目安**で、実際の到着日ではない。`basis` は `prefecture`（出品者・買い手の都道府県から計算）か `generic`（どちらかが未設定。2〜4 日）。`earliestAt`・`latestAt` は発送前は null。`myPrefectureMissing` は見ている人自身が未設定のとき true（画面が設定をすすめる）。相手の都道府県は返さない。日数の表は requirements.md「配送の追跡と到着の目安の決定事項」。
+- `timeline` は**目安**（実際の荷物の位置ではない）。`state` は `done` / `current` / `upcoming`。実際の状態が優先：発送前は全部 `upcoming`、受取評価以降は全部 `done`、それまで `delivery` は `done` にならない。
+
 #### `POST /transactions/{txId}/ship` — 発送した（出品者）
 
-レスポンス 200：`{ "transaction": {..., "status": "shipped"} }`。買い手に `transaction` 通知。
-エラー：403（買い手が呼んだ）、409 `INVALID_TRANSACTION_STATE`（すでに発送済みなど）
+リクエスト（省略できる。2026-11-02 に追跡番号を追加）：`{ "carrier": "yamato", "trackingNumber": "1234-5678-9012" }`。`carrier`・`trackingNumber` は**2 つそろえて**送る（片方だけは 400）。番号は前後・途中の空白を取り、全角の数字・ハイフンを半角にして、数字とハイフンだけ・数字 8〜20 個かを確かめる。送らなければ追跡番号なしで発送し、あとから `PUT .../tracking` で入れられる。
+
+レスポンス 200：`{ "transaction": {..., "status": "shipped"} }`。買い手に `transaction` 通知（運送会社を入れたときは本文と `payload.carrier` / `payload.carrierName` に運送会社が入る）。
+エラー：400（`carrier` が 4 つ以外、番号の形が違う、片方だけ）、403（買い手が呼んだ）、409 `INVALID_TRANSACTION_STATE`（すでに発送済みなど）。発送と追跡番号の保存・通知は 1 つの DB トランザクションで行い、400 のときは発送もしない。
+
+#### `PUT /transactions/{txId}/tracking` — 運送会社と追跡番号を入れる・直す（出品者だけ。2026-11-02 追加）
+
+リクエスト：`{ "carrier": "sagawa", "trackingNumber": "123456789012" }`（2 つとも必須。上の `ship` と同じ確かめ方）。
+
+レスポンス 200：`{ "transaction": {...} }`。はじめて入れたときだけ、買い手に `transaction` 通知（`event` は `tracking`）を入れる（直したときは入れない。`dedupe_key` は `tx:{id}:tracking`）。
+エラー：400、401、403（買い手が呼んだ）、404（当事者以外。追跡番号の存在も見せない）、409 `INVALID_TRANSACTION_STATE`（まだ発送されていない）。
 
 #### `POST /transactions/{txId}/receive` — 受け取った ＋ 出品者を評価（買い手）
 
