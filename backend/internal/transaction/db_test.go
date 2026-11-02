@@ -180,3 +180,92 @@ func TestTrackingAndPrefectureDB(t *testing.T) {
 		t.Error("unknown prefecture should be rejected")
 	}
 }
+
+// fundBalance は users[seller] に、完了した売上（price 円）を直接作る（買い手は buyer）。
+func fundBalance(t *testing.T, pool *pgxpool.Pool, seller, buyer uuid.UUID, price int) {
+	t.Helper()
+	ctx := context.Background()
+	var itemID uuid.UUID
+	err := pool.QueryRow(ctx, `
+		INSERT INTO items (seller_id, status, title, category_code, condition, price, shipping_method, listed_at, sold_at)
+		VALUES ($1, 'sold', '売れた商品', (SELECT code FROM categories LIMIT 1), 3, $2, 'postal', now(), now())
+		RETURNING id`, seller, price).Scan(&itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method, status, shipped_at, received_at, seller_reviewed_at, completed_at)
+		VALUES ($1, $2, $3, $4, 'postal', 'completed', now(), now(), now(), now())`, itemID, buyer, seller, price)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 売上金 1,500 円の人が、1,000 円の商品を 5 つ同時に売上金で買おうとしても、通るのは 1 つだけ（残高は負にならない）。
+func TestConcurrentBalancePurchaseDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	const rivals = 5
+	users, uids, firstItem := seed(t, pool, 3) // users[0] 出品者、users[1] 買い手、users[2] 資金源の買い手
+	items := []uuid.UUID{firstItem}
+	for i := 1; i < rivals; i++ {
+		var id uuid.UUID
+		err := pool.QueryRow(ctx, `
+			INSERT INTO items (seller_id, status, title, category_code, condition, price, shipping_method, listed_at)
+			VALUES ($1, 'listed', 'テストの商品', (SELECT code FROM categories LIMIT 1), 3, 1000, 'postal', now())
+			RETURNING id`, users[0]).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, id)
+	}
+	fundBalance(t, pool, users[1], users[2], 1500)
+	dir := dbUsers{}
+	for i, uid := range uids {
+		dir[uid] = users[i]
+	}
+	uc := NewUsecase(NewRepository(pool), item.NewRepository(pool), dir, notification.NewWriter(pool), fakeURLs{})
+
+	if b, err := uc.Balance(ctx, uids[1]); err != nil || b.Balance != 1500 || len(b.History) != 1 || b.History[0].Kind != HistorySale {
+		t.Fatalf("initial balance: %+v %v", b, err)
+	}
+	var wg sync.WaitGroup
+	results := make([]error, rivals)
+	for i := 0; i < rivals; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, results[i] = uc.Purchase(ctx, uids[1], items[i].String(), PurchaseInput{PaymentMethod: ptr(PaymentBalance)})
+		}(i)
+	}
+	wg.Wait()
+
+	ok, short := 0, 0
+	for _, err := range results {
+		switch {
+		case err == nil:
+			ok++
+		case conflictCode(err) == "INSUFFICIENT_BALANCE":
+			short++
+		default:
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+	if ok != 1 || short != rivals-1 {
+		t.Errorf("success %d, insufficient %d", ok, short)
+	}
+	b, err := uc.Balance(ctx, uids[1])
+	if err != nil || b.Balance != 500 || len(b.History) != 2 || b.History[0].Kind != HistoryPurchase {
+		t.Errorf("balance after: %+v %v", b, err)
+	}
+	// 買えなかった商品は売り切れにならず、取引も作られていない
+	var sold int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM items WHERE seller_id = $1 AND status = 'sold'`, users[0]).Scan(&sold)
+	if sold != 1 {
+		t.Errorf("sold items: %d", sold)
+	}
+	// 支払い方法は DB の CHECK で守られている
+	if _, err := pool.Exec(ctx, `UPDATE transactions SET payment_method = 'bitcoin' WHERE buyer_id = $1`, users[1]); err == nil {
+		t.Error("unknown payment method should be rejected by the database")
+	}
+}

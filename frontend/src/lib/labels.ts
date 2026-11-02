@@ -124,3 +124,11 @@ export function agoLabel(iso: string | null, now = Date.now()): string {
   if (h < 24) return `${h}時間前に更新`
   return `${Math.floor(h / 24)}日前に更新`
 }
+
+/** 支払い方法の表示名（mock は 015 より前の取引） */
+export const paymentLabels: Record<'mock' | 'card' | 'konbini' | 'balance', string> = {
+  mock: 'アプリ内の疑似決済',
+  card: 'クレジットカード',
+  konbini: 'コンビニ払い',
+  balance: '売上金',
+}

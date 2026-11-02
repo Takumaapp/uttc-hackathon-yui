@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,7 +22,13 @@ type Repository interface {
 	// InTx は fn を 1 つの DB トランザクションの中で動かす（fn に渡す context にトランザクションが入る）。
 	InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	// Create は取引を作り、その ID を返す。
-	Create(ctx context.Context, sold item.SoldItem, buyerID uuid.UUID) (uuid.UUID, error)
+	Create(ctx context.Context, sold item.SoldItem, buyerID uuid.UUID, paymentMethod string) (uuid.UUID, error)
+	// LockBalance は買い手の行をロックする（売上金払いの残高チェックの前に呼ぶ。InTx の中で）。
+	LockBalance(ctx context.Context, userID uuid.UUID) error
+	// Balance は売上金（完了した売上 − 売上金で払った購入）。
+	Balance(ctx context.Context, userID uuid.UUID) (int, error)
+	// BalanceHistory は売上金の出入りを新しい順に最大 limit 件返す。
+	BalanceHistory(ctx context.Context, userID uuid.UUID, limit int) ([]BalanceEntry, error)
 	// Get は取引 1 件を返す。なければ ErrNotFound。
 	Get(ctx context.Context, id uuid.UUID) (Record, error)
 	// List は自分の取引を新しい順に最大 p.Limit 件返す。
@@ -73,8 +80,9 @@ func NewUsecase(repo Repository, items Items, users UserDirectory, notify Notifi
 // Purchase は商品を買う（POST /api/items/{itemId}/purchase。疑似決済）。
 // 「商品を sold にする」「取引を作る」「出品者に通知する」を 1 つの DB トランザクションで行う。
 func (u *Usecase) Purchase(ctx context.Context, uid, itemID string, in PurchaseInput) (Transaction, error) {
-	if in.PaymentMethod != nil && *in.PaymentMethod != PaymentMock {
-		return Transaction{}, &ValidationError{Fields: map[string]string{"paymentMethod": "invalid"}}
+	method, err := paymentMethodOf(in)
+	if err != nil {
+		return Transaction{}, err
 	}
 	buyerID, err := u.userID(ctx, uid)
 	if err != nil {
@@ -87,6 +95,12 @@ func (u *Usecase) Purchase(ctx context.Context, uid, itemID string, in PurchaseI
 
 	var rec Record
 	err = u.repo.InTx(ctx, func(ctx context.Context) error {
+		if method == PaymentBalance {
+			// 買い手の行をロックしてから残高を調べる。同じ人の購入は 1 つずつになるので、同時に買っても使いすぎない。
+			if err := u.repo.LockBalance(ctx, buyerID); err != nil {
+				return fmt.Errorf("lock balance: %w", err)
+			}
+		}
 		sold, err := u.items.SellTo(ctx, id, buyerID)
 		switch {
 		case errors.Is(err, item.ErrNotFound):
@@ -98,7 +112,16 @@ func (u *Usecase) Purchase(ctx context.Context, uid, itemID string, in PurchaseI
 		case err != nil:
 			return fmt.Errorf("sell item: %w", err)
 		}
-		txID, err := u.repo.Create(ctx, sold, buyerID)
+		if method == PaymentBalance {
+			bal, err := u.repo.Balance(ctx, buyerID)
+			if err != nil {
+				return fmt.Errorf("balance: %w", err)
+			}
+			if bal < sold.Price {
+				return errInsufficientBalance
+			}
+		}
+		txID, err := u.repo.Create(ctx, sold, buyerID, method)
 		if err != nil {
 			return fmt.Errorf("create transaction: %w", err)
 		}
@@ -279,7 +302,7 @@ func (u *Usecase) review(ctx context.Context, uid, txID string, in ReviewInput, 
 				review = r
 			}
 		}
-		return u.notify.Notify(ctx, notification.New{
+		if err := u.notify.Notify(ctx, notification.New{
 			UserID:    reviewee.ID,
 			Type:      notification.TypeReview,
 			Title:     step.notifyTitle,
@@ -287,6 +310,20 @@ func (u *Usecase) review(ctx context.Context, uid, txID string, in ReviewInput, 
 			LinkPath:  linkPath(t.ID),
 			Payload:   map[string]any{"rating": rating},
 			DedupeKey: "tx:" + t.ID.String() + ":" + step.dedupe,
+		}); err != nil {
+			return err
+		}
+		if step.role != RoleSeller {
+			return nil
+		}
+		// 取引が完了した。出品者の売上金に入る（売上金は取引から計算するので、ここは知らせるだけ）。
+		return u.notify.Notify(ctx, notification.New{
+			UserID:    t.Seller.ID,
+			Type:      notification.TypeTransaction,
+			Title:     "売上金が入りました",
+			Body:      fmt.Sprintf("「%s」の売上金に¥%sが入りました。デモのため、振込はできません。", t.Item.Title, formatYen(t.Price)),
+			LinkPath:  "/mypage",
+			DedupeKey: "tx:" + t.ID.String() + ":balance",
 		})
 	})
 	if err != nil {
@@ -362,7 +399,6 @@ func (u *Usecase) reload(ctx context.Context, id, me uuid.UUID) (Transaction, er
 // view は取引を「me から見た形」にする（立場・次にすること・サムネイルの URL）。
 func (u *Usecase) view(rec Record, me uuid.UUID) Transaction {
 	t := rec.Transaction
-	t.PaymentMethod = PaymentMock
 	t.MyRole = roleOf(t, me)
 	t.NextAction = NextAction(t.Status, t.MyRole)
 	t.Shipping = u.shippingView(rec, t.MyRole)
@@ -549,4 +585,43 @@ func carrierPayload(carrier string) map[string]any {
 		return nil
 	}
 	return map[string]any{"carrier": carrier, "carrierName": shipping.CarrierNames[carrier]}
+}
+
+// paymentMethodOf は入力の支払い方法を確かめる。省略か "mock"（古い画面）なら card。
+func paymentMethodOf(in PurchaseInput) (string, error) {
+	if in.PaymentMethod == nil {
+		return PaymentCard, nil
+	}
+	switch m := *in.PaymentMethod; m {
+	case PaymentMock:
+		return PaymentCard, nil
+	case PaymentCard, PaymentKonbini, PaymentBalance:
+		return m, nil
+	}
+	return "", &ValidationError{Fields: map[string]string{"paymentMethod": "invalid"}}
+}
+
+// Balance は売上金と出入りの履歴（GET /api/users/me/balance）。
+func (u *Usecase) Balance(ctx context.Context, uid string) (Balance, error) {
+	me, err := u.userID(ctx, uid)
+	if err != nil {
+		return Balance{}, err
+	}
+	var res Balance
+	if res.Balance, err = u.repo.Balance(ctx, me); err != nil {
+		return Balance{}, err
+	}
+	if res.History, err = u.repo.BalanceHistory(ctx, me, balanceHistoryLimit); err != nil {
+		return Balance{}, err
+	}
+	return res, nil
+}
+
+// formatYen は 12345 → "12,345"。
+func formatYen(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

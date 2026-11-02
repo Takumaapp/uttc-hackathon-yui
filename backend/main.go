@@ -170,6 +170,7 @@ func run() error {
 	mux.Handle("GET /api/users/me/saved-items", requireAuth(http.HandlerFunc(itemHandler.ListSaved)))
 	mux.Handle("POST /api/items/{itemId}/purchase", requireAuth(http.HandlerFunc(txHandler.Purchase)))
 	mux.Handle("GET /api/users/me/transactions", requireAuth(http.HandlerFunc(txHandler.ListMine)))
+	mux.Handle("GET /api/users/me/balance", requireAuth(http.HandlerFunc(txHandler.Balance)))
 	mux.Handle("GET /api/transactions/{txId}", requireAuth(http.HandlerFunc(txHandler.Get)))
 	mux.Handle("POST /api/transactions/{txId}/ship", requireAuth(http.HandlerFunc(txHandler.Ship)))
 	mux.Handle("PUT /api/transactions/{txId}/tracking", requireAuth(http.HandlerFunc(txHandler.SetTracking)))

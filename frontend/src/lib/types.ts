@@ -222,7 +222,7 @@ export type Transaction = {
   status: TransactionStatus
   price: number
   shippingMethod: ShippingMethod
-  paymentMethod: 'mock'
+  paymentMethod: PaymentMethod
   item: { id: string; title: string; price: number; status: ItemStatus; thumbnailUrl: string | null; listedAt: string | null }
   buyer: Party
   seller: Party
@@ -509,3 +509,18 @@ export type PriceInsight = {
   rivals: { count: number; priceMedian: number | null }
   strategies: PriceStrategy[]
 }
+
+/** 支払い方法。'mock' は 015 より前の取引の値（新しい購入では使わない） */
+export type PaymentMethod = 'mock' | 'card' | 'konbini' | 'balance'
+
+/** 売上金の出入り 1 件。amount は常に正で、符号は kind（sale は +、purchase は −） */
+export type BalanceEntry = {
+  transactionId: string
+  kind: 'sale' | 'purchase'
+  amount: number
+  itemTitle: string
+  at: string
+}
+
+/** GET /users/me/balance */
+export type BalanceResponse = { balance: number; history: BalanceEntry[] }

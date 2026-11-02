@@ -46,7 +46,7 @@ func TestHandlerStatusCodes(t *testing.T) {
 	if s, b := call(t, h.Purchase, "POST", "/", "seller", `{}`, item); s != http.StatusConflict || codeOf(b) != "CANNOT_BUY_OWN_ITEM" {
 		t.Errorf("own: %d %v", s, b)
 	}
-	if s, b := call(t, h.Purchase, "POST", "/", "buyer", `{"paymentMethod":"card"}`, item); s != http.StatusBadRequest {
+	if s, b := call(t, h.Purchase, "POST", "/", "buyer", `{"paymentMethod":"bitcoin"}`, item); s != http.StatusBadRequest {
 		t.Errorf("payment: %d %v", s, b)
 	}
 	if s, b := call(t, h.Purchase, "POST", "/", "stranger", `{}`, item); s != http.StatusForbidden || codeOf(b) != "USER_NOT_REGISTERED" {

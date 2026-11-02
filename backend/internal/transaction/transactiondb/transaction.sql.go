@@ -50,8 +50,8 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Cre
 
 const createTransaction = `-- name: CreateTransaction :one
 
-INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO transactions (item_id, buyer_id, seller_id, price, shipping_method, payment_method)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id
 `
 
@@ -61,6 +61,7 @@ type CreateTransactionParams struct {
 	SellerID       uuid.UUID
 	Price          int32
 	ShippingMethod string
+	PaymentMethod  string
 }
 
 // transaction モジュールの SQL（取引・評価）。
@@ -74,17 +75,35 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 		arg.SellerID,
 		arg.Price,
 		arg.ShippingMethod,
+		arg.PaymentMethod,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
 }
 
+const getBalance = `-- name: GetBalance :one
+SELECT (
+    COALESCE((SELECT sum(x.price) FROM transactions x
+              WHERE x.seller_id = $1 AND x.status = 'completed'), 0)
+  - COALESCE((SELECT sum(x.price) FROM transactions x
+              WHERE x.buyer_id = $1 AND x.payment_method = 'balance'), 0)
+)::bigint AS balance
+`
+
+// 売上金 ＝ 完了した自分の売上の合計 − 売上金で払った購入の合計（保存せず、取引から計算する）。手数料は取らない。
+func (q *Queries) GetBalance(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getBalance, userID)
+	var balance int64
+	err := row.Scan(&balance)
+	return balance, err
+}
+
 const getTransaction = `-- name: GetTransaction :one
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
-    t.carrier, t.tracking_number,
+    t.carrier, t.tracking_number, t.payment_method,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     -- sqlc はサブクエリが NULL になりうるのを見分けられないので、'' を返す（item.sql と同じ）
     COALESCE((SELECT m.storage_path FROM item_media m
@@ -116,6 +135,7 @@ type GetTransactionRow struct {
 	CompletedAt       *time.Time
 	Carrier           *string
 	TrackingNumber    *string
+	PaymentMethod     string
 	ItemTitle         string
 	ItemStatus        string
 	ItemListedAt      *time.Time
@@ -145,6 +165,7 @@ func (q *Queries) GetTransaction(ctx context.Context, id uuid.UUID) (GetTransact
 		&i.CompletedAt,
 		&i.Carrier,
 		&i.TrackingNumber,
+		&i.PaymentMethod,
 		&i.ItemTitle,
 		&i.ItemStatus,
 		&i.ItemListedAt,
@@ -155,6 +176,61 @@ func (q *Queries) GetTransaction(ctx context.Context, id uuid.UUID) (GetTransact
 		&i.SellerPrefecture,
 	)
 	return i, err
+}
+
+const listBalanceHistory = `-- name: ListBalanceHistory :many
+SELECT transaction_id, kind, amount, item_title, happened_at FROM (
+    SELECT t.id AS transaction_id, 'sale'::text AS kind, t.price::integer AS amount,
+           i.title AS item_title, t.completed_at AS happened_at
+    FROM transactions t JOIN items i ON i.id = t.item_id
+    WHERE t.seller_id = $1 AND t.status = 'completed'
+    UNION ALL
+    SELECT t.id, 'purchase'::text, t.price::integer, i.title, t.purchased_at
+    FROM transactions t JOIN items i ON i.id = t.item_id
+    WHERE t.buyer_id = $1 AND t.payment_method = 'balance'
+) h
+ORDER BY happened_at DESC, transaction_id DESC
+LIMIT $2
+`
+
+type ListBalanceHistoryParams struct {
+	UserID   uuid.UUID
+	RowLimit int32
+}
+
+type ListBalanceHistoryRow struct {
+	TransactionID uuid.UUID
+	Kind          string
+	Amount        int32
+	ItemTitle     string
+	HappenedAt    *time.Time
+}
+
+// 売上金の出入り（新しい順）。sale は +、purchase は −。
+func (q *Queries) ListBalanceHistory(ctx context.Context, arg ListBalanceHistoryParams) ([]ListBalanceHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listBalanceHistory, arg.UserID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBalanceHistoryRow
+	for rows.Next() {
+		var i ListBalanceHistoryRow
+		if err := rows.Scan(
+			&i.TransactionID,
+			&i.Kind,
+			&i.Amount,
+			&i.ItemTitle,
+			&i.HappenedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTransactionReviews = `-- name: ListTransactionReviews :many
@@ -209,7 +285,7 @@ const listUserTransactions = `-- name: ListUserTransactions :many
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
-    t.carrier, t.tracking_number,
+    t.carrier, t.tracking_number, t.payment_method,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
@@ -254,6 +330,7 @@ type ListUserTransactionsRow struct {
 	CompletedAt       *time.Time
 	Carrier           *string
 	TrackingNumber    *string
+	PaymentMethod     string
 	ItemTitle         string
 	ItemStatus        string
 	ItemListedAt      *time.Time
@@ -297,6 +374,7 @@ func (q *Queries) ListUserTransactions(ctx context.Context, arg ListUserTransact
 			&i.CompletedAt,
 			&i.Carrier,
 			&i.TrackingNumber,
+			&i.PaymentMethod,
 			&i.ItemTitle,
 			&i.ItemStatus,
 			&i.ItemListedAt,
@@ -314,6 +392,19 @@ func (q *Queries) ListUserTransactions(ctx context.Context, arg ListUserTransact
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUserForBalance = `-- name: LockUserForBalance :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// 売上金で払う購入の頭で、買い手の users の行をロックする（同じ人の購入を 1 つずつにして、残高の使いすぎを防ぐ）。
+// 書き込みはしない。トランザクションが終わると外れる。
+func (q *Queries) LockUserForBalance(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUserForBalance, userID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const markCompleted = `-- name: MarkCompleted :execrows

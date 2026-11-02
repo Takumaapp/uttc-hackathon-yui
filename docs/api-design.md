@@ -171,6 +171,7 @@
 | | `GET /notifications/unread-count` | ○ | |
 | | `POST /notifications/read`（ids か all） | ○ | |
 | 取引 | `POST /items/{itemId}/purchase` | ○ | |
+| 取引 | `GET /users/me/balance` | ○ | 売上金と出入りの履歴（015） |
 | | `GET /users/me/transactions` | ○ | |
 | | `GET /transactions/{txId}` | ○ | |
 | | `POST /transactions/{txId}/ship`（運送会社・追跡番号は任意） | ○ | |
@@ -761,7 +762,7 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 ```json
 // リクエスト
-{ "paymentMethod": "mock" }
+{ "paymentMethod": "balance" }   // card | konbini | balance。省略か "mock" なら card
 // レスポンス 201
 { "transaction": { "id": "t-1", "status": "purchased", "price": 4800, "item": { "...": "ItemSummary" },
                    "buyer": { "id": "u-2", "displayName": "はなこ" }, "seller": { "id": "u-1", "displayName": "たくま" },
@@ -769,10 +770,10 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
                    "myRole": "buyer", "nextAction": "wait_for_shipping" } }
 ```
 
-エラー：404（ない・非表示・他人のスタンバイ品や停止中の商品。詳細 API と同じく存在を見せない）、409 `ITEM_NOT_AVAILABLE`（売り切れ）、409 `CANNOT_BUY_OWN_ITEM`、403 `USER_NOT_REGISTERED`、400（`paymentMethod` が `mock` 以外。省略したら `mock`）
+エラー：404（ない・非表示・他人のスタンバイ品や停止中の商品。詳細 API と同じく存在を見せない）、409 `ITEM_NOT_AVAILABLE`（売り切れ）、409 `CANNOT_BUY_OWN_ITEM`、409 `INSUFFICIENT_BALANCE`（売上金払いで残高が商品代金に足りない。商品は売り切れにならない）、403 `USER_NOT_REGISTERED`、400（`paymentMethod` が `card`・`konbini`・`balance`・`mock` 以外）
 
 - 出品者への `transaction` 通知（「商品が購入されました」）も同じ DB トランザクションの中で入れる。
-- 配送先の住所はまだ持たない（画面にデモ用の固定の住所を出すだけ）。支払いは疑似決済だけ（`paymentMethod: "mock"`。DB には保存せず、レスポンスでは常に `"mock"`）。
+- 配送先の住所はまだ持たない（画面にデモ用の固定の住所を出すだけ）。支払いは疑似決済だけ（実際のお金は動かない）。支払い方法は `card` / `konbini` / `balance`（015 から `transactions.payment_method` に保存。`mock` は 015 より前の取引の値で、入力の `mock` は `card` として扱う）。`balance`（売上金）のときは、同じ DB トランザクションの中で買い手の `users` の行をロックしてから残高を計算し、足りなければ 409 にする（同時に買っても使いすぎない）。
 
 #### `GET /users/me/transactions?role=buyer|seller&status=active|completed`
 
@@ -844,13 +845,27 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 レスポンス 200：`{ "transaction": {..., "status": "completed"}, "review": {...} }`。エラー：同上（403 は買い手が呼んだとき、409 は受取評価の前）。買い手に `review` 通知（「出品者から評価が届きました」）。
 
-**Transaction の形**（購入の例に足したもの）：`shippingMethod`（購入時の配送方法）、`paymentMethod`（いつも `"mock"`）、`sellerReviewedAt`。`item.price` は取引の価格（購入時のもの）。
+**Transaction の形**（購入の例に足したもの）：`shippingMethod`（購入時の配送方法）、`paymentMethod`（`card` / `konbini` / `balance`。015 より前の取引は `mock`）、`sellerReviewedAt`。`item.price` は取引の価格（購入時のもの）。
 
 **Review の形**：`{ "id", "rating": "good|normal|bad", "comment", "reviewerRole": "buyer|seller", "reviewer": { "id", "displayName" }, "createdAt" }`
 
-**通知**（4.8。一覧は `GET /notifications`）：購入 → 出品者に `transaction`、発送 → 買い手に `transaction`、受取評価 → 出品者に `review`、出品者評価 → 買い手に `review`。`linkPath` は `/transactions/{id}`、`dedupe_key` は `tx:{id}:purchased` などで、同じ通知は 2 回入らない。
+**通知**（4.8。一覧は `GET /notifications`）：購入 → 出品者に `transaction`、発送 → 買い手に `transaction`、受取評価 → 出品者に `review`、出品者評価 → 買い手に `review`。取引が完了したとき（出品者評価）は、出品者にも `transaction` の通知「売上金が入りました」（`linkPath` は `/mypage`、`dedupe_key` は `tx:{id}:balance`）。`linkPath` は `/transactions/{id}`、`dedupe_key` は `tx:{id}:purchased` などで、同じ通知は 2 回入らない。
 
 **商品詳細とのつながり**：`GET /items/{itemId}` の ItemDetail に `transactionId` を足した（見ている人がその商品の取引の買い手か出品者なら取引 ID、それ以外は null）。`seller.reviewSummary` は `{ good, normal, bad }`。
+
+#### `GET /users/me/balance` — 売上金と出入りの履歴（015）
+
+売上金 ＝ 自分が出品者の `completed` の取引の価格の合計 − 自分が `balance` で払った購入の価格の合計（保存せず取引から計算。手数料なし。振込はない）。
+
+```json
+// レスポンス 200
+{ "balance": 4800,
+  "history": [ { "transactionId": "t-1", "kind": "sale", "amount": 4800, "itemTitle": "...", "at": "..." },
+               { "transactionId": "t-2", "kind": "purchase", "amount": 1000, "itemTitle": "...", "at": "..." } ] }
+```
+
+- `kind`：`sale`（＋。`at` は取引の完了時刻）／`purchase`（−。`at` は購入時刻）。`amount` は常に正。新しい順で最新 30 件。
+- エラー：401、403 `USER_NOT_REGISTERED`。
 
 ### 4.10 DM（買い手からのみ開始）
 

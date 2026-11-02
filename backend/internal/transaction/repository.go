@@ -43,13 +43,14 @@ func (r *PostgresRepository) queries(ctx context.Context) *transactiondb.Queries
 	return r.q
 }
 
-func (r *PostgresRepository) Create(ctx context.Context, sold item.SoldItem, buyerID uuid.UUID) (uuid.UUID, error) {
+func (r *PostgresRepository) Create(ctx context.Context, sold item.SoldItem, buyerID uuid.UUID, paymentMethod string) (uuid.UUID, error) {
 	return r.queries(ctx).CreateTransaction(ctx, transactiondb.CreateTransactionParams{
 		ItemID:         sold.ID,
 		BuyerID:        buyerID,
 		SellerID:       sold.SellerID,
 		Price:          int32(sold.Price), //nolint:gosec // 価格は 9,999,999 以下（DB の CHECK 制約）
 		ShippingMethod: sold.ShippingMethod,
+		PaymentMethod:  paymentMethod,
 	})
 }
 
@@ -94,6 +95,7 @@ func toRecord(row transactiondb.ListUserTransactionsRow) Record {
 			Status:         row.Status,
 			Price:          int(row.Price),
 			ShippingMethod: row.ShippingMethod,
+			PaymentMethod:  row.PaymentMethod,
 			Item: ItemSummary{
 				ID: row.ItemID, Title: row.ItemTitle, Price: int(row.Price), Status: row.ItemStatus,
 				ListedAt: utc(row.ItemListedAt),
@@ -175,4 +177,34 @@ func utc(t *time.Time) *time.Time {
 func (r *PostgresRepository) SetTracking(ctx context.Context, id uuid.UUID, carrier, number string) (bool, error) {
 	n, err := r.queries(ctx).SetTracking(ctx, transactiondb.SetTrackingParams{ID: id, Carrier: &carrier, TrackingNumber: &number})
 	return n == 1, err
+}
+
+// LockBalance は買い手の users の行をロックする（同じ人の売上金払いを 1 つずつにする）。InTx の中で呼ぶ。
+func (r *PostgresRepository) LockBalance(ctx context.Context, userID uuid.UUID) error {
+	_, err := r.queries(ctx).LockUserForBalance(ctx, userID)
+	return err
+}
+
+func (r *PostgresRepository) Balance(ctx context.Context, userID uuid.UUID) (int, error) {
+	n, err := r.queries(ctx).GetBalance(ctx, userID)
+	return int(n), err
+}
+
+func (r *PostgresRepository) BalanceHistory(ctx context.Context, userID uuid.UUID, limit int) ([]BalanceEntry, error) {
+	rows, err := r.queries(ctx).ListBalanceHistory(ctx, transactiondb.ListBalanceHistoryParams{UserID: userID, RowLimit: int32(limit)}) //nolint:gosec // 小さい上限
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BalanceEntry, 0, len(rows))
+	for _, row := range rows {
+		at := time.Time{}
+		if row.HappenedAt != nil {
+			at = row.HappenedAt.UTC()
+		}
+		out = append(out, BalanceEntry{
+			TransactionID: row.TransactionID, Kind: row.Kind, Amount: int(row.Amount),
+			ItemTitle: row.ItemTitle, At: at,
+		})
+	}
+	return out, nil
 }
