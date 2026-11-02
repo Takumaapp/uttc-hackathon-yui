@@ -31,7 +31,7 @@ export function WantedCard({ post: p, onClose, closing }: Props) {
         予算 <b>{p.budgetMax != null ? `〜${yen(p.budgetMax)}` : '指定なし'}</b>
       </p>
       {p.note && <p className="wanted-note">「{p.note}」</p>}
-      <DemandTag label={p.seekersLabel} prefix="同じ条件を探している人" hint="過去30日に同じ条件で探した人の数（この投稿も1人。名前は出ません）" />
+      <DemandTag showFew label={p.seekersLabel} prefix="同じ条件を探している人" hint="過去30日に同じ条件で探した人の数（この投稿も1人。名前は出ません）" />
       {p.mine ? (
         <div className="btn-row">
           <span className="you-chip">あなたの投稿</span>

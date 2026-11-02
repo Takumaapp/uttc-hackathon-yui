@@ -91,7 +91,7 @@ export function InsightsScreen() {
                   <span className="ins-card-cap">14日の閲覧 ・ 直近7日 {it.views7}回</span>
                 </span>
                 <span className="ins-card-foot">
-                  <DemandTag label={it.seekers.label} />
+                  <DemandTag showFew label={it.seekers.label} />
                   <span className={`ins-advice-chip ${it.advice.level}`}>{it.advice.text}</span>
                 </span>
               </Link>
