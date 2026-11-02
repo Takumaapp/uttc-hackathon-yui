@@ -67,6 +67,8 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 
 **「探してます」投稿・売りどきアラート・ワンタップ再出品を出すとき（2026-11-01、migration 012）**：新しいサーバーを出す**前に**、本番の DB に `012_wanted_posts_relist.up.sql` を流す（表 `wanted_posts` を作り、需要の行動 `wanted_post`（重み 4）、通知の `wanted_owner`・`wanted_match`・`sell_timing`、`items.relisted_from_item_id` を足す。足し算だけで、今の行は変えない）。流さずに出すと、探してます・再出品の API が 500 になり、出品のたびに「探してますの照合に失敗」のログが出る（出品そのものは通る）。マイグレーションが増えるので、main に取り込んでも **CD は自動でサーバーを出さない**（上の「自動テスト・自動デプロイ」）。順番は **DB に 012 → サーバーを出し直す → 画面（Vercel は main に取り込めば自動）**。権限・環境変数・バケット・Cloud Scheduler の設定は変えない（Gemini も使わない）。ワンタップ再出品は写真をバケットの中で写す（GCS の copy）。サーバーにはもうバケットの roles/storage.objectAdmin（読み取り・作成）があるので足りるはず（本物の GCS ではまだ試していない。出したあと、写真つきの買った服を 1 回再出品して写真が出るか確かめる）。売りどきアラートは今の refresh-demand のジョブの中で動くので、Cloud Scheduler も変えない。
 
+**値下げ交渉を出すとき（2026-11-02、migration 016）**：新しいサーバーを出す**前に**、本番の DB に `016_price_offers.up.sql` を流す（表 `price_offers` を作り、需要の行動 `price_offer`（重み 4）と通知の `offer_received`・`offer_answered` を足す。足し算だけで、今の行は変えない）。流さずに出すと、購入のたびに承認済みの提案を探す処理が失敗して、**購入そのものが 500 になる**（購入の DB トランザクションの中で offer の表を読むため）。マイグレーションが増えるので、CD は自動でサーバーを出さない。順番は **DB に 016 → サーバーを出し直す → 画面（Vercel は main に取り込めば自動）**。権限・環境変数・Cloud Scheduler は変えない（Gemini も使わない）。
+
 ## 新しいアドレスから使えるようにするとき
 
 画面のアドレスが増えたら、次の 3 か所に足す。

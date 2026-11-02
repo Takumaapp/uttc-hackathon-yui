@@ -1067,3 +1067,45 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 | 保存 | `item_saves.created_at` | 同上 |
 
 3 つの表とも時刻の列があるので、すべて日ごとに数えられる（飛ばした系列はない）。出品者本人の行は数えない。`ListInsightDailyCounts` は 3 表を `UNION ALL` した 1 回の SQL（商品の数だけ投げない）。EXPLAIN では `item_views_pkey`（item_id 先頭）、`likes_item_idx`、`item_saves_item_idx` が使われた。「探している人」の 7 日前の時点は `demand.sql` の `CountSeekersForItemsBefore`（`CountSeekersForItems` と同じ条件で、`search_events` の期間を days_ago 日ずらす。`search_events_category_created_idx` を使う）。
+
+## 追記（2026-11-02）：値下げ交渉（migration 016_price_offers）
+
+決定事項は requirements.md「値下げ交渉の決定事項」、API は api-design.md 4.18。持ち主は `offer`（`internal/offer`。SQL は `db/queries/offer.sql`）。
+
+### price_offers（値下げ交渉の提案）
+
+| カラム | 型 | 制約 | 説明 |
+| --- | --- | --- | --- |
+| id | uuid | PK, 既定 gen_random_uuid() | |
+| item_id | uuid | NOT NULL, FK → items (CASCADE) | 商品 |
+| direction | text | NOT NULL, 既定 `'buyer_to_seller'`, CHECK (`buyer_to_seller` だけ) | 提案の向き。**将来「出品者 → 探している人」を足すときは、この CHECK を広げる**（いまは作らない） |
+| buyer_id | uuid | NOT NULL, FK → users (CASCADE) | 提案した買い手 |
+| seller_id | uuid | NOT NULL, FK → users (CASCADE) | 商品の出品者（一覧を速くするための写し） |
+| listing_price | integer | NOT NULL, CHECK 300〜9,999,999 | 提案した時点の出品価格 |
+| price | integer | NOT NULL, CHECK 300〜9,999,999 | 提案の値段 |
+| message | text | NOT NULL, 既定 '', CHECK 100 文字まで | ひとこと |
+| status | text | NOT NULL, 既定 `'pending'`, CHECK | `pending` / `approved` / `declined` / `purchased` / `closed` |
+| responded_at | timestamptz | | 返事をした時刻 |
+| expires_at | timestamptz | | 承認の期限（承認から 48 時間） |
+| created_at / updated_at | timestamptz | NOT NULL, 既定 now() | |
+
+- 制約：`UNIQUE (item_id, buyer_id, direction)`（1 人 1 商品 1 つ。出し直しは `INSERT ... ON CONFLICT DO UPDATE` で同じ行を上書きして `pending` に戻す）、`buyer_id <> seller_id`、`price < listing_price`、`price * 2 >= listing_price`（半額以上）、`approved`/`purchased` なら `expires_at` と `responded_at` がある、`declined` なら `responded_at` がある。
+- 索引：`price_offers_item_pending_idx (item_id, created_at DESC) WHERE status = 'pending'`（商品ごとの返事待ち）、`price_offers_seller_pending_idx (seller_id, updated_at DESC) WHERE status = 'pending'`（出品者の届いた交渉）、`price_offers_buyer_idx (buyer_id, item_id)`（買い手の自分の提案・購入のときの承認済みの検索）。
+- **期限切れは行を変えない**：`approved` の行の `expires_at` を読むとき（Go の `EffectiveStatus`）と購入のとき（SQL の `expires_at > now()`）に now() と比べる。期限切れにするバックグラウンドのジョブはない。
+- 状態の動き：`pending` →（出品者）→ `approved` / `declined`。`approved` →（買い手が購入）→ `purchased`。商品が売れると、残りの `pending` / `approved` は `closed`。出し直すと `pending` に戻る。
+
+### 購入のときの SQL（同じ DB トランザクション。`transaction` が `offer` の `Redeem` を呼ぶ）
+
+1. `MarkItemSold`（既存。`UPDATE items ... WHERE status = 'listed'` — 同時に買う人はここで直列になり、2 人目は 0 行）。
+2. `RedeemApprovedOffer`：`UPDATE price_offers SET status = 'purchased' WHERE item_id AND buyer_id AND status = 'approved' AND expires_at > now() RETURNING id, price`。
+3. `CloseOpenOffersForItem`：その商品の `pending` / `approved` を `closed` に。
+4. `CreateTransaction`（`price` ＝ 2 の値段か出品価格。`transactions.price` は実際に払った値段）。
+
+提案を出す側（`GetOfferItem`）は商品の行を `FOR SHARE` で読んでから upsert する。購入の `UPDATE items` は共有ロックが外れるまで待つので、売り切れた商品に返事待ちの提案が残らない（ロックの順は「商品 → 提案」で購入と同じ。デッドロックしない）。
+
+### 既存の表への足し算
+
+- `demand_event_weights` に `price_offer`（重み 4）。`search_events` に `event_type = 'price_offer'` の行を入れる（`item_id` つき、`source = 'detail'`）。「探している人」の SQL は `event_type <> 'view'` で数えているので、SQL の変更は要らない。
+- `notifications.type` の CHECK に `offer_received`（出品者へ）・`offer_answered`（買い手へ）。
+- down（`016_price_offers.down.sql`）：この 2 種類の通知と `price_offer` の需要の行を消してから CHECK を戻し、`price_offers` を落とす。ローカルで「down → up」を確かめた。
+- 本番への適用：自動デプロイの前に、本番のマイグレーションのスクリプトを実行する（コードが新しい表を読むので、先に）。
