@@ -17,6 +17,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/comment"
 	"github.com/uttc-hackathon/backend/internal/demand"
 	"github.com/uttc-hackathon/backend/internal/dm"
+	"github.com/uttc-hackathon/backend/internal/insight"
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/notification"
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
@@ -92,6 +93,8 @@ func run() error {
 	// 売りどきアラート（需要の集計の定期ジョブの中で、このアプリで買った服を探している人が増えたら持ち主に知らせる）
 	demandUsecase.UseSellTiming(notification.NewWriter(pool))
 	demandHandler := demand.NewHandler(demandUsecase)
+	// 出品者の分析（自分の商品の閲覧・いいね・保存の日ごとの数と、ひとことアドバイス。探している人・価格のグラフは demand のきまりを使う）
+	insightHandler := insight.NewHandler(insight.NewUsecase(insight.NewRepository(pool), userUsecase, demandRepo, demandUsecase, store))
 	// 需要まわり：検索・いいね・保存・閲覧の需要ログは demand の Recorder に、キーワードの正規化は ai の Normalizer に頼む。
 	// ai は item を使う（依存の向き ai → item）ので、item には後から小さなインターフェースとして渡す（UseDemand）
 	normalizer := ai.NewNormalizer(aiRepo, gen)
@@ -161,6 +164,8 @@ func run() error {
 	mux.Handle("DELETE /api/items/{itemId}", requireAuth(http.HandlerFunc(itemHandler.Delete)))
 	mux.Handle("GET /api/items/{itemId}/price-suggestion", requireAuth(http.HandlerFunc(priceHandler.Suggest)))
 	mux.Handle("GET /api/users/me/items", requireAuth(http.HandlerFunc(itemHandler.ListMine)))
+	mux.Handle("GET /api/users/me/insights", requireAuth(http.HandlerFunc(insightHandler.Overview)))
+	mux.Handle("GET /api/items/{itemId}/insights", requireAuth(http.HandlerFunc(insightHandler.Item)))
 	mux.Handle("PUT /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Like)))
 	mux.Handle("DELETE /api/items/{itemId}/like", requireAuth(http.HandlerFunc(itemHandler.Unlike)))
 	mux.Handle("POST /api/items/{itemId}/views", requireAuth(http.HandlerFunc(itemHandler.FeedView)))

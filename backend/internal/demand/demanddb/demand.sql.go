@@ -134,6 +134,59 @@ func (q *Queries) CountSeekersForItems(ctx context.Context, itemIds []uuid.UUID)
 	return items, nil
 }
 
+const countSeekersForItemsBefore = `-- name: CountSeekersForItemsBefore :many
+SELECT
+    i.id AS item_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - make_interval(days => 30 + $1::integer)
+       AND e.created_at < now() - make_interval(days => $1::integer)
+       AND e.event_type <> 'view'
+       AND e.category_code IN (i.category_code, c.parent_code)
+       AND e.user_id <> i.seller_id
+       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+            OR e.gender_target = i.gender_target)
+       AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+    )::integer AS people
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = ANY ($2::uuid[])
+`
+
+type CountSeekersForItemsBeforeParams struct {
+	DaysAgo int32
+	ItemIds []uuid.UUID
+}
+
+type CountSeekersForItemsBeforeRow struct {
+	ItemID uuid.UUID
+	People int32
+}
+
+// CountSeekersForItems と同じ数え方で、days_ago 日前の時点の「探している人」（その日から遡った 30 日間）。
+// 出品者の分析画面で「探している人は増えているか」を見るのに使う（売りどきアラートの「7 日前」と同じ考え方）。
+func (q *Queries) CountSeekersForItemsBefore(ctx context.Context, arg CountSeekersForItemsBeforeParams) ([]CountSeekersForItemsBeforeRow, error) {
+	rows, err := q.db.Query(ctx, countSeekersForItemsBefore, arg.DaysAgo, arg.ItemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountSeekersForItemsBeforeRow
+	for rows.Next() {
+		var i CountSeekersForItemsBeforeRow
+		if err := rows.Scan(&i.ItemID, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countSeekersForOwnedItems = `-- name: CountSeekersForOwnedItems :many
 SELECT
     i.id AS item_id,

@@ -230,6 +230,28 @@ FROM items i
 JOIN categories c ON c.code = i.category_code
 WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);
 
+-- name: CountSeekersForItemsBefore :many
+-- CountSeekersForItems と同じ数え方で、days_ago 日前の時点の「探している人」（その日から遡った 30 日間）。
+-- 出品者の分析画面で「探している人は増えているか」を見るのに使う（売りどきアラートの「7 日前」と同じ考え方）。
+SELECT
+    i.id AS item_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - make_interval(days => 30 + sqlc.arg(days_ago)::integer)
+       AND e.created_at < now() - make_interval(days => sqlc.arg(days_ago)::integer)
+       AND e.event_type <> 'view'
+       AND e.category_code IN (i.category_code, c.parent_code)
+       AND e.user_id <> i.seller_id
+       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+            OR e.gender_target = i.gender_target)
+       AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+    )::integer AS people
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);
+
 -- name: CountSeekersForCondition :one
 -- 出品フォームの「この条件を探している人 ○人／予算の中心 ¥○」。まだ商品がないので、条件をそのまま受け取る。
 -- 予算：1 人ごとに価格帯のまん中（片方だけならその値）の平均をとり、その中央値（db-design.md 4.3 と同じ）。

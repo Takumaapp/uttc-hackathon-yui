@@ -238,6 +238,28 @@ func (r *PostgresRepository) CountSeekersForItems(ctx context.Context, ids []uui
 	return out, nil
 }
 
+// CountSeekersForItemsBefore は CountSeekersForItems と同じ数え方で、daysAgo 日前の時点の「探している人」の正確な人数。
+// 出品者の分析画面（insight モジュール）が「増えているか」を見るために使う。
+func (r *PostgresRepository) CountSeekersForItemsBefore(ctx context.Context, ids []uuid.UUID, daysAgo int) (map[uuid.UUID]int, error) {
+	out := make(map[uuid.UUID]int, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.q.CountSeekersForItemsBefore(ctx, demanddb.CountSeekersForItemsBeforeParams{
+		DaysAgo: int32(daysAgo), ItemIds: ids, //nolint:gosec // 7 日
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ItemID] = int(row.People)
+	}
+	return out, nil
+}
+
+// SellTimingRise は「探している人がはっきり増えたか」（売りどきアラートと同じきまり）。分析画面でも同じ言葉を使うために公開している。
+func SellTimingRise(now, before int) bool { return sellTimingRise(now, before) }
+
 func (r *PostgresRepository) MyGenreHints(ctx context.Context, userID uuid.UUID) ([]GenreHint, error) {
 	rows, err := r.q.ListMyGenreHints(ctx, userID)
 	if err != nil {
