@@ -1,6 +1,6 @@
 # DB 設計書：需要が見えるフリマ
 
-最終更新：2026-10-31（公開の「質問・コメント」010） ／ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`010_item_comments.up.sql`
+最終更新：2026-11-02（新品参考価格 013） ｜ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`013_reference_price.up.sql`
 
 この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
 
@@ -100,6 +100,7 @@
 | listed_at | timestamptz | | 出品した時刻（新着順に使う） |
 | sold_at | timestamptz | | 売れた時刻 |
 | hidden_at | timestamptz | | 非表示にした時刻（005 のマイグレーションで追加）。取引・DM の履歴がある商品を「削除」したときに入れる。入っている商品は検索・詳細・自分の出品一覧のどこにも出さない |
+| reference_price | integer | 500〜2,000,000 | 新品の参考価格（円・税込の目安。013）。AI が Google 検索で調べた値。調べられなかった・自信がないときは null || reference_price_source | text | 200 文字まで | 参考価格の出典の題名（根拠のページが返ったときだけ。ドメイン名のことが多い） || reference_price_url | text | 2,000 文字まで | 出典の URL（Google の転送用の URL。https のもの） || reference_price_at | timestamptz | | 参考価格を調べた時刻。`reference_price` とどちらもあるか、どちらもないか（CHECK `items_reference_price_pair`） |
 | created_at / updated_at | timestamptz | NOT NULL | 作成・更新時刻 |
 
 テーブル全体の制約：
@@ -107,6 +108,7 @@
 - `UNIQUE (id, seller_id)`：取引と DM から「この商品の、この出品者」という組で参照するため（後述）。
 - 合う身長は「下限と上限の両方ある」か「両方ない」のどちらか。下限 ≤ 上限。
 - `standby` と `suspended` 以外では、価格と配送方法と `listed_at` が必須。`sold` なら `sold_at` が必須。
+- 新品参考価格（013）：`reference_price` と `reference_price_at` は「両方ある」か「両方ない」。値は出品のときに `ai_jobs`（`reference_price`）の記録から読んで入れる（画面から価格そのものは受け取らない）。編集では変えない。「○%お得」は保存せず、読むときに出品価格と比べて計算する（`item.DiscountPercent`。価格を値下げしても自動でずれない）。
 - `hidden_at` が入っている商品は `listed` にできない（`items_hidden_not_listed`。非表示にした商品を買えないように。005 で追加）。
 
 ### 1.4 item_media（写真・動画）
@@ -381,7 +383,7 @@ Gemini に「何を渡して」「何が返ってきて」「何秒かかって�
 | --- | --- | --- | --- |
 | id | uuid | PK | ジョブ ID |
 | user_id | uuid | FK → users (SET NULL) | 依頼した人（システムの処理なら null） |
-| job_type | text | NOT NULL, CHECK | `listing_draft_photo` 写真から下書き / `listing_draft_video` 動画から下書き / `search_normalize` キーワード正規化 |
+| job_type | text | NOT NULL, CHECK | `listing_draft_photo` 写真から下書き / `listing_draft_video` 動画から下書き / `search_normalize` キーワード正規化 / `reference_price` 新品の参考価格の検索（013。010 までの `price_suggestion`・`dm_auto_answer`・`official_info`・`comment_answer`・`comment_moderation` も入る） |
 | status | text | NOT NULL, 既定 'pending' | `pending` 待ち / `running` 実行中 / `succeeded` 成功 / `failed` 失敗 |
 | model | text | NOT NULL | 使ったモデル名（例：`gemini-3.5-flash`） |
 | prompt_version | text | NOT NULL | プロンプトの版（例：`listing_draft_photo_v1`） |
@@ -1023,3 +1025,10 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - 写真：元の `item_media` の行は使い回さず（`storage_path` が UNIQUE）、ファイルを写して新しい行（`upload_status = 'uploaded'`・`item_id` は下書き）を作る。
 - 売りどきアラートの SQL（`db/queries/demand.sql` の `ListSellTimingCandidates`）：`transactions`（完了）・`items`・`users`・`notifications` を読み取り専用で見て、服ごとに `search_events` を 2 回数える（いま・7 日前の時点）。どちらも `search_events_category_created_idx` で、その服のカテゴリ（と親）の 37 日分だけを読む。14 日に 1 回・1 人 1 日 1 件は `notifications_user_created_idx` で見る。
 - 「買った服」の SQL（`db/queries/item.sql` の `ListPurchasedItems`）は `transactions_buyer_idx` を使い、`transactions` を item から読み取り専用で見る（例外）。「探している人」は持ち主を数えない `CountSeekersForOwnedItems`（demand）。
+
+## 追記（2026-11-02）：新品参考価格（migration 013_reference_price）
+
+- **`items` に 4 列**：`reference_price integer NULL`（500〜2,000,000）、`reference_price_source text NULL`（200 文字まで）、`reference_price_url text NULL`（2,000 文字まで）、`reference_price_at timestamptz NULL`。`reference_price` と `reference_price_at` は「両方ある」か「両方ない」（CHECK `items_reference_price_pair`）。新しい表・索引はなし（一覧は商品 ID の主キーで 1 回の SQL でまとめて読む：`db/queries/item.sql` の `ListReferencePrices`）。
+- **`ai_jobs.job_type` に `reference_price`**（CHECK を作り直し）。input は `{ brand, title, categoryCode }`、output は `{ price, sourceTitle, sourceUrl, raw }`（`raw` は Gemini の生の答え）。1 人 1 時間 20 回・全員で 1 日 100 回もこの行で数える（`ai_jobs_type_created_idx`）。
+- 出品の保存（`POST /items` の `referencePriceJobId`）は、このジョブの output から価格・出典を読んで items に写す。他人の・失敗した・価格が null のジョブは使わない。
+- 取り消し（down）は `reference_price` のジョブの行を消してから CHECK を戻し、4 列と CHECK を落とす。
