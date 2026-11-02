@@ -114,7 +114,7 @@ export function PurchaseScreen({ me }: { me: Me }) {
           <span className="deal-banner-main">
             交渉成立価格 <b>{yen(price)}</b>（元の価格 {yen(listPrice)}）
           </span>
-          <span className="deal-banner-sub">{remainingLabel(deal.expiresAt)}の間、この価格で買えます</span>
+          <span className="deal-banner-sub">{remainingLabel(deal.expiresAt)}、この価格で買えます</span>
         </p>
       )}
 
