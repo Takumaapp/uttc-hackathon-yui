@@ -56,7 +56,7 @@ func (r *PostgresRepository) GetJob(ctx context.Context, id uuid.UUID) (Job, boo
 	if err != nil {
 		return Job{}, false, err
 	}
-	return Job{ID: row.ID, UserID: row.UserID, JobType: row.JobType, Status: row.Status}, true, nil
+	return Job{ID: row.ID, UserID: row.UserID, JobType: row.JobType, Status: row.Status, Output: row.Output, FinishedAt: row.FinishedAt}, true, nil
 }
 
 func toInt32(p *int) *int32 {

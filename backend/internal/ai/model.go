@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -79,10 +80,12 @@ type DraftResult struct {
 
 // Job は ai_jobs の 1 行（確認に使う分だけ）。
 type Job struct {
-	ID      uuid.UUID
-	UserID  *uuid.UUID
-	JobType string
-	Status  string
+	ID         uuid.UUID
+	UserID     *uuid.UUID
+	JobType    string
+	Status     string
+	Output     []byte // 終わったジョブの答え（JSON）
+	FinishedAt *time.Time
 }
 
 // JobStart は Gemini を呼ぶ前に記録すること。

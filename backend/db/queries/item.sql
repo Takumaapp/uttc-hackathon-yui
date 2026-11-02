@@ -235,11 +235,13 @@ ORDER BY position;
 -- name: InsertItem :one
 -- 出品・スタンバイ登録。出品（listed）なら listed_at に今の時刻を入れる。
 -- AI の下書きを使ったときは source_ai_job_id にその ai_jobs の ID を入れる（本人の成功したジョブかは usecase で確認済み）。
+-- 新品参考価格（013）は、出品者が「新品の参考価格を調べる」で得た値を referencePriceJobId の記録から読んで入れる（なければ全部 NULL）。
 INSERT INTO items (
     seller_id, status, title, description, category_code, color_code, material_code,
     brand, size_label, condition, price, shipping_method, gender_target,
     fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at,
-    price_negotiation, price_negotiation_min)
+    price_negotiation, price_negotiation_min,
+    reference_price, reference_price_source, reference_price_url, reference_price_at)
 VALUES (
     sqlc.arg(seller_id), sqlc.arg(status), sqlc.arg(title), sqlc.arg(description),
     sqlc.arg(category_code), sqlc.narg(color_code), sqlc.narg(material_code),
@@ -247,7 +249,8 @@ VALUES (
     sqlc.narg(shipping_method), sqlc.arg(gender_target),
     sqlc.narg(fit_height_min), sqlc.narg(fit_height_max), sqlc.narg(fit_height_source), sqlc.narg(source_ai_job_id),
     CASE WHEN sqlc.arg(status)::text = 'listed' THEN now() END,
-    sqlc.arg(price_negotiation), sqlc.narg(price_negotiation_min))
+    sqlc.arg(price_negotiation), sqlc.narg(price_negotiation_min),
+    sqlc.narg(reference_price), sqlc.narg(reference_price_source), sqlc.narg(reference_price_url), sqlc.narg(reference_price_at))
 RETURNING id;
 
 -- name: GetItemDetail :one
@@ -261,6 +264,7 @@ SELECT
     i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
     i.fit_height_min, i.fit_height_max, i.fit_height_source,
     i.listed_at, i.created_at, i.hidden_at, i.price_negotiation, i.price_negotiation_min,
+    i.reference_price, i.reference_price_source, i.reference_price_url, i.reference_price_at,
     (i.relisted_from_item_id IS NOT NULL)::boolean AS relisted,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
@@ -765,3 +769,9 @@ SELECT
               ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path
 FROM scored s
 ORDER BY s.score DESC, s.listed_at DESC, s.id DESC;
+
+-- name: ListReferencePrices :many
+-- 一覧の「○%お得」のため、商品の新品参考価格（013）をまとめて読む。参考価格がない商品の行は reference_price が NULL。
+SELECT id, reference_price
+FROM items
+WHERE id = ANY (sqlc.arg(ids)::uuid[]);

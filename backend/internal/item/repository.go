@@ -93,6 +93,9 @@ func (r *PostgresRepository) Search(ctx context.Context, p SearchParams) ([]Summ
 			RecScore:      row.RecScore,
 		})
 	}
+	if err := r.fillDiscounts(ctx, items); err != nil {
+		return nil, 0, err
+	}
 	return items, total, nil
 }
 
@@ -206,6 +209,11 @@ func (r *PostgresRepository) CreateItem(ctx context.Context, sellerID uuid.UUID,
 			PriceNegotiation:    f.PriceNegotiation,
 			PriceNegotiationMin: toInt32(f.PriceNegotiationMin),
 		}
+		if ref := f.Reference; ref != nil {
+			price, at := int32(ref.Price), ref.At
+			arg.ReferencePrice, arg.ReferencePriceAt = &price, &at
+			arg.ReferencePriceSource, arg.ReferencePriceUrl = nonEmpty(ref.SourceTitle), nonEmpty(ref.SourceURL)
+		}
 		if fh := f.FitHeight; fh != nil {
 			arg.FitHeightMin, arg.FitHeightMax, arg.FitHeightSource = toInt16(&fh.Min), toInt16(&fh.Max), &fh.Source
 		}
@@ -308,11 +316,17 @@ func (r *PostgresRepository) GetItem(ctx context.Context, id uuid.UUID, viewerID
 			AvatarURL:     row.SellerAvatarUrl,
 			ReviewSummary: ReviewSummary{Good: int(row.SellerGood), Normal: int(row.SellerNormal), Bad: int(row.SellerBad)},
 		},
-		LikeCount: int(row.LikeCount),
-		LikedByMe: row.LikedByMe,
-		SavedByMe: row.SavedByMe,
-		CreatedAt: row.CreatedAt.UTC(),
-		Inherited: row.Relisted,
+		LikeCount:            int(row.LikeCount),
+		LikedByMe:            row.LikedByMe,
+		SavedByMe:            row.SavedByMe,
+		CreatedAt:            row.CreatedAt.UTC(),
+		Inherited:            row.Relisted,
+		ReferencePrice:       fromInt32(row.ReferencePrice),
+		ReferencePriceSource: row.ReferencePriceSource,
+		ReferencePriceURL:    row.ReferencePriceUrl,
+	}
+	if d.Price != nil {
+		d.ReferenceDiscountPercent = DiscountPercent(*d.Price, d.ReferencePrice)
 	}
 	// 取引の当事者でなければ、SQL が「全部 0 の UUID」を返す（item.sql の GetItemDetail）
 	if row.MyTransactionID != uuid.Nil {
@@ -537,6 +551,9 @@ func (r *PostgresRepository) ListReacted(ctx context.Context, kind string, userI
 			ReactedAt:     row.ReactedAt.UTC(),
 		})
 	}
+	if err := r.fillDiscounts(ctx, items); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 
@@ -625,6 +642,9 @@ func (r *PostgresRepository) ListFromMySearches(ctx context.Context, userID uuid
 			ThumbnailPath: row.ThumbnailPath,
 		})
 	}
+	if err := r.fillDiscounts(ctx, items); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 
@@ -652,6 +672,9 @@ func (r *PostgresRepository) ListCoViewed(ctx context.Context, itemID uuid.UUID,
 			CoViewers:     int(row.CoViewers),
 		})
 	}
+	if err := r.fillDiscounts(ctx, items); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 
@@ -676,6 +699,9 @@ func (r *PostgresRepository) ListSimilar(ctx context.Context, itemID uuid.UUID, 
 			ThumbnailPath: row.ThumbnailPath,
 			SimilarScore:  int(row.Score),
 		})
+	}
+	if err := r.fillDiscounts(ctx, items); err != nil {
+		return nil, err
 	}
 	return items, nil
 }

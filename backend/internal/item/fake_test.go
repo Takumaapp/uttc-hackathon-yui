@@ -246,6 +246,7 @@ func (s *fakeStorage) Read(context.Context, string, int64) ([]byte, error) {
 // fakeAIJobs は AI ジョブの偽物。usable に入れた「ユーザー ID → 使ってよいジョブ ID」だけが通る。
 type fakeAIJobs struct {
 	usable map[uuid.UUID]uuid.UUID // ジョブ ID → 持ち主
+	refs   map[uuid.UUID]fakeRef
 }
 
 func (f *fakeAIJobs) ListingDraftUsable(_ context.Context, userID, jobID uuid.UUID) (bool, error) {
@@ -288,4 +289,18 @@ func (f *fakeRepository) ListSimilar(_ context.Context, _ uuid.UUID, _ *uuid.UUI
 		return f.similar[:limit], nil
 	}
 	return f.similar, nil
+}
+
+// ReferencePriceFor は参考価格のジョブの偽物。refs に入れた「ジョブ ID → 持ち主・価格」だけが通る。
+func (f *fakeAIJobs) ReferencePriceFor(_ context.Context, userID, jobID uuid.UUID) (ReferencePrice, bool, error) {
+	r, ok := f.refs[jobID]
+	if !ok || r.owner != userID {
+		return ReferencePrice{}, false, nil
+	}
+	return r.ref, true, nil
+}
+
+type fakeRef struct {
+	owner uuid.UUID
+	ref   ReferencePrice
 }

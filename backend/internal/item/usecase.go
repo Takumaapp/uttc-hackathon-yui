@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -86,6 +87,8 @@ type UserDirectory interface {
 type AIJobs interface {
 	// ListingDraftUsable は jobID が「userID 本人の・成功した・出品の下書き」のジョブなら true。ない ID も false。
 	ListingDraftUsable(ctx context.Context, userID, jobID uuid.UUID) (bool, error)
+	// ReferencePriceFor は jobID が「userID 本人の・成功した・参考価格のジョブ」で、価格があるなら、その答えを返す（なければ found = false）。
+	ReferencePriceFor(ctx context.Context, userID, jobID uuid.UUID) (ref ReferencePrice, found bool, err error)
 }
 
 type Usecase struct {
@@ -407,6 +410,14 @@ func (u *Usecase) CreateItem(ctx context.Context, uid string, in ItemInput) (Det
 			aiJobID = &id
 		}
 	}
+	var refJobID *uuid.UUID
+	if in.ReferencePriceJobID != nil {
+		if id, err := uuid.Parse(*in.ReferencePriceJobID); err != nil {
+			errs["referencePriceJobId"] = "invalid"
+		} else {
+			refJobID = &id
+		}
+	}
 	validateFields(&f, masters, errs)
 	if len(errs) > 0 {
 		return Detail{}, &ValidationError{Fields: errs}
@@ -431,6 +442,18 @@ func (u *Usecase) CreateItem(ctx context.Context, uid string, in ItemInput) (Det
 			return Detail{}, &ValidationError{Fields: map[string]string{"aiJobId": "invalid"}}
 		}
 		f.SourceAIJobID = aiJobID
+	}
+
+	// 新品参考価格：画面から送られた値ではなく、本人の成功した参考価格のジョブの記録から読む。
+	// 使えない ID（他人の・ない・失敗・価格なし）は、出品を止めずに「参考価格なし」で保存する
+	// （AI の補助は出品の邪魔をしない。画面の表示と食い違わないよう、参考価格のジョブ ID の形が壊れているときだけ 400）
+	if refJobID != nil {
+		ref, ok, err := u.aiJobs.ReferencePriceFor(ctx, sellerID, *refJobID)
+		if err != nil {
+			slog.Warn("reference price lookup failed", "err", err)
+		} else if ok {
+			f.Reference = &ref
+		}
 	}
 
 	itemID, err := u.repo.CreateItem(ctx, sellerID, f, mediaIDs)

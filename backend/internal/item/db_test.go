@@ -238,3 +238,62 @@ func TestVideoFeedOrderOnRealDB(t *testing.T) {
 		t.Errorf("fitsMe = %v", fits)
 	}
 }
+
+// 新品参考価格（013）：作ったときに 4 列が入り、一覧と詳細に「○%お得」が出る（安いときだけ）。
+func TestReferencePriceOnRealDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	mark, seller, _, items := seedSortItems(t, pool)
+	repo := NewRepository(pool)
+
+	// items[0]=1000円・items[3]=3000円。参考価格 4000（安い）と 2000（高い）を入れる
+	at := time.Now().UTC()
+	for id, ref := range map[uuid.UUID]int{items[0]: 4000, items[3]: 2000} {
+		if _, err := pool.Exec(ctx, `UPDATE items SET reference_price = $2, reference_price_source = 'uniqlo.com',
+			reference_price_url = 'https://example.com/x', reference_price_at = $3 WHERE id = $1`, id, ref, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _, err := repo.Search(ctx, SearchParams{Keywords: []string{mark}, Sort: SortNew, Limit: 50, AsOf: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uuid.UUID]Summary{}
+	for _, s := range got {
+		byID[s.ID] = s
+	}
+	if p := byID[items[0]].ReferenceDiscountPercent; p == nil || *p != 75 {
+		t.Errorf("cheaper item: percent = %v, want 75", p)
+	}
+	if p := byID[items[3]].ReferenceDiscountPercent; p != nil {
+		t.Errorf("more expensive than reference: percent = %v, want nil", p)
+	}
+	if p := byID[items[1]].ReferenceDiscountPercent; p != nil {
+		t.Errorf("no reference: percent = %v, want nil", p)
+	}
+
+	rec, err := repo.GetItem(ctx, items[0], &seller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := rec.Detail
+	if d.ReferencePrice == nil || *d.ReferencePrice != 4000 || d.ReferencePriceSource == nil || *d.ReferencePriceSource != "uniqlo.com" ||
+		d.ReferencePriceURL == nil || d.ReferenceDiscountPercent == nil || *d.ReferenceDiscountPercent != 75 {
+		t.Errorf("detail = %+v", d)
+	}
+
+	// 作るときに 4 列が入る
+	itemID, err := repo.CreateItem(ctx, seller, ItemFields{Status: StatusStandby, Title: mark + " new", CategoryCode: "jacket",
+		Condition: 3, GenderTarget: "unisex", PriceNegotiation: NegotiationNone,
+		Reference: &ReferencePrice{Price: 12000, SourceTitle: "nike.com", SourceURL: "https://example.com/y", At: at}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err = repo.GetItem(ctx, itemID, &seller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Detail.ReferencePrice == nil || *rec.Detail.ReferencePrice != 12000 || *rec.Detail.ReferencePriceSource != "nike.com" {
+		t.Errorf("created detail = %+v", rec.Detail)
+	}
+}

@@ -109,6 +109,8 @@ func run() error {
 	// AI なしの設定では nil のまま → 502）。DM の自動回答はウェブを検索しない（説明文に足された情報だけを使う）
 	searcher, _ := gen.(gemini.Searcher)
 	officialInfoHandler := ai.NewOfficialInfoHandler(ai.NewOfficialInfoFinder(aiRepo, userUsecase, itemUsecase, searcher))
+	// 新品参考価格：同じ Searcher。呼んだ記録（ai_jobs）から出品の保存で値を読む（item.AIJobs.ReferencePriceFor）
+	referencePriceHandler := ai.NewReferencePriceHandler(ai.NewReferencePriceFinder(aiRepo, userUsecase, itemUsecase, searcher))
 	// 購入では「商品を sold にする（item）」「取引を作る」「通知を入れる（notification）」を 1 つの DB トランザクションで行う。
 	// transaction の usecase がトランザクションを始め、item の repository（SellTo）と通知の Writer をその中で呼ぶ
 	// （architecture.md「書き込みの例外」。依存の向きは transaction → item, notification）
@@ -192,6 +194,7 @@ func run() error {
 	mux.Handle("POST /api/ai/listing-drafts/photos", requireAuth(http.HandlerFunc(aiHandler.DraftFromPhotos)))
 	mux.Handle("POST /api/ai/listing-drafts/video", requireAuth(http.HandlerFunc(aiHandler.DraftFromVideo)))
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
+	mux.Handle("POST /api/ai/reference-price", requireAuth(http.HandlerFunc(referencePriceHandler.Find)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
 	mux.Handle("GET /api/demand/map", optionalAuth(http.HandlerFunc(demandHandler.DemandMap)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))

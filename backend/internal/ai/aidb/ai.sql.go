@@ -256,19 +256,21 @@ func (q *Queries) GetGenreDemandTrend(ctx context.Context, arg GetGenreDemandTre
 }
 
 const getJob = `-- name: GetJob :one
-SELECT id, user_id, job_type, status
+SELECT id, user_id, job_type, status, output, finished_at
 FROM ai_jobs
 WHERE id = $1
 `
 
 type GetJobRow struct {
-	ID      uuid.UUID
-	UserID  *uuid.UUID
-	JobType string
-	Status  string
+	ID         uuid.UUID
+	UserID     *uuid.UUID
+	JobType    string
+	Status     string
+	Output     []byte
+	FinishedAt *time.Time
 }
 
-// 出品のとき aiJobId が「本人の・成功した下書き」かを確かめるため。
+// 出品のとき aiJobId が「本人の・成功した下書き」かを確かめるため。参考価格のジョブは、出品の保存で答え（output）も読む。
 func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (GetJobRow, error) {
 	row := q.db.QueryRow(ctx, getJob, id)
 	var i GetJobRow
@@ -277,6 +279,8 @@ func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (GetJobRow, error) {
 		&i.UserID,
 		&i.JobType,
 		&i.Status,
+		&i.Output,
+		&i.FinishedAt,
 	)
 	return i, err
 }

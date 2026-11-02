@@ -50,6 +50,9 @@ func (f *fakeRepository) CreateJob(_ context.Context, j JobStart) (uuid.UUID, er
 
 func (f *fakeRepository) FinishJob(_ context.Context, j JobFinish) error {
 	f.jobs[j.ID].Status = j.Status
+	f.jobs[j.ID].Output = j.Output
+	now := time.Now()
+	f.jobs[j.ID].FinishedAt = &now
 	f.finishes = append(f.finishes, j)
 	return nil
 }

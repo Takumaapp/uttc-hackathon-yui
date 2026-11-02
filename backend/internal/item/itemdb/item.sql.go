@@ -205,6 +205,7 @@ SELECT
     i.brand, i.size_label, i.condition, i.price, i.shipping_method, i.gender_target,
     i.fit_height_min, i.fit_height_max, i.fit_height_source,
     i.listed_at, i.created_at, i.hidden_at, i.price_negotiation, i.price_negotiation_min,
+    i.reference_price, i.reference_price_source, i.reference_price_url, i.reference_price_at,
     (i.relisted_from_item_id IS NOT NULL)::boolean AS relisted,
     u.display_name AS seller_display_name, u.avatar_url AS seller_avatar_url,
     (SELECT count(*) FROM reviews r WHERE r.reviewee_id = i.seller_id AND r.rating = 'good')::integer AS seller_good,
@@ -232,42 +233,46 @@ type GetItemDetailParams struct {
 }
 
 type GetItemDetailRow struct {
-	ID                  uuid.UUID
-	SellerID            uuid.UUID
-	Status              string
-	Title               string
-	Description         string
-	CategoryCode        string
-	CategoryName        string
-	ColorCode           *string
-	ColorName           *string
-	ColorHex            *string
-	MaterialCode        *string
-	MaterialName        *string
-	Brand               *string
-	SizeLabel           *string
-	Condition           int16
-	Price               *int32
-	ShippingMethod      *string
-	GenderTarget        string
-	FitHeightMin        *int16
-	FitHeightMax        *int16
-	FitHeightSource     *string
-	ListedAt            *time.Time
-	CreatedAt           time.Time
-	HiddenAt            *time.Time
-	PriceNegotiation    string
-	PriceNegotiationMin *int32
-	Relisted            bool
-	SellerDisplayName   string
-	SellerAvatarUrl     *string
-	SellerGood          int32
-	SellerNormal        int32
-	SellerBad           int32
-	MyTransactionID     uuid.UUID
-	LikeCount           int32
-	LikedByMe           bool
-	SavedByMe           bool
+	ID                   uuid.UUID
+	SellerID             uuid.UUID
+	Status               string
+	Title                string
+	Description          string
+	CategoryCode         string
+	CategoryName         string
+	ColorCode            *string
+	ColorName            *string
+	ColorHex             *string
+	MaterialCode         *string
+	MaterialName         *string
+	Brand                *string
+	SizeLabel            *string
+	Condition            int16
+	Price                *int32
+	ShippingMethod       *string
+	GenderTarget         string
+	FitHeightMin         *int16
+	FitHeightMax         *int16
+	FitHeightSource      *string
+	ListedAt             *time.Time
+	CreatedAt            time.Time
+	HiddenAt             *time.Time
+	PriceNegotiation     string
+	PriceNegotiationMin  *int32
+	ReferencePrice       *int32
+	ReferencePriceSource *string
+	ReferencePriceUrl    *string
+	ReferencePriceAt     *time.Time
+	Relisted             bool
+	SellerDisplayName    string
+	SellerAvatarUrl      *string
+	SellerGood           int32
+	SellerNormal         int32
+	SellerBad            int32
+	MyTransactionID      uuid.UUID
+	LikeCount            int32
+	LikedByMe            bool
+	SavedByMe            bool
 }
 
 // 商品詳細。名前のついたマスタ・出品者の公開プロフィール・いいねの数を 1 本で取る。
@@ -302,6 +307,10 @@ func (q *Queries) GetItemDetail(ctx context.Context, arg GetItemDetailParams) (G
 		&i.HiddenAt,
 		&i.PriceNegotiation,
 		&i.PriceNegotiationMin,
+		&i.ReferencePrice,
+		&i.ReferencePriceSource,
+		&i.ReferencePriceUrl,
+		&i.ReferencePriceAt,
 		&i.Relisted,
 		&i.SellerDisplayName,
 		&i.SellerAvatarUrl,
@@ -564,7 +573,8 @@ INSERT INTO items (
     seller_id, status, title, description, category_code, color_code, material_code,
     brand, size_label, condition, price, shipping_method, gender_target,
     fit_height_min, fit_height_max, fit_height_source, source_ai_job_id, listed_at,
-    price_negotiation, price_negotiation_min)
+    price_negotiation, price_negotiation_min,
+    reference_price, reference_price_source, reference_price_url, reference_price_at)
 VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -572,30 +582,35 @@ VALUES (
     $12, $13,
     $14, $15, $16, $17,
     CASE WHEN $2::text = 'listed' THEN now() END,
-    $18, $19)
+    $18, $19,
+    $20, $21, $22, $23)
 RETURNING id
 `
 
 type InsertItemParams struct {
-	SellerID            uuid.UUID
-	Status              string
-	Title               string
-	Description         string
-	CategoryCode        string
-	ColorCode           *string
-	MaterialCode        *string
-	Brand               *string
-	SizeLabel           *string
-	Condition           int16
-	Price               *int32
-	ShippingMethod      *string
-	GenderTarget        string
-	FitHeightMin        *int16
-	FitHeightMax        *int16
-	FitHeightSource     *string
-	SourceAiJobID       *uuid.UUID
-	PriceNegotiation    string
-	PriceNegotiationMin *int32
+	SellerID             uuid.UUID
+	Status               string
+	Title                string
+	Description          string
+	CategoryCode         string
+	ColorCode            *string
+	MaterialCode         *string
+	Brand                *string
+	SizeLabel            *string
+	Condition            int16
+	Price                *int32
+	ShippingMethod       *string
+	GenderTarget         string
+	FitHeightMin         *int16
+	FitHeightMax         *int16
+	FitHeightSource      *string
+	SourceAiJobID        *uuid.UUID
+	PriceNegotiation     string
+	PriceNegotiationMin  *int32
+	ReferencePrice       *int32
+	ReferencePriceSource *string
+	ReferencePriceUrl    *string
+	ReferencePriceAt     *time.Time
 }
 
 // =========================================================
@@ -603,6 +618,7 @@ type InsertItemParams struct {
 // =========================================================
 // 出品・スタンバイ登録。出品（listed）なら listed_at に今の時刻を入れる。
 // AI の下書きを使ったときは source_ai_job_id にその ai_jobs の ID を入れる（本人の成功したジョブかは usecase で確認済み）。
+// 新品参考価格（013）は、出品者が「新品の参考価格を調べる」で得た値を referencePriceJobId の記録から読んで入れる（なければ全部 NULL）。
 func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertItem,
 		arg.SellerID,
@@ -624,6 +640,10 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (uuid.UU
 		arg.SourceAiJobID,
 		arg.PriceNegotiation,
 		arg.PriceNegotiationMin,
+		arg.ReferencePrice,
+		arg.ReferencePriceSource,
+		arg.ReferencePriceUrl,
+		arg.ReferencePriceAt,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -1241,6 +1261,38 @@ func (q *Queries) ListReactedItems(ctx context.Context, arg ListReactedItemsPara
 			&i.HasVideo,
 			&i.ThumbnailPath,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReferencePrices = `-- name: ListReferencePrices :many
+SELECT id, reference_price
+FROM items
+WHERE id = ANY ($1::uuid[])
+`
+
+type ListReferencePricesRow struct {
+	ID             uuid.UUID
+	ReferencePrice *int32
+}
+
+// 一覧の「○%お得」のため、商品の新品参考価格（013）をまとめて読む。参考価格がない商品の行は reference_price が NULL。
+func (q *Queries) ListReferencePrices(ctx context.Context, ids []uuid.UUID) ([]ListReferencePricesRow, error) {
+	rows, err := q.db.Query(ctx, listReferencePrices, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReferencePricesRow
+	for rows.Next() {
+		var i ListReferencePricesRow
+		if err := rows.Scan(&i.ID, &i.ReferencePrice); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
