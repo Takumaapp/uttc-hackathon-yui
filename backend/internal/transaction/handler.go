@@ -120,7 +120,32 @@ func (h *Handler) Ship(w http.ResponseWriter, r *http.Request) {
 		writeUnauthenticated(w)
 		return
 	}
-	t, err := h.uc.Ship(r.Context(), uid, r.PathValue("txId"))
+	var body ShipInput
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	t, err := h.uc.Ship(r.Context(), uid, r.PathValue("txId"), body)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, transactionResponse{Transaction: t})
+}
+
+// SetTracking は PUT /api/transactions/{txId}/tracking（運送会社と追跡番号を入れる・直す。出品者）。
+func (h *Handler) SetTracking(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	var body TrackingInput
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	t, err := h.uc.SetTracking(r.Context(), uid, r.PathValue("txId"), body)
 	if err != nil {
 		writeError(w, r, err)
 		return

@@ -13,13 +13,16 @@ RETURNING id;
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
+    t.carrier, t.tracking_number,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     -- sqlc はサブクエリが NULL になりうるのを見分けられないので、'' を返す（item.sql と同じ）
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
               ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
     b.display_name AS buyer_display_name,
-    s.display_name AS seller_display_name
+    s.display_name AS seller_display_name,
+    b.prefecture AS buyer_prefecture,
+    s.prefecture AS seller_prefecture
 FROM transactions t
 JOIN items i ON i.id = t.item_id
 JOIN users b ON b.id = t.buyer_id
@@ -32,12 +35,15 @@ WHERE t.id = sqlc.arg(id);
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
+    t.carrier, t.tracking_number,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
               ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
     b.display_name AS buyer_display_name,
-    s.display_name AS seller_display_name
+    s.display_name AS seller_display_name,
+    b.prefecture AS buyer_prefecture,
+    s.prefecture AS seller_prefecture
 FROM transactions t
 JOIN items i ON i.id = t.item_id
 JOIN users b ON b.id = t.buyer_id
@@ -82,3 +88,9 @@ FROM reviews r
 JOIN users u ON u.id = r.reviewer_id
 WHERE r.transaction_id = sqlc.arg(transaction_id)
 ORDER BY r.created_at;
+
+-- name: SetTracking :execrows
+-- 運送会社と追跡番号を入れる・直す（出品者。発送のあとだけ）。0 行なら、まだ発送されていない。
+UPDATE transactions
+SET carrier = sqlc.arg(carrier), tracking_number = sqlc.arg(tracking_number)
+WHERE id = sqlc.arg(id) AND shipped_at IS NOT NULL;

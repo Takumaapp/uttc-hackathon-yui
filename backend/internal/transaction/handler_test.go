@@ -99,3 +99,39 @@ func TestHandlerStatusCodes(t *testing.T) {
 		t.Errorf("list bad status: %d", s)
 	}
 }
+
+// 追跡番号の API のステータス：出品者 200、買い手 403、他人 404、入力の間違い 400、未発送 409。
+func TestTrackingHandlerStatusCodes(t *testing.T) {
+	w := newWorld()
+	h := NewHandler(w.uc)
+	_, b := call(t, h.Purchase, "POST", "/", "buyer", `{}`, map[string]string{"itemId": w.itemID.String()})
+	tx := map[string]string{"txId": b["transaction"].(map[string]any)["id"].(string)}
+	body := `{"carrier":"japanpost","trackingNumber":"1234-5678-9012"}`
+
+	if s, _ := call(t, h.SetTracking, "PUT", "/", "seller", body, tx); s != http.StatusConflict {
+		t.Errorf("before ship: %d", s)
+	}
+	if s, _ := call(t, h.Ship, "POST", "/", "seller", `{"carrier":"yamato"}`, tx); s != http.StatusBadRequest {
+		t.Errorf("carrier only: %d", s)
+	}
+	if s, b := call(t, h.Ship, "POST", "/", "seller", body, tx); s != http.StatusOK ||
+		b["transaction"].(map[string]any)["shipping"].(map[string]any)["carrier"] != "japanpost" {
+		t.Errorf("ship with tracking: %d %v", s, b)
+	}
+	if s, _ := call(t, h.SetTracking, "PUT", "/", "buyer", body, tx); s != http.StatusForbidden {
+		t.Errorf("buyer: %d", s)
+	}
+	if s, _ := call(t, h.SetTracking, "PUT", "/", "other", body, tx); s != http.StatusNotFound {
+		t.Errorf("other: %d", s)
+	}
+	if s, _ := call(t, h.SetTracking, "PUT", "/", "", body, tx); s != http.StatusUnauthorized {
+		t.Errorf("no login: %d", s)
+	}
+	if s, _ := call(t, h.SetTracking, "PUT", "/", "seller", `{"carrier":"yamato","trackingNumber":"abc"}`, tx); s != http.StatusBadRequest {
+		t.Errorf("bad number: %d", s)
+	}
+	if s, b := call(t, h.SetTracking, "PUT", "/", "seller", `{"carrier":"sagawa","trackingNumber":"123456789012"}`, tx); s != http.StatusOK ||
+		b["transaction"].(map[string]any)["shipping"].(map[string]any)["carrier"] != "sagawa" {
+		t.Errorf("edit: %d %v", s, b)
+	}
+}

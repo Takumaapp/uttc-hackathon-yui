@@ -5,10 +5,12 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
+import { ShippingPanel, TrackingFields } from '../components/ShippingPanel'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
+import { normalizeTracking } from '../lib/shipping'
 import { ratingLabels, shippingLabels, shortDateTime } from '../lib/labels'
-import type { DmThread, Rating, Review, Transaction, TransactionDetailResponse } from '../lib/types'
+import type { Carrier, DmThread, Rating, Review, Transaction, TransactionDetailResponse } from '../lib/types'
 
 // 取引相手とのメッセージへの入口。買い手：スレッドがあれば開く・なければ始められる。
 // 出品者：買い手が始めたスレッドがあるときだけ（出品者からは始められない）。
@@ -72,7 +74,7 @@ export function TransactionScreen() {
   }, [txId])
 
   // 発送・受取評価・出品者評価のどれか。成功したら取引を読み直して画面を新しくする
-  async function act(path: 'ship' | 'receive' | 'seller-review', body?: { rating: Rating; comment: string }) {
+  async function act(path: 'ship' | 'receive' | 'seller-review', body?: ActBody) {
     setBusy(true)
     setError(null)
     try {
@@ -89,6 +91,13 @@ export function TransactionScreen() {
     } finally {
       setBusy(false)
     }
+  }
+
+  // 追跡番号を保存したあと、取引を読み直す
+  async function reload() {
+    const r = await api<TransactionDetailResponse>('GET', `/transactions/${txId}`)
+    setTx(r.transaction)
+    setReviews(r.reviews)
   }
 
   if (!tx) {
@@ -116,6 +125,8 @@ export function TransactionScreen() {
       <Steps tx={tx} />
 
       <Action tx={tx} partnerName={partner.displayName} busy={busy} onAct={act} />
+
+      <ShippingPanel tx={tx} onSaved={reload} />
 
       {error && (
         <p className="error" role="alert">
@@ -171,11 +182,14 @@ function Steps({ tx }: { tx: Transaction }) {
   )
 }
 
+// 発送は「運送会社・追跡番号」（なくてもよい）、評価は「評価・コメント」を送る
+type ActBody = { rating: Rating; comment: string } | { carrier: Carrier; trackingNumber: string }
+
 type ActProps = {
   tx: Transaction
   partnerName: string
   busy: boolean
-  onAct: (path: 'ship' | 'receive' | 'seller-review', body?: { rating: Rating; comment: string }) => Promise<void>
+  onAct: (path: 'ship' | 'receive' | 'seller-review', body?: ActBody) => Promise<void>
 }
 
 // いま自分がすること。立場と状態は API の nextAction で決まる。
@@ -183,13 +197,7 @@ function Action({ tx, partnerName, busy, onAct }: ActProps) {
   switch (tx.nextAction) {
     case 'ship':
       return (
-        <section className="act-card">
-          <h2 className="act-h">商品を発送してください</h2>
-          <p className="muted">発送したらボタンを押してください。{partnerName}さんに通知が届きます。</p>
-          <button type="button" className="btn primary block" disabled={busy} onClick={() => void onAct('ship')}>
-            発送しました
-          </button>
-        </section>
+        <ShipForm partnerName={partnerName} busy={busy} onShip={(body) => onAct('ship', body)} />
       )
     case 'receive_and_review':
       return (
@@ -224,6 +232,39 @@ function Action({ tx, partnerName, busy, onAct }: ActProps) {
         </section>
       )
   }
+}
+
+// 発送のカード：運送会社と追跡番号は、わかっていれば一緒に入れる（あとからでも入れられる）。
+function ShipForm({ partnerName, busy, onShip }: { partnerName: string; busy: boolean; onShip: (body?: ActBody) => Promise<void> }) {
+  const [carrier, setCarrier] = useState<Carrier | ''>('')
+  const [number, setNumber] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  function submit() {
+    if (carrier === '' && number.trim() === '') return void onShip()
+    const n = normalizeTracking(number)
+    if (carrier === '') return setError('運送会社を選んでください。')
+    if (!n) return setError('追跡番号は、数字とハイフンで入力してください（数字8〜20桁）。')
+    setError(null)
+    void onShip({ carrier, trackingNumber: n })
+  }
+
+  return (
+    <section className="act-card">
+      <h2 className="act-h">商品を発送してください</h2>
+      <p className="muted">発送したらボタンを押してください。{partnerName}さんに通知が届きます。</p>
+      <TrackingFields carrier={carrier} number={number} onCarrier={setCarrier} onNumber={setNumber} idPrefix="ship" />
+      <p className="note">運送会社と追跡番号は、あとから登録することもできます。</p>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="button" className="btn primary block" disabled={busy} onClick={submit}>
+        発送しました
+      </button>
+    </section>
+  )
 }
 
 function Wait({ title, note }: { title: string; note: string }) {

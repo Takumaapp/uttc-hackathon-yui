@@ -15,7 +15,7 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (firebase_uid, display_name)
 VALUES ($1, $2)
 ON CONFLICT (firebase_uid) DO NOTHING
-RETURNING id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out
+RETURNING id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out, prefecture
 `
 
 type CreateUserParams struct {
@@ -42,12 +42,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DemandOptOut,
+		&i.Prefecture,
 	)
 	return i, err
 }
 
 const getUserByFirebaseUID = `-- name: GetUserByFirebaseUID :one
-SELECT id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out
+SELECT id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out, prefecture
 FROM users
 WHERE firebase_uid = $1
 `
@@ -70,12 +71,13 @@ func (q *Queries) GetUserByFirebaseUID(ctx context.Context, firebaseUid string) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DemandOptOut,
+		&i.Prefecture,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out
+SELECT id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out, prefecture
 FROM users
 WHERE id = $1
 `
@@ -97,6 +99,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DemandOptOut,
+		&i.Prefecture,
 	)
 	return i, err
 }
@@ -107,12 +110,16 @@ SET display_name = COALESCE($1, display_name),
     bio          = COALESCE($2, bio),
     height_cm    = COALESCE($3, height_cm),
     gender       = COALESCE($4, gender),
+    -- 都道府県だけは空文字 '' で「未設定に戻す」（NULL は「変えない」）
+    prefecture   = CASE WHEN $5::text IS NULL THEN prefecture
+                        WHEN $5::text = '' THEN NULL
+                        ELSE $5::text END,
     onboarded_at = CASE
-                       WHEN $5::boolean AND onboarded_at IS NULL THEN now()
+                       WHEN $6::boolean AND onboarded_at IS NULL THEN now()
                        ELSE onboarded_at
                    END
-WHERE firebase_uid = $6
-RETURNING id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out
+WHERE firebase_uid = $7
+RETURNING id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out, prefecture
 `
 
 type UpdateUserProfileParams struct {
@@ -120,6 +127,7 @@ type UpdateUserProfileParams struct {
 	Bio           *string
 	HeightCm      *int16
 	Gender        *string
+	Prefecture    *string
 	MarkOnboarded bool
 	FirebaseUid   string
 }
@@ -132,6 +140,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.Bio,
 		arg.HeightCm,
 		arg.Gender,
+		arg.Prefecture,
 		arg.MarkOnboarded,
 		arg.FirebaseUid,
 	)
@@ -149,6 +158,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DemandOptOut,
+		&i.Prefecture,
 	)
 	return i, err
 }
@@ -158,7 +168,7 @@ UPDATE users
 SET notification_frequency = COALESCE($1, notification_frequency),
     demand_opt_out         = COALESCE($2, demand_opt_out)
 WHERE firebase_uid = $3
-RETURNING id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out
+RETURNING id, firebase_uid, display_name, avatar_url, bio, height_cm, gender, notification_frequency, onboarded_at, created_at, updated_at, demand_opt_out, prefecture
 `
 
 type UpdateUserSettingsParams struct {
@@ -184,6 +194,7 @@ func (q *Queries) UpdateUserSettings(ctx context.Context, arg UpdateUserSettings
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DemandOptOut,
+		&i.Prefecture,
 	)
 	return i, err
 }

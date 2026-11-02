@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/notification"
+	"github.com/uttc-hackathon/backend/internal/shipping"
 )
 
 // Repository は usecase が DB に頼むこと（transactions・reviews）。テストでは偽物に差し替える。
@@ -26,6 +28,8 @@ type Repository interface {
 	List(ctx context.Context, p ListParams) ([]Record, error)
 	// Advance は取引の状態が from のときだけ、次の状態に進める。進めたら true（ほかの人が先に進めていたら false）。
 	Advance(ctx context.Context, id uuid.UUID, from string) (bool, error)
+	// SetTracking は運送会社と追跡番号を入れる・直す。発送のあとだけ。まだ発送されていなければ false。
+	SetTracking(ctx context.Context, id uuid.UUID, carrier, number string) (bool, error)
 	// CreateReview は評価を入れる。同じ取引・同じ立場の評価がすでにあれば ErrAlreadyReviewed。
 	CreateReview(ctx context.Context, r NewReview) (uuid.UUID, error)
 	// Reviews は取引の評価を古い順に返す。
@@ -59,10 +63,11 @@ type Usecase struct {
 	users  UserDirectory
 	notify Notifier
 	urls   URLs
+	now    func() time.Time // テストでは固定の時刻に差し替える
 }
 
 func NewUsecase(repo Repository, items Items, users UserDirectory, notify Notifier, urls URLs) *Usecase {
-	return &Usecase{repo: repo, items: items, users: users, notify: notify, urls: urls}
+	return &Usecase{repo: repo, items: items, users: users, notify: notify, urls: urls, now: time.Now}
 }
 
 // Purchase は商品を買う（POST /api/items/{itemId}/purchase。疑似決済）。
@@ -158,7 +163,8 @@ func (u *Usecase) List(ctx context.Context, uid string, p ListParams) (ListResul
 }
 
 // Ship は「発送しました」（出品者。POST /api/transactions/{txId}/ship）。買い手に通知する。
-func (u *Usecase) Ship(ctx context.Context, uid, txID string) (Transaction, error) {
+// 運送会社と追跡番号は、あれば一緒に入れる（なければあとから SetTracking で入れられる）。
+func (u *Usecase) Ship(ctx context.Context, uid, txID string, in ShipInput) (Transaction, error) {
 	me, rec, err := u.load(ctx, uid, txID)
 	if err != nil {
 		return Transaction{}, err
@@ -167,6 +173,10 @@ func (u *Usecase) Ship(ctx context.Context, uid, txID string) (Transaction, erro
 	if roleOf(t, me) != RoleSeller {
 		return Transaction{}, ErrForbidden
 	}
+	carrier, number, err := validateTracking(in.Carrier, in.TrackingNumber, false)
+	if err != nil {
+		return Transaction{}, err
+	}
 	if t.Status != StatusPurchased {
 		return Transaction{}, errInvalidState
 	}
@@ -174,12 +184,18 @@ func (u *Usecase) Ship(ctx context.Context, uid, txID string) (Transaction, erro
 		if err := u.advance(ctx, t.ID, StatusPurchased); err != nil {
 			return err
 		}
+		if carrier != "" {
+			if err := u.setTracking(ctx, t.ID, carrier, number); err != nil {
+				return err
+			}
+		}
 		return u.notify.Notify(ctx, notification.New{
 			UserID:    t.Buyer.ID,
 			Type:      notification.TypeTransaction,
 			Title:     "商品が発送されました",
-			Body:      fmt.Sprintf("「%s」が発送されました。届いたら取引画面で受け取りの評価をしてください。", t.Item.Title),
+			Body:      shippedBody(t.Item.Title, carrier, number),
 			LinkPath:  linkPath(t.ID),
+			Payload:   carrierPayload(carrier),
 			DedupeKey: "tx:" + t.ID.String() + ":shipped",
 		})
 	})
@@ -349,6 +365,7 @@ func (u *Usecase) view(rec Record, me uuid.UUID) Transaction {
 	t.PaymentMethod = PaymentMock
 	t.MyRole = roleOf(t, me)
 	t.NextAction = NextAction(t.Status, t.MyRole)
+	t.Shipping = u.shippingView(rec, t.MyRole)
 	if rec.ThumbnailPath != "" {
 		s := u.urls.PublicURL(rec.ThumbnailPath)
 		t.Item.ThumbnailURL = &s
@@ -404,4 +421,132 @@ func (u *Usecase) userID(ctx context.Context, uid string) (uuid.UUID, error) {
 		return uuid.Nil, ErrNotRegistered
 	}
 	return id, nil
+}
+
+// shippedBody は「発送しました」の通知の本文。運送会社が分かっていれば入れる。
+func shippedBody(title, carrier, number string) string {
+	if carrier == "" {
+		return fmt.Sprintf("「%s」が発送されました。届いたら取引画面で受け取りの評価をしてください。", title)
+	}
+	return fmt.Sprintf("「%s」が%sで発送されました（追跡番号 %s）。届いたら取引画面で受け取りの評価をしてください。",
+		title, shipping.CarrierNames[carrier], number)
+}
+
+// SetTracking は運送会社と追跡番号を入れる・直す（出品者だけ。PUT /api/transactions/{txId}/tracking）。
+// 発送のあとだけできる。はじめて入れたときだけ買い手に通知する（直したときは通知しない）。
+func (u *Usecase) SetTracking(ctx context.Context, uid, txID string, in TrackingInput) (Transaction, error) {
+	me, rec, err := u.load(ctx, uid, txID)
+	if err != nil {
+		return Transaction{}, err
+	}
+	t := rec.Transaction
+	if roleOf(t, me) != RoleSeller {
+		return Transaction{}, ErrForbidden
+	}
+	carrier, number, err := validateTracking(in.Carrier, in.TrackingNumber, true)
+	if err != nil {
+		return Transaction{}, err
+	}
+	if t.Status == StatusPurchased {
+		return Transaction{}, errInvalidState
+	}
+	err = u.repo.InTx(ctx, func(ctx context.Context) error {
+		if err := u.setTracking(ctx, t.ID, carrier, number); err != nil {
+			return err
+		}
+		return u.notify.Notify(ctx, notification.New{
+			UserID:    t.Buyer.ID,
+			Type:      notification.TypeTransaction,
+			Title:     "追跡番号が登録されました",
+			Body:      fmt.Sprintf("「%s」の追跡番号が登録されました（%s %s）。取引画面から配送状況を確認できます。", t.Item.Title, shipping.CarrierNames[carrier], number),
+			LinkPath:  linkPath(t.ID),
+			Payload:   carrierPayload(carrier),
+			DedupeKey: "tx:" + t.ID.String() + ":tracking",
+		})
+	})
+	if err != nil {
+		return Transaction{}, err
+	}
+	return u.reload(ctx, t.ID, me)
+}
+
+func (u *Usecase) setTracking(ctx context.Context, id uuid.UUID, carrier, number string) error {
+	ok, err := u.repo.SetTracking(ctx, id, carrier, number)
+	if err != nil {
+		return fmt.Errorf("set tracking: %w", err)
+	}
+	if !ok {
+		return errInvalidState
+	}
+	return nil
+}
+
+// validateTracking は運送会社と追跡番号の入力を確かめる（番号は整えて返す）。
+// required が false で両方とも送られていなければ、何も入れない（"" を返す）。片方だけは 400。
+func validateTracking(carrier, number *string, required bool) (string, string, error) {
+	errs := map[string]string{}
+	if !required && carrier == nil && number == nil {
+		return "", "", nil
+	}
+	var c, n string
+	switch {
+	case carrier == nil:
+		errs["carrier"] = "required"
+	case !shipping.ValidCarrier(*carrier):
+		errs["carrier"] = "invalid"
+	default:
+		c = *carrier
+	}
+	switch {
+	case number == nil:
+		errs["trackingNumber"] = "required"
+	default:
+		n = shipping.NormalizeTracking(*number)
+		if !shipping.ValidTracking(n) {
+			errs["trackingNumber"] = "invalid"
+		}
+	}
+	if len(errs) > 0 {
+		return "", "", &ValidationError{Fields: errs}
+	}
+	return c, n, nil
+}
+
+// shippingView は取引の配送情報（運送会社・追跡番号・到着の目安・目安のタイムライン）。
+// 日数は出品者 → 買い手の都道府県から決める。どちらかが未設定なら一般的な目安にする。
+func (u *Usecase) shippingView(rec Record, role string) Shipping {
+	t := rec.Transaction
+	eta := shipping.EstimateDays(rec.SellerPrefecture, rec.BuyerPrefecture)
+	info := ETAInfo{MinDays: eta.MinDays, MaxDays: eta.MaxDays, Basis: "generic"}
+	if eta.Known {
+		info.Basis = "prefecture"
+	}
+	mine := rec.BuyerPrefecture
+	if role == RoleSeller {
+		mine = rec.SellerPrefecture
+	}
+	info.MyPrefectureMissing = mine == nil
+	if t.ShippedAt != nil {
+		e, l := eta.Window(*t.ShippedAt)
+		info.EarliestAt, info.LatestAt = &e, &l
+	}
+	received := t.Status == StatusReceived || t.Status == StatusCompleted
+	s := Shipping{ETA: info, Timeline: shipping.Timeline(t.ShippedAt, eta, received, u.now())}
+	if rec.Carrier != nil && rec.TrackingNumber != nil {
+		c, n := *rec.Carrier, *rec.TrackingNumber
+		name := shipping.CarrierNames[c]
+		s.Carrier, s.CarrierName, s.TrackingNumber = &c, &name, &n
+		if link, prefilled := shipping.TrackingLink(c, n); link != "" {
+			s.TrackingURL, s.TrackingPrefilled = &link, prefilled
+		}
+	}
+	return s
+}
+
+// carrierPayload は通知の payload（画面が「ヤマト運輸で発送」と出すため）。運送会社がなければ nil。
+func carrierPayload(carrier string) map[string]any {
+	if carrier == "" {
+		return nil
+	}
+	return map[string]any{"carrier": carrier, "carrierName": shipping.CarrierNames[carrier]}
 }

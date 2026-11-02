@@ -132,7 +132,7 @@ func txEvent(key string) string {
 		return ""
 	}
 	switch ev := key[i+1:]; ev {
-	case "purchased", "shipped", "received", "completed":
+	case "purchased", "shipped", "tracking", "received", "completed":
 		return ev
 	}
 	return ""

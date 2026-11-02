@@ -48,7 +48,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("seller view: %+v %v", st, err)
 	}
 
-	st, err = w.uc.Ship(ctx, "seller", tx.ID.String())
+	st, err = w.uc.Ship(ctx, "seller", tx.ID.String(), ShipInput{})
 	if err != nil || st.Status != StatusShipped || st.NextAction != ActionWaitForReceive {
 		t.Fatalf("ship: %+v %v", st, err)
 	}
@@ -163,11 +163,11 @@ func TestRoleAndStateChecks(t *testing.T) {
 	if _, _, err := w.uc.Get(ctx, "other", id); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other get: %v", err)
 	}
-	if _, err := w.uc.Ship(ctx, "other", id); !errors.Is(err, ErrNotFound) {
+	if _, err := w.uc.Ship(ctx, "other", id, ShipInput{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other ship: %v", err)
 	}
 	// 買い手は発送できない
-	if _, err := w.uc.Ship(ctx, "buyer", id); !errors.Is(err, ErrForbidden) {
+	if _, err := w.uc.Ship(ctx, "buyer", id, ShipInput{}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("buyer ship: %v", err)
 	}
 	// 発送前に受け取れない
@@ -178,11 +178,11 @@ func TestRoleAndStateChecks(t *testing.T) {
 	if _, _, err := w.uc.Receive(ctx, "seller", id, good); !errors.Is(err, ErrForbidden) {
 		t.Errorf("seller receive: %v", err)
 	}
-	if _, err := w.uc.Ship(ctx, "seller", id); err != nil {
+	if _, err := w.uc.Ship(ctx, "seller", id, ShipInput{}); err != nil {
 		t.Fatal(err)
 	}
 	// 二重発送
-	if _, err := w.uc.Ship(ctx, "seller", id); conflictCode(err) != "INVALID_TRANSACTION_STATE" {
+	if _, err := w.uc.Ship(ctx, "seller", id, ShipInput{}); conflictCode(err) != "INVALID_TRANSACTION_STATE" {
 		t.Errorf("double ship: %v", err)
 	}
 	// 受取前に出品者は評価できない
@@ -214,7 +214,7 @@ func TestReviewConflictRollsBack(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld()
 	tx, _ := w.uc.Purchase(ctx, "buyer", w.itemID.String(), PurchaseInput{})
-	_, _ = w.uc.Ship(ctx, "seller", tx.ID.String())
+	_, _ = w.uc.Ship(ctx, "seller", tx.ID.String(), ShipInput{})
 	w.repo.revRole[tx.ID.String()+"/buyer"] = true // ほかのリクエストが先に評価を入れた
 
 	_, _, err := w.uc.Receive(ctx, "buyer", tx.ID.String(), ReviewInput{Rating: ptr("good")})

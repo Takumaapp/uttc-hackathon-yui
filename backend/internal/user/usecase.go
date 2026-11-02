@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/uttc-hackathon/backend/internal/shipping"
 )
 
 // Repository は usecase が DB に頼むこと。テストでは偽物（fake）に差し替える。
@@ -91,6 +93,14 @@ func (u *Usecase) UpdateProfile(ctx context.Context, uid string, p ProfileUpdate
 	}
 	if p.Gender != nil && !slices.Contains(genders, *p.Gender) {
 		errs["gender"] = "invalid"
+	}
+	if p.Prefecture != nil {
+		// 空文字は「未設定に戻す」。それ以外は 47 都道府県の名前だけ
+		pref := strings.TrimSpace(*p.Prefecture)
+		if pref != "" && !shipping.ValidPrefecture(pref) {
+			errs["prefecture"] = "invalid"
+		}
+		p.Prefecture = &pref
 	}
 	if len(errs) > 0 {
 		return Me{}, &ValidationError{Fields: errs}

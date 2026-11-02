@@ -107,6 +107,8 @@ func toRecord(row transactiondb.ListUserTransactionsRow) Record {
 			CompletedAt:      utc(row.CompletedAt),
 		},
 		ThumbnailPath: row.ThumbnailPath,
+		Carrier:       row.Carrier, TrackingNumber: row.TrackingNumber,
+		BuyerPrefecture: row.BuyerPrefecture, SellerPrefecture: row.SellerPrefecture,
 	}
 }
 
@@ -168,4 +170,9 @@ func utc(t *time.Time) *time.Time {
 	}
 	v := t.UTC()
 	return &v
+}
+
+func (r *PostgresRepository) SetTracking(ctx context.Context, id uuid.UUID, carrier, number string) (bool, error) {
+	n, err := r.queries(ctx).SetTracking(ctx, transactiondb.SetTrackingParams{ID: id, Carrier: &carrier, TrackingNumber: &number})
+	return n == 1, err
 }

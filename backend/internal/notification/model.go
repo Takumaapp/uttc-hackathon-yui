@@ -13,7 +13,7 @@ import (
 type Notification struct {
 	ID   uuid.UUID `json:"id"`
 	Type string    `json:"type"`
-	// Event は取引の通知（transaction / review）の段階：purchased / shipped / received / completed。ほかの種類は ""
+	// Event は取引の通知（transaction / review）の段階：purchased / shipped / tracking / received / completed。ほかの種類は ""
 	Event    string          `json:"event,omitempty"`
 	Title    string          `json:"title"`
 	Body     string          `json:"body"`

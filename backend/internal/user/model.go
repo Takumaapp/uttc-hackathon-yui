@@ -39,6 +39,7 @@ type User struct {
 	Bio                   string
 	HeightCm              *int // 未設定のあいだは nil
 	Gender                string
+	Prefecture            *string // 任意。到着日数の目安にだけ使う（住所は持たない）
 	NotificationFrequency string
 	DemandOptOut          bool       // true なら自分の行動を需要に含めない
 	OnboardedAt           *time.Time // 初期設定（身長・性別）を終えた時刻。nil なら初期設定画面へ
@@ -54,6 +55,7 @@ type Me struct {
 	Bio                   string    `json:"bio"`
 	HeightCm              *int      `json:"heightCm"`
 	Gender                string    `json:"gender"`
+	Prefecture            *string   `json:"prefecture"`
 	NotificationFrequency string    `json:"notificationFrequency"`
 	DemandOptOut          bool      `json:"demandOptOut"`
 	Onboarded             bool      `json:"onboarded"`
@@ -68,6 +70,7 @@ func toMe(u User) Me {
 		Bio:                   u.Bio,
 		HeightCm:              u.HeightCm,
 		Gender:                u.Gender,
+		Prefecture:            u.Prefecture,
 		NotificationFrequency: u.NotificationFrequency,
 		DemandOptOut:          u.DemandOptOut,
 		Onboarded:             u.OnboardedAt != nil,
@@ -87,6 +90,8 @@ type ProfileUpdate struct {
 	Bio         *string `json:"bio"`
 	HeightCm    *int    `json:"heightCm"`
 	Gender      *string `json:"gender"`
+	// Prefecture は都道府県の名前。空文字 "" で未設定に戻す。
+	Prefecture *string `json:"prefecture"`
 }
 
 // SettingsUpdate は PATCH /api/users/me/settings の入力。nil の項目は変えない。

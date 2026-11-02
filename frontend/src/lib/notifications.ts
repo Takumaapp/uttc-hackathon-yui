@@ -120,7 +120,18 @@ export function notificationText(n: AppNotification): { main: string; sub: strin
         }
       }
       if (n.event === 'shipped') {
-        return { main: `${q || '購入した商品'}が発送されました`, sub: '届いたら取引画面で受け取りの評価をしてください' }
+        const carrier = typeof n.payload.carrierName === 'string' ? n.payload.carrierName : ''
+        return {
+          main: `${q || '購入した商品'}が${carrier ? `${carrier}で` : ''}発送されました`,
+          sub: carrier ? '追跡番号は取引画面で確認できます。届いたら受け取りの評価をしてください' : '届いたら取引画面で受け取りの評価をしてください',
+        }
+      }
+      if (n.event === 'tracking') {
+        const carrier = typeof n.payload.carrierName === 'string' ? n.payload.carrierName : ''
+        return {
+          main: `${q || '購入した商品'}の追跡番号が登録されました`,
+          sub: carrier ? `${carrier}。取引画面から配送状況を確認できます` : '取引画面から配送状況を確認できます',
+        }
       }
       break
     case 'review':

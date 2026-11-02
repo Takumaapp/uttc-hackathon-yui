@@ -12,6 +12,8 @@ export type Me = {
   bio: string
   heightCm: number | null
   gender: Gender
+  /** 都道府県の名前（任意。到着日数の目安にだけ使う） */
+  prefecture: string | null
   notificationFrequency: NotificationFrequency
   demandOptOut: boolean
   onboarded: boolean
@@ -231,7 +233,38 @@ export type Transaction = {
   completedAt: string | null
   myRole: TransactionRole
   nextAction: NextAction
+  shipping: Shipping
 }
+
+export type Carrier = 'yamato' | 'sagawa' | 'japanpost' | 'other'
+
+export type ShippingStep = {
+  key: 'shipped' | 'in_transit' | 'nearby' | 'delivery'
+  label: string
+  state: 'done' | 'current' | 'upcoming'
+  at: string | null
+}
+
+/** 運送会社・追跡番号・到着の目安・目安のタイムライン（実際の荷物の位置ではない） */
+export type Shipping = {
+  carrier: Carrier | null
+  carrierName: string | null
+  trackingNumber: string | null
+  /** 公式の追跡ページ。「その他」は null */
+  trackingUrl: string | null
+  /** true なら URL に番号が入っている。false なら番号をコピーして貼る */
+  trackingPrefilled: boolean
+  eta: {
+    minDays: number
+    maxDays: number
+    earliestAt: string | null
+    latestAt: string | null
+    basis: 'prefecture' | 'generic'
+    myPrefectureMissing: boolean
+  }
+  timeline: ShippingStep[]
+}
+
 
 export type Review = {
   id: string

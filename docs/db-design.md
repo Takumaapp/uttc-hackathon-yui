@@ -1,6 +1,6 @@
 # DB 設計書：需要が見えるフリマ
 
-最終更新：2026-11-02（新品参考価格 013） ｜ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`013_reference_price.up.sql`
+最終更新：2026-11-02（配送の追跡番号・都道府県 014） ｜ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`014_shipping_tracking.up.sql`
 
 この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
 
@@ -56,6 +56,7 @@
 | height_cm | smallint | 100〜230 | 身長。初期設定で入れる（未設定のあいだは null） |
 | gender | text | NOT NULL, 既定 'unspecified'、CHECK | `male` / `female` / `other` / `unspecified` |
 | notification_frequency | text | NOT NULL, 既定 'weekly'、CHECK | 「あなたが持っていそうな物」通知の頻度。`off` オフ / `weekly` 週1回（初期設定）/ `daily` 毎日 / `on_rank_in` 自分に合うジャンルがランキングに入るたび（詳しくは 4.6） |
+| prefecture | text | CHECK（47 都道府県の名前） | 任意の都道府県（014）。荷物の到着日の目安にだけ使う。住所は持たない。未設定は null。本人にだけ見え、他のユーザーには出さない |
 | onboarded_at | timestamptz | | 初期設定（身長・性別）を終えた時刻。null なら初期設定画面へ |
 | demand_opt_out | boolean | NOT NULL, 既定 false | 「自分の行動を需要に含めない」設定（オプトアウト）。true の人の行動は search_events に記録しない（003 のマイグレーションで追加） |
 | created_at | timestamptz | NOT NULL, 既定 now() | 作成時刻 |
@@ -314,12 +315,15 @@
 | received_at | timestamptz | | 受取評価の時刻（＝買い手の評価時刻） |
 | seller_reviewed_at | timestamptz | | 出品者評価の時刻 |
 | completed_at | timestamptz | | 取引完了の時刻 |
+| carrier | text | CHECK | 運送会社（014）。`yamato` / `sagawa` / `japanpost` / `other`。出品者が発送のとき、またはあとで入れる |
+| tracking_number | text | CHECK | 追跡番号（014）。数字とハイフンだけ・先頭と末尾は数字・30 文字まで（数字の個数 8〜20 は usecase で確認） |
 
 制約：
 
 - `FOREIGN KEY (item_id, seller_id) REFERENCES items (id, seller_id)`：**「その商品の本当の出品者」以外が seller_id に入らない**ことを DB が保証します。
 - 買い手 ≠ 出品者。
 - 状態と時刻が矛盾しない（例：`shipped` なのに `shipped_at` が空、を禁止）。
+- 追跡番号（014）：`carrier` と `tracking_number` は「両方ある」か「両方ない」（CHECK `transactions_tracking_pair`）。発送の前には入れられない（CHECK `transactions_tracking_after_ship`。`shipped_at` が入ってから）。入れる・直すのは出品者だけ（usecase で確認）。
 - `seller_reviewed_at` と `completed_at` を分けているのは、段階3 の「配達完了から 48 時間で自動完了」（出品者評価なしで完了）に備えるためです。
 
 ### 1.13 reviews（評価）
@@ -1032,3 +1036,11 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - **`ai_jobs.job_type` に `reference_price`**（CHECK を作り直し）。input は `{ brand, title, categoryCode }`、output は `{ price, sourceTitle, sourceUrl, raw }`（`raw` は Gemini の生の答え）。1 人 1 時間 20 回・全員で 1 日 50 回もこの行で数える（`ai_jobs_type_created_idx`）。
 - 出品の保存（`POST /items` の `referencePriceJobId`）は、このジョブの output から価格・出典を読んで items に写す。他人の・失敗した・価格が null のジョブは使わない。
 - 取り消し（down）は `reference_price` のジョブの行を消してから CHECK を戻し、4 列と CHECK を落とす。
+
+## 追記（2026-11-02）：配送の追跡番号・都道府県（migration 014_shipping_tracking）
+
+- `users.prefecture`（text、null 可）：47 都道府県の名前の CHECK。荷物の到着日の目安にだけ使う。住所は持たない。Go の一覧（`backend/internal/shipping`）と CHECK の名前が一致することは `internal/transaction` の DB テストで確かめている。
+- `transactions.carrier` / `tracking_number`（text、null 可）：運送会社（`yamato` / `sagawa` / `japanpost` / `other`）と追跡番号。2 つは両方あるか両方ない（`transactions_tracking_pair`）。`shipped_at` が入る前は入れられない（`transactions_tracking_after_ship`）。`shipped_at` は 001 からある列なので、新しく足したのはこの 2 列だけ。
+- 取引を読む SQL（`GetTransaction`・`ListUserTransactions`）は、到着日数を計算するために買い手・出品者の `users.prefecture` も読む（読み取り専用の JOIN）。都道府県そのものは API に出さず、日数と日付の目安だけを返す。
+- 新しい索引はなし。down では 2 つの制約と 3 つの列を落とす（`014_shipping_tracking.down.sql`）。
+- 本番への適用：自動デプロイの前に、または代わりに、本番のマイグレーションのスクリプトを実行する。

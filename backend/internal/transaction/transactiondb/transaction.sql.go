@@ -84,13 +84,16 @@ const getTransaction = `-- name: GetTransaction :one
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
+    t.carrier, t.tracking_number,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     -- sqlc はサブクエリが NULL になりうるのを見分けられないので、'' を返す（item.sql と同じ）
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
               ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
     b.display_name AS buyer_display_name,
-    s.display_name AS seller_display_name
+    s.display_name AS seller_display_name,
+    b.prefecture AS buyer_prefecture,
+    s.prefecture AS seller_prefecture
 FROM transactions t
 JOIN items i ON i.id = t.item_id
 JOIN users b ON b.id = t.buyer_id
@@ -111,12 +114,16 @@ type GetTransactionRow struct {
 	ReceivedAt        *time.Time
 	SellerReviewedAt  *time.Time
 	CompletedAt       *time.Time
+	Carrier           *string
+	TrackingNumber    *string
 	ItemTitle         string
 	ItemStatus        string
 	ItemListedAt      *time.Time
 	ThumbnailPath     string
 	BuyerDisplayName  string
 	SellerDisplayName string
+	BuyerPrefecture   *string
+	SellerPrefecture  *string
 }
 
 // 取引 1 件と、画面に出す商品名・サムネイル・相手の名前。
@@ -136,12 +143,16 @@ func (q *Queries) GetTransaction(ctx context.Context, id uuid.UUID) (GetTransact
 		&i.ReceivedAt,
 		&i.SellerReviewedAt,
 		&i.CompletedAt,
+		&i.Carrier,
+		&i.TrackingNumber,
 		&i.ItemTitle,
 		&i.ItemStatus,
 		&i.ItemListedAt,
 		&i.ThumbnailPath,
 		&i.BuyerDisplayName,
 		&i.SellerDisplayName,
+		&i.BuyerPrefecture,
+		&i.SellerPrefecture,
 	)
 	return i, err
 }
@@ -198,12 +209,15 @@ const listUserTransactions = `-- name: ListUserTransactions :many
 SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
+    t.carrier, t.tracking_number,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
               ORDER BY m.position LIMIT 1), '')::text AS thumbnail_path,
     b.display_name AS buyer_display_name,
-    s.display_name AS seller_display_name
+    s.display_name AS seller_display_name,
+    b.prefecture AS buyer_prefecture,
+    s.prefecture AS seller_prefecture
 FROM transactions t
 JOIN items i ON i.id = t.item_id
 JOIN users b ON b.id = t.buyer_id
@@ -238,12 +252,16 @@ type ListUserTransactionsRow struct {
 	ReceivedAt        *time.Time
 	SellerReviewedAt  *time.Time
 	CompletedAt       *time.Time
+	Carrier           *string
+	TrackingNumber    *string
 	ItemTitle         string
 	ItemStatus        string
 	ItemListedAt      *time.Time
 	ThumbnailPath     string
 	BuyerDisplayName  string
 	SellerDisplayName string
+	BuyerPrefecture   *string
+	SellerPrefecture  *string
 }
 
 // 自分の取引（GET /api/users/me/transactions）。role は buyer か seller、active なら未完了だけ・completed なら完了だけ（NULL なら全部）。
@@ -277,12 +295,16 @@ func (q *Queries) ListUserTransactions(ctx context.Context, arg ListUserTransact
 			&i.ReceivedAt,
 			&i.SellerReviewedAt,
 			&i.CompletedAt,
+			&i.Carrier,
+			&i.TrackingNumber,
 			&i.ItemTitle,
 			&i.ItemStatus,
 			&i.ItemListedAt,
 			&i.ThumbnailPath,
 			&i.BuyerDisplayName,
 			&i.SellerDisplayName,
+			&i.BuyerPrefecture,
+			&i.SellerPrefecture,
 		); err != nil {
 			return nil, err
 		}
@@ -333,6 +355,27 @@ WHERE id = $1 AND status = 'purchased'
 // 発送（出品者）。状態が purchased のときだけ進める。0 行なら、すでに誰かが進めた。
 func (q *Queries) MarkShipped(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, markShipped, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setTracking = `-- name: SetTracking :execrows
+UPDATE transactions
+SET carrier = $1, tracking_number = $2
+WHERE id = $3 AND shipped_at IS NOT NULL
+`
+
+type SetTrackingParams struct {
+	Carrier        *string
+	TrackingNumber *string
+	ID             uuid.UUID
+}
+
+// 運送会社と追跡番号を入れる・直す（出品者。発送のあとだけ）。0 行なら、まだ発送されていない。
+func (q *Queries) SetTracking(ctx context.Context, arg SetTrackingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTracking, arg.Carrier, arg.TrackingNumber, arg.ID)
 	if err != nil {
 		return 0, err
 	}
