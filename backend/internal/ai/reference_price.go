@@ -31,13 +31,13 @@ import (
 //  6. Cloud Run は応答のあと CPU を止めるので、検索はこのリクエストの中で終える。上限は 15 秒。失敗しても出品はできる
 //
 // 料金：official_info と同じく、Gemini が実際に検索した回数が無料枠（月 5,000 回）に数えられる。
-// 1 人 1 時間 20 回・全員で 1 日 100 回まで。
+// 1 人 1 時間 20 回・全員で 1 日 50 回まで。
 
 const (
 	JobReferencePrice           = "reference_price"
 	referencePricePromptVersion = "reference-price-v1"
 	referencePricePerUserHour   = 20
-	referencePricePerDay        = 100
+	referencePricePerDay        = 50
 	referencePriceTimeout       = 15 * time.Second
 	minReferencePrice           = 500
 	maxReferencePrice           = 2_000_000

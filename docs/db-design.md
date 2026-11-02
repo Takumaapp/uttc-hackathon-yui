@@ -1029,6 +1029,6 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 ## 追記（2026-11-02）：新品参考価格（migration 013_reference_price）
 
 - **`items` に 4 列**：`reference_price integer NULL`（500〜2,000,000）、`reference_price_source text NULL`（200 文字まで）、`reference_price_url text NULL`（2,000 文字まで）、`reference_price_at timestamptz NULL`。`reference_price` と `reference_price_at` は「両方ある」か「両方ない」（CHECK `items_reference_price_pair`）。新しい表・索引はなし（一覧は商品 ID の主キーで 1 回の SQL でまとめて読む：`db/queries/item.sql` の `ListReferencePrices`）。
-- **`ai_jobs.job_type` に `reference_price`**（CHECK を作り直し）。input は `{ brand, title, categoryCode }`、output は `{ price, sourceTitle, sourceUrl, raw }`（`raw` は Gemini の生の答え）。1 人 1 時間 20 回・全員で 1 日 100 回もこの行で数える（`ai_jobs_type_created_idx`）。
+- **`ai_jobs.job_type` に `reference_price`**（CHECK を作り直し）。input は `{ brand, title, categoryCode }`、output は `{ price, sourceTitle, sourceUrl, raw }`（`raw` は Gemini の生の答え）。1 人 1 時間 20 回・全員で 1 日 50 回もこの行で数える（`ai_jobs_type_created_idx`）。
 - 出品の保存（`POST /items` の `referencePriceJobId`）は、このジョブの output から価格・出典を読んで items に写す。他人の・失敗した・価格が null のジョブは使わない。
 - 取り消し（down）は `reference_price` のジョブの行を消してから CHECK を戻し、4 列と CHECK を落とす。

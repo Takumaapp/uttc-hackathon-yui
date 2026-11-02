@@ -1455,7 +1455,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - 答えは「価格：12000」の 1 行か `NONE`。**整数 1 つだけ・500〜2,000,000 円**を受け付け、範囲（「1万〜2万円」）・外貨・文章は null にする。Google 検索を実際に使っていない答え（検索の言葉 `webSearchQueries` も根拠のページ `groundingChunks` も返らない）も null。
 - `sourceTitle`・`sourceUrl` は根拠のページが返ったときだけ入る（なければ null。画面は「参考：」を出さない）。Vertex は `groundingChunks` を返さないことがある（2026-11-02 に手元で確かめた。検索の言葉は返る）。
 - 出品の保存では、この `jobId` を `POST /items` の `referencePriceJobId` に入れる（4.4）。価格はサーバーが `ai_jobs` の記録から読む。
-- 使いすぎ防止：1 人 1 時間 20 回まで（429 `RATE_LIMITED`）、アプリ全体で 1 日（日本時間）100 回まで（429 `DAILY_LIMIT_REACHED`）。`ai_jobs`（`job_type = 'reference_price'`）の行数で数える（失敗した回も数える）。
+- 使いすぎ防止：1 人 1 時間 20 回まで（429 `RATE_LIMITED`）、アプリ全体で 1 日（日本時間）50 回まで（429 `DAILY_LIMIT_REACHED`）。`ai_jobs`（`job_type = 'reference_price'`）の行数で数える（失敗した回も数える）。
 - エラー：400（`title: required`＝ブランドも商品名も空、`brand`・`title: too_long`、`categoryCode: invalid`）、403 `USER_NOT_REGISTERED`、429、502 `AI_UNAVAILABLE`（失敗・時間切れ。画面は「参考価格なしでも出品できます」と出す）。
 
 ### 4.4 の商品に足すもの
