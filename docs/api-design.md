@@ -132,6 +132,7 @@
 | グループ | メソッド・パス | 認証 | 需要ログ |
 | --- | --- | --- | --- |
 | ヘルスチェック | `GET /health` | × | |
+| 出品の分析 | `GET /users/me/insights`、`GET /items/{itemId}/insights`（4.17） | ○ | |
 | 認証 | `POST /auth/register` | ○ | |
 | 自分 | `GET /users/me` | ○ | |
 | | `PATCH /users/me` | ○ | |
@@ -1514,3 +1515,36 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | `GET /items`・`/users/me/likes`・`/users/me/saved-items`・`/items/{itemId}/recommendations`・similar など（ItemSummary） | `referenceDiscountPercent`（安いときだけ。ないときは項目ごと省く）。参考価格そのものは一覧には出さない |
 
 - `referenceDiscountPercent` は (参考価格 − 出品価格) ÷ 参考価格 の**切り捨て**。1% 以上 90% 以下のときだけ入る（計算は `item.DiscountPercent` の 1 か所）。
+
+## 追記（2026-11-02）：4.17 出品の分析（マイグレーションなし）
+
+出品者が自分の商品の調子を見る画面用。数だけを返し、誰が見た・いいねしたかは返さない。AI は呼ばない。
+
+| メソッド・パス | 認証 | 説明 |
+| --- | --- | --- |
+| `GET /users/me/insights` | ○ | 出品中の商品の直近 7 日の合計（その前の 7 日との比べ）と商品カード。多くても 50 件 |
+| `GET /items/{itemId}/insights` | ○ | 1 つの商品の 14 日のグラフ・探している人・価格の比べ・ひとことアドバイス。自分の出品中か売り切れの商品だけ。それ以外（他人・スタンバイ・非表示・存在しない・UUID でない）は同じ 404 `NOT_FOUND` |
+
+#### `GET /users/me/insights` のレスポンス
+
+`dates`（14 日、日本時間、古い順）、`totals`（`views` / `likes` / `saves` は `{current, previous}`、`seekers` は `{count, label, previousLabel, trend}`）、`items[]`（`id` `title` `price` `thumbnailUrl` `viewsDaily[14]` `views7` `seekers` `advice`）。`seekers.count` は 3 人未満なら null、`label` は「12人」「少数」（0 人は null）、`trend` は `up` / `flat` / `down`（今も前も 3 人未満なら null）。
+
+#### `GET /items/{itemId}/insights` のレスポンス
+
+`id` `title` `status` `thumbnailUrl` `listedAt` `listedDays`、`days[14]`（`date` `views` `likes` `saves`）、`views` / `likes` / `saves`（`{current, previous}`）、`seekers`、`price`（`price` `budgetCenter` `vsBudgetPercent` `referencePrice` `vsReferencePercent`。分からない物は null）、`priceInsight`（`GET /demand/price-insight` と同じ形）、`sellTiming`（`rising` `message`。売りどきアラートと同じ `sellTimingRise`）、`advice[]`（`code` `level` `text`。最大 3 つ。売り切れは空）。
+
+#### ひとことアドバイスのきまり（`internal/insight/advice.go`。上ほど優先。商品の画面は最大 3 つ、一覧のチップは先頭の 1 つ）
+
+| code | 当てはまる条件 | 文 |
+| --- | --- | --- |
+| `sell_now` | 探している人 3 人以上 かつ 価格 ≤ 予算の中心 | 探している人がいます。今が売り時です |
+| `price_high` | 価格 ≥ 予算の中心 × 1.3 | 探している人の予算より高めです（予算の中心 ¥○○） |
+| `views_no_react` | 直近 7 日の閲覧 10 以上 かつ 保存・いいね 0 | 見られているのに保存されていません。写真か値段を見直すと良さそうです |
+| `stale` | 出品 14 日以上 かつ 直近 14 日の閲覧 10 未満 | 値下げか写真の撮り直しをすすめる |
+| `views_down` | 前の 7 日の閲覧 5 以上 かつ 直近 7 日が半分以下 | 見られる回数が先週より減っています |
+| `views_up` | 直近 7 日の閲覧 5 以上 かつ 前の 7 日の 1.3 倍以上 | 見られる回数が伸びています |
+| `near_reference` | 価格 ≥ 新品の参考価格の 80% | 新品に近い価格です |
+| `seekers` | 探している人 3 人以上 かつ 予算の中心が分からない | 探している人がいます |
+| `ok` | どれにも当てはまらない | いまのところ大きな問題はありません |
+
+一覧のカードは商品ごとに価格のグラフを引かない（SQL を増やさない）ので、予算の中心が要る `sell_now` / `price_high` は商品の画面だけで出る。

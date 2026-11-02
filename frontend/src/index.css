@@ -4333,3 +4333,277 @@ dl {
 .balance-delta.purchase {
   color: var(--ink-2);
 }
+
+/* ---- 出品の分析（InsightsScreen・InsightItemScreen・InsightCharts。2026-11-02） ----
+   閲覧 = --accent（青）・いいね = --hot（オレンジ）・保存 = --good（緑）。線の種類（実線・破線・点線）も変えて、色だけに頼らない。
+   ライト・ダークは各変数が切り替える。幅 360px でも 2 列のタイルが収まるようにする。 */
+.ins-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ins-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow);
+}
+.ins-tile-l {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.ins-tile-n {
+  font-family: var(--font-display);
+  font-size: var(--fs-num);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ins-chg {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.ins-chg.up {
+  color: var(--good);
+}
+.ins-chg.down {
+  color: var(--danger);
+}
+.ins-card,
+.ins-head {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 10px;
+  padding: 12px;
+  color: inherit;
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  box-shadow: var(--shadow);
+}
+.ins-card-ph {
+  grid-row: 1;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-s);
+  overflow: hidden;
+  background: var(--line);
+}
+.ins-card-ph img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ins-card-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ins-card-t {
+  font-weight: 700;
+  font-size: var(--fs-m);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ins-card-p {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.ins-card-spark,
+.ins-card-foot {
+  grid-column: 1 / -1;
+}
+.ins-card-spark {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ins-card-cap {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.ins-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ins-spark {
+  width: 100%;
+  height: 36px;
+  display: block;
+  overflow: visible;
+}
+.ins-spark-area {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: none;
+}
+.ins-spark-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ins-advice-chip,
+.ins-advice li {
+  font-size: var(--fs-s);
+  line-height: 1.5;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink-3) 14%, var(--surface));
+  border-left: 3px solid var(--ink-3);
+  border-radius: var(--r-xs);
+  padding: 6px 10px;
+}
+.ins-advice-chip.good,
+.ins-advice li.good {
+  background: color-mix(in srgb, var(--good) 14%, var(--surface));
+  border-left-color: var(--good);
+}
+.ins-advice-chip.warn,
+.ins-advice li.warn {
+  background: var(--warn-soft);
+  border-left-color: var(--warn-line);
+}
+.ins-advice {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ins-advice li {
+  font-size: var(--fs-m);
+  padding: 10px 12px;
+}
+.ins-head {
+  align-items: center;
+}
+.ins-chart-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 12px;
+}
+.ins-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.ins-axis,
+.ins-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.ins-grid {
+  stroke-dasharray: 2 3;
+}
+.ins-tick {
+  font-size: var(--fs-s);
+  fill: var(--ink-3);
+}
+.ins-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.ins-dot {
+  fill: currentColor;
+}
+.ins-s-views {
+  color: var(--accent);
+}
+.ins-s-likes {
+  color: var(--hot);
+}
+.ins-s-likes .ins-line {
+  stroke-dasharray: 6 4;
+}
+.ins-s-saves {
+  color: var(--good);
+}
+.ins-s-saves .ins-line {
+  stroke-dasharray: 1 4;
+  stroke-width: 3;
+}
+.ins-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.ins-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-s);
+  color: var(--ink);
+}
+.ins-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.ins-bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: baseline;
+}
+.ins-bar-l {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.ins-bar-v {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-m);
+}
+.ins-bar-track {
+  grid-column: 1 / -1;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--ph);
+  overflow: hidden;
+}
+.ins-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--ink-3);
+}
+.ins-bar-row.price .ins-bar-fill {
+  background: var(--accent);
+}
+.ins-bar-row.budget .ins-bar-fill {
+  background: var(--hot);
+}
+.ins-bar-row.ref .ins-bar-fill {
+  background: var(--ink-3);
+}
+.ins-verdict {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: var(--fs-m);
+  display: grid;
+  gap: 2px;
+}
+.ins-sub {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--ink-2);
+}

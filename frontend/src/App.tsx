@@ -12,6 +12,8 @@ import { ItemDetailRoute } from './screens/ItemDetailScreen'
 import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
+import { InsightItemScreen } from './screens/InsightItemScreen'
+import { InsightsScreen } from './screens/InsightsScreen'
 import { NotificationsScreen } from './screens/NotificationsScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { PurchaseDoneScreen } from './screens/PurchaseDoneScreen'
@@ -76,6 +78,8 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="wanted/new" element={<WantedNewScreen />} />
         <Route path="relist/:itemId" element={<RelistScreen />} />
         <Route path="mypage" element={<MyPageScreen me={me} />} />
+        <Route path="mypage/insights" element={<InsightsScreen />} />
+        <Route path="mypage/insights/:itemId" element={<InsightItemScreen />} />
         <Route path="notifications" element={<NotificationsScreen />} />
         <Route path="items/:itemId" element={<ItemDetailRoute />} />
         <Route path="items/:itemId/edit" element={<ItemEditScreen />} />

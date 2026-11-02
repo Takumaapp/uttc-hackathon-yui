@@ -104,7 +104,12 @@ export function MyPageScreen({ me }: { me: Me }) {
       <MyPriceSuggestions />
 
       <section className="stack">
-        <h2 className="sec-h">自分の出品</h2>
+        <div className="sec-row">
+          <h2 className="sec-h">自分の出品</h2>
+          <Link to="/mypage/insights" className="sec-link">
+            出品の分析
+          </Link>
+        </div>
         <div className="tabs" role="tablist" aria-label="自分の出品">
           {tabs.map((t) => (
             <button

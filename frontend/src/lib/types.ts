@@ -524,3 +524,54 @@ export type BalanceEntry = {
 
 /** GET /users/me/balance */
 export type BalanceResponse = { balance: number; history: BalanceEntry[] }
+
+// ---------- 出品の分析（api-design.md 4.17。2026-11-02） ----------
+
+export type InsightAdvice = { code: string; level: 'good' | 'warn' | 'info'; text: string }
+export type InsightChange = { current: number; previous: number }
+/** 探している人（3 人未満は人数を出さず「少数」。trend は両方 3 人未満なら null） */
+export type InsightSeekers = {
+  count: number | null
+  label: string | null
+  previousLabel: string | null
+  trend: 'up' | 'flat' | 'down' | null
+}
+
+export type InsightsOverview = {
+  dates: string[]
+  totals: { views: InsightChange; likes: InsightChange; saves: InsightChange; seekers: InsightSeekers }
+  items: {
+    id: string
+    title: string
+    price: number
+    thumbnailUrl: string | null
+    viewsDaily: number[]
+    views7: number
+    seekers: InsightSeekers
+    advice: InsightAdvice
+  }[]
+}
+
+export type ItemInsights = {
+  id: string
+  title: string
+  status: 'listed' | 'sold'
+  thumbnailUrl: string | null
+  listedAt: string | null
+  listedDays: number
+  days: { date: string; views: number; likes: number; saves: number }[]
+  views: InsightChange
+  likes: InsightChange
+  saves: InsightChange
+  seekers: InsightSeekers
+  price: {
+    price: number
+    budgetCenter: number | null
+    vsBudgetPercent: number | null
+    referencePrice: number | null
+    vsReferencePercent: number | null
+  }
+  priceInsight: PriceInsight
+  sellTiming: { rising: boolean; message: string }
+  advice: InsightAdvice[]
+}

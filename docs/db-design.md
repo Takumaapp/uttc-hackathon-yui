@@ -1055,3 +1055,15 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - 新しい索引：`transactions_balance_buyer_idx`（`buyer_id`、`WHERE payment_method = 'balance'`）。down では索引と列を落とす（`015_payment_methods.down.sql`）。
 - 本番への適用：自動デプロイの前に、または代わりに、本番のマイグレーションのスクリプトを実行する（コードが新しい列を読むので、先に）。
 
+
+## 追記（2026-11-02）：出品の分析（マイグレーションなし）
+
+新しい表・列・インデックスはなし。`db/queries/insight.sql`（生成先 `internal/insight/insightdb`）が、既存の `items` / `item_views` / `likes` / `item_saves` / `item_media` を読み取り専用で読む（architecture.md の読み取りの例外）。
+
+| 系列 | 使う列 | 日ごとの区切り |
+| --- | --- | --- |
+| 閲覧 | `item_views.first_viewed_at`（その人のはじめての閲覧。同じ人は 1 行 = 1 回。動画フィードだけで見た行も本物の時刻が入る。`'-infinity'` なのは `last_viewed_at` だけ） | `Asia/Tokyo` の日付 |
+| いいね | `likes.created_at` | 同上 |
+| 保存 | `item_saves.created_at` | 同上 |
+
+3 つの表とも時刻の列があるので、すべて日ごとに数えられる（飛ばした系列はない）。出品者本人の行は数えない。`ListInsightDailyCounts` は 3 表を `UNION ALL` した 1 回の SQL（商品の数だけ投げない）。EXPLAIN では `item_views_pkey`（item_id 先頭）、`likes_item_idx`、`item_saves_item_idx` が使われた。「探している人」の 7 日前の時点は `demand.sql` の `CountSeekersForItemsBefore`（`CountSeekersForItems` と同じ条件で、`search_events` の期間を days_ago 日ずらす。`search_events_category_created_idx` を使う）。
