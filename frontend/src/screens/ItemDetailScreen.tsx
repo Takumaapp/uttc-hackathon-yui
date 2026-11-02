@@ -229,6 +229,11 @@ export function ItemDetailScreen() {
       <div className="cta-bar col">
         {item.isMine ? (
           <>
+            {(item.status === 'listed' || item.status === 'sold') && (
+              <Link to={`/mypage/insights/${item.id}`} className="btn ghost block">
+                この商品の分析を見る
+              </Link>
+            )}
             <Link to={`/items/${item.id}/edit`} className="btn secondary block">
               編集する
             </Link>

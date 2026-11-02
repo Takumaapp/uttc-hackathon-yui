@@ -1,0 +1,104 @@
+// 出品の分析（一覧。/mypage/insights。GET /api/users/me/insights）：
+// 直近 7 日の閲覧・いいね・保存・探している人の合計（その前の 7 日との比べつき）と、出品中の商品ごとのカード
+// （14 日の閲覧の小さな折れ線・探している人・ひとことアドバイス）。誰が見たかは出ない（数だけ）。
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { DemandTag } from '../components/DemandTag'
+import { Sparkline } from '../components/InsightCharts'
+import { PageHeader } from '../components/PageHeader'
+import { api } from '../lib/api'
+import { changeView, seekerTrendView, type ChangeView } from '../lib/insights'
+import { yen } from '../lib/labels'
+import type { InsightChange, InsightSeekers, InsightsOverview } from '../lib/types'
+
+function ChangeBadge({ v }: { v: ChangeView }) {
+  return (
+    <span className={`ins-chg ${v.cls}`} aria-label={v.aria}>
+      {v.text}
+    </span>
+  )
+}
+
+function Tile({ label, value, change }: { label: string; value: string; change: ChangeView | null }) {
+  return (
+    <div className="ins-tile">
+      <span className="ins-tile-l">{label}</span>
+      <b className="ins-tile-n">{value}</b>
+      {change && <ChangeBadge v={change} />}
+    </div>
+  )
+}
+
+export function CountTile({ label, c }: { label: string; c: InsightChange }) {
+  return <Tile label={label} value={c.current.toLocaleString('ja-JP')} change={changeView(c)} />
+}
+
+export function SeekerTile({ s, label = '探している人' }: { s: InsightSeekers; label?: string }) {
+  return <Tile label={label} value={s.label ?? '0人'} change={seekerTrendView(s)} />
+}
+
+export function InsightsScreen() {
+  const [data, setData] = useState<InsightsOverview | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    api<InsightsOverview>('GET', '/users/me/insights').then(
+      (d) => alive && setData(d),
+      (e: unknown) => alive && setError(e instanceof Error ? e.message : '読み込めませんでした。'),
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  return (
+    <main className="screen tabbed">
+      <PageHeader title="出品の分析" back />
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!data && !error && <p className="muted">読み込み中…</p>}
+      {data && (
+        <>
+          <section className="stack-s">
+            <h2 className="sec-h">直近7日</h2>
+            <p className="muted small">出品中の商品の合計です。▲▼はその前の7日との比べ。見た人・いいねした人の名前は出ません。</p>
+            <div className="ins-tiles">
+              <CountTile label="見られた" c={data.totals.views} />
+              <CountTile label="いいね" c={data.totals.likes} />
+              <CountTile label="保存" c={data.totals.saves} />
+              <SeekerTile s={data.totals.seekers} label="探している人（のべ）" />
+            </div>
+          </section>
+
+          <section className="stack-s">
+            <h2 className="sec-h">出品中の商品</h2>
+            {data.items.length === 0 && (
+              <p className="card muted">出品中の商品がまだありません。出品すると、ここに調子が出ます。</p>
+            )}
+            {data.items.map((it) => (
+              <Link key={it.id} to={`/mypage/insights/${it.id}`} className="ins-card">
+                <span className="ins-card-ph">{it.thumbnailUrl ? <img src={it.thumbnailUrl} alt="" /> : null}</span>
+                <span className="ins-card-main">
+                  <span className="ins-card-t">{it.title}</span>
+                  <span className="ins-card-p">{yen(it.price)}</span>
+                </span>
+                <span className="ins-card-spark">
+                  <Sparkline values={it.viewsDaily} label={`14日間の閲覧の推移。直近7日で${it.views7}回`} />
+                  <span className="ins-card-cap">14日の閲覧 ・ 直近7日 {it.views7}回</span>
+                </span>
+                <span className="ins-card-foot">
+                  <DemandTag label={it.seekers.label} />
+                  <span className={`ins-advice-chip ${it.advice.level}`}>{it.advice.text}</span>
+                </span>
+              </Link>
+            ))}
+          </section>
+        </>
+      )}
+    </main>
+  )
+}
