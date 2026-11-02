@@ -154,6 +154,7 @@ export function FromMySearches() {
             hasVideo={it.hasVideo}
             status={it.status}
             demandLabel={it.demandPeopleLabel}
+            discountPercent={it.referenceDiscountPercent}
           />
         ))}
       </div>

@@ -33,7 +33,7 @@
 | 409 | `CONFLICT` | 状態が合わない（売り切れを買う、二重発送など）。`code` はより具体的な名前にすることもある |
 | 429 | `RATE_LIMITED` | AI API の使いすぎ・コメントの書きすぎ（1 人 1 時間 20 件） |
 | 422 | `COMMENT_REJECTED` | 公開の「質問・コメント」を投稿の前のチェックで止めた（`message` はそのまま画面に出せる文、`fields.body` に理由。4.13） |
-| 429 | `DAILY_LIMIT_REACHED` | アプリ全体の 1 日の回数の上限（いまは公式の情報の検索だけ） |
+| 429 | `DAILY_LIMIT_REACHED` | アプリ全体の 1 日の回数の上限（公式の情報の検索・新品の参考価格の検索） |
 | 502 | `AI_UNAVAILABLE` | Gemini が失敗・時間切れ |
 | 500 | `INTERNAL` | サーバーのバグ（中身は返さずログにだけ出す） |
 
@@ -192,6 +192,7 @@
 | | `GET /ai/jobs/{jobId}`（作らない。動画の下書きを同期にしたため） | ○ | |
 | | `POST /ai/normalize-search` | ○ | |
 | | `POST /ai/official-info`（公式の情報を調べる） | ○ | |
+| | `POST /ai/reference-price`（新品の参考価格を調べる） | ○ | |
 | 内部ジョブ | `POST /internal/jobs/refresh-demand` | Cloud Scheduler | |
 | | `POST /internal/jobs/send-demand-digest` | Cloud Scheduler | |
 | | `POST /internal/jobs/cleanup` | Cloud Scheduler | |
@@ -407,6 +408,7 @@ Firebase でログインした直後に 1 回呼ぶ。2 回目以降に呼んで
 | `fitHeight` | | `min`・`max` は両方 100〜230 で `min <= max`。`source` は `ai` / `seller`（省略すると `seller`） |
 | `mediaIds` | 出品なら写真 1 枚以上 | 写真 10 枚・動画 1 本まで。自分の・`uploaded` の・まだどの商品にも使っていないものだけ |
 | `aiJobId` | | AI の下書き（`POST /ai/listing-drafts/photos`・`/video`）の `jobId`。**本人の・成功した下書きのジョブ**だけ受け付け、`items.source_ai_job_id` に入れる。形が違う・他人の・ない・失敗したジョブはどれも `"aiJobId": "invalid"`（400。他人のジョブがあるかを教えないため同じにする）。編集（PATCH）では送れない（`not_allowed`） |
+| `referencePriceJobId` | | 新品の参考価格（`POST /ai/reference-price`）の `jobId`（2026-11-02 追加）。**本人の・成功した・価格のある参考価格のジョブ**なら、その記録の価格・出典・時刻を `items.reference_price*` に入れる。画面から価格そのものは送れない。形が違うときだけ `"referencePriceJobId": "invalid"`（400）。他人の・ない・価格が null のジョブは、出品を止めずに**参考価格なしで保存**する（AI の補助が出品の邪魔をしないため）。編集（PATCH）では変えない |
 
 エラー：400（上の表のとおり。写真の数は `"mediaIds": "photo_required"`・`"too_many_photos"`・`"too_many_videos"`）、403 `FORBIDDEN`（他人のメディア ID・存在しない ID）、409 `MEDIA_NOT_UPLOADED`（`complete` がまだ）、409 `MEDIA_ALREADY_ATTACHED`、403 `USER_NOT_REGISTERED`
 
@@ -1433,3 +1435,34 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | type | だれに | 押したとき |
 | --- | --- | --- |
 | `sell_timing` | 買った服の持ち主 | ワンタップ再出品 |
+
+## 追記（2026-11-02）：4.16 新品参考価格
+
+買い手に「新品だとおよそいくらか」を見せるための目安（決定事項は requirements.md「新品参考価格（○%お得）の決定事項」）。
+
+### `POST /ai/reference-price`（○）
+
+出品フォームで、タイトル・ブランド・カテゴリがそろったとき（または「新品の参考価格を調べる」ボタン）に呼ぶ。Gemini（`gemini-3.5-flash`・`asia-northeast1`）に **Google 検索** を使わせ、日本の新品の一般的な小売価格（税込・円）を 1 つ調べる。**同期**（リクエストの中で終える。Cloud Run は応答のあと CPU を止めるため）。上限 15 秒。Amazon のスクレイピング・API は使わない。
+
+```json
+// リクエスト（brand か title のどちらかは必須。categoryCode は子カテゴリのコード・任意）
+{ "brand": "ユニクロ", "title": "ウルトラライトダウン", "categoryCode": "jacket" }
+// レスポンス（調べられなかった・自信がないときも 200 で referencePrice は null）
+{ "jobId": "...", "referencePrice": 7990, "sourceTitle": "uniqlo.com", "sourceUrl": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/..." }
+{ "jobId": "...", "referencePrice": null, "sourceTitle": null, "sourceUrl": null }
+```
+
+- 答えは「価格：12000」の 1 行か `NONE`。**整数 1 つだけ・500〜2,000,000 円**を受け付け、範囲（「1万〜2万円」）・外貨・文章は null にする。Google 検索を実際に使っていない答え（検索の言葉 `webSearchQueries` も根拠のページ `groundingChunks` も返らない）も null。
+- `sourceTitle`・`sourceUrl` は根拠のページが返ったときだけ入る（なければ null。画面は「参考：」を出さない）。Vertex は `groundingChunks` を返さないことがある（2026-11-02 に手元で確かめた。検索の言葉は返る）。
+- 出品の保存では、この `jobId` を `POST /items` の `referencePriceJobId` に入れる（4.4）。価格はサーバーが `ai_jobs` の記録から読む。
+- 使いすぎ防止：1 人 1 時間 20 回まで（429 `RATE_LIMITED`）、アプリ全体で 1 日（日本時間）50 回まで（429 `DAILY_LIMIT_REACHED`）。`ai_jobs`（`job_type = 'reference_price'`）の行数で数える（失敗した回も数える）。
+- エラー：400（`title: required`＝ブランドも商品名も空、`brand`・`title: too_long`、`categoryCode: invalid`）、403 `USER_NOT_REGISTERED`、429、502 `AI_UNAVAILABLE`（失敗・時間切れ。画面は「参考価格なしでも出品できます」と出す）。
+
+### 4.4 の商品に足すもの
+
+| API | 足すもの |
+| --- | --- |
+| `GET /items/{itemId}`（ItemDetail） | `referencePrice`（円・なければ null）、`referencePriceSource`（出典の題名・なければ null）、`referencePriceUrl`（出典の URL・なければ null）、`referenceDiscountPercent`（出品価格が安いときだけ整数、ほかは null） |
+| `GET /items`・`/users/me/likes`・`/users/me/saved-items`・`/items/{itemId}/recommendations`・similar など（ItemSummary） | `referenceDiscountPercent`（安いときだけ。ないときは項目ごと省く）。参考価格そのものは一覧には出さない |
+
+- `referenceDiscountPercent` は (参考価格 − 出品価格) ÷ 参考価格 の**切り捨て**。1% 以上 90% 以下のときだけ入る（計算は `item.DiscountPercent` の 1 か所）。

@@ -199,3 +199,41 @@ func (h *OfficialInfoHandler) Find(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 	}
 }
+
+// ReferencePriceHandler は POST /api/ai/reference-price（新品参考価格。Google 検索つきの Gemini で調べる）。
+type ReferencePriceHandler struct {
+	f *ReferencePriceFinder
+}
+
+func NewReferencePriceHandler(f *ReferencePriceFinder) *ReferencePriceHandler {
+	return &ReferencePriceHandler{f: f}
+}
+
+func (h *ReferencePriceHandler) Find(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+		return
+	}
+	var body ReferencePriceInput
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	res, err := h.f.Find(r.Context(), uid, body)
+	switch {
+	case err == nil:
+		httpx.WriteJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrOfficialInfoUserLimit):
+		httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED",
+			"新品の参考価格を調べるのは1時間に20回までです。しばらくしてからお試しください", nil)
+	case errors.Is(err, ErrOfficialInfoDailyLimit):
+		httpx.WriteError(w, http.StatusTooManyRequests, "DAILY_LIMIT_REACHED",
+			"今日はアプリ全体で、新品の参考価格を調べられる回数の上限に達しました。明日またお試しください", nil)
+	case errors.Is(err, ErrUnavailable):
+		httpx.WriteError(w, http.StatusBadGateway, "AI_UNAVAILABLE",
+			"新品の参考価格を調べられませんでした。参考価格なしでも出品できます", nil)
+	default:
+		writeError(w, r, err)
+	}
+}

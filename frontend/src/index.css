@@ -4085,3 +4085,60 @@ dl {
   border-radius: var(--r-pill);
   padding: 2px 10px;
 }
+
+/* ---- 新品参考価格（api-design.md 4.16） ----
+   「○%お得」の札 .deal-tag（オレンジ。商品カードでは写真の左上に重ねるので、一覧の並びは変わらない）、
+   詳細の小さな字 .ref-price、出品フォームの .ref-panel */
+.deal-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  border-radius: var(--r-pill);
+  padding: 1px 8px;
+  color: var(--on-hot);
+  background: var(--hot-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ph .deal-tag {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  font-size: var(--fs-2xs);
+  box-shadow: var(--shadow);
+}
+.deal-tag.lg {
+  font-size: var(--fs-s);
+  padding: 3px 11px;
+}
+.ref-price {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.ref-price a {
+  color: var(--accent-ink);
+}
+.ref-price .ref-src {
+  display: block;
+}
+.ref-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.ref-panel .ref-big {
+  font-size: var(--fs-l);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ref-panel .ref-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}

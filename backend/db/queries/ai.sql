@@ -25,8 +25,8 @@ WHERE user_id = sqlc.arg(user_id)
   AND created_at >= sqlc.arg(since);
 
 -- name: GetJob :one
--- 出品のとき aiJobId が「本人の・成功した下書き」かを確かめるため。
-SELECT id, user_id, job_type, status
+-- 出品のとき aiJobId が「本人の・成功した下書き」かを確かめるため。参考価格のジョブは、出品の保存で答え（output）も読む。
+SELECT id, user_id, job_type, status, output, finished_at
 FROM ai_jobs
 WHERE id = sqlc.arg(id);
 

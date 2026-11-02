@@ -70,6 +70,8 @@ type Summary struct {
 	// 探している人（過去 30 日にこの商品の条件で探した・いいねした人など）。「8人」か「少数」。いなければ省く
 	// （3 人未満の扱いは demand.SeekerLabel だけが決める。2026-11-01 からどの並び順でも入る）
 	DemandPeopleLabel *string `json:"demandPeopleLabel,omitempty"`
+	// 新品参考価格より安いときの「○%お得」の○（reference_price.go。安くなければ省く）
+	ReferenceDiscountPercent *int `json:"referenceDiscountPercent,omitempty"`
 
 	ThumbnailPath string `json:"-"` // 1 枚目の写真の保存場所（なければ ""）。usecase が ThumbnailURL にする
 	// 並び替えの値（カーソルを作るためだけに使う。外には出さない）
@@ -270,6 +272,11 @@ type Detail struct {
 	// 出品者本人・出品中のときだけ入る（ほかは null。0 人も null）。2026-11-01
 	PriceDropAudienceLabel *string `json:"priceDropAudienceLabel"`
 	IsMine                 bool    `json:"isMine"`
+	// 新品参考価格（AI が調べた目安。013）。なければ null。DiscountPercent は出品価格が安いときだけ入る（reference_price.go）
+	ReferencePrice           *int    `json:"referencePrice"`
+	ReferencePriceSource     *string `json:"referencePriceSource"`
+	ReferencePriceURL        *string `json:"referencePriceUrl"`
+	ReferenceDiscountPercent *int    `json:"referenceDiscountPercent"`
 	// Inherited は「このアプリで受け継がれた服」（このアプリで買った人がワンタップ再出品した商品。012 の relisted_from_item_id）
 	Inherited bool `json:"inherited"`
 	// TransactionID は、見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る（取引画面へのリンク用）
@@ -321,6 +328,8 @@ type ItemInput struct {
 	MediaIDs *[]string `json:"mediaIds"`
 	// AIJobID は AI の下書きを使ったときの ai_jobs の ID（任意）
 	AIJobID *string `json:"aiJobId"`
+	// ReferencePriceJobID は「新品の参考価格を調べる」（POST /api/ai/reference-price）の jobId（任意。作るときだけ。013）
+	ReferencePriceJobID *string `json:"referencePriceJobId"`
 }
 
 // FitHeightInput は合う身長の幅の入力。
@@ -349,6 +358,8 @@ type ItemFields struct {
 	PriceNegotiationMin *int   // ok のときだけ（「〇円まで」）
 	// SourceAIJobID は AI の下書きから作ったときの ai_jobs の ID（作るときだけ使う。編集では変えない）
 	SourceAIJobID *uuid.UUID
+	// Reference は新品参考価格（作るときだけ。ai_jobs の記録から読んだもの）
+	Reference *ReferencePrice
 }
 
 // ItemHistory は削除の前に見る「取引・DM があるか」。

@@ -74,7 +74,7 @@ export function MyReactedItems() {
       )}
       <div className="grid">
         {items?.map((it) => (
-          <ItemCard key={`${tab}-${it.id}`} id={it.id} title={it.title} price={it.price} thumbnailUrl={it.thumbnailUrl} hasVideo={it.hasVideo} status={it.status} />
+          <ItemCard key={`${tab}-${it.id}`} id={it.id} title={it.title} price={it.price} thumbnailUrl={it.thumbnailUrl} hasVideo={it.hasVideo} status={it.status} discountPercent={it.referenceDiscountPercent} />
         ))}
       </div>
       {cursor && (

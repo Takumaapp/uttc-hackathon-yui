@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { CommentPanel } from '../components/CommentPanel'
+import { DealTag } from '../components/DealTag'
 import { DemandTag } from '../components/DemandTag'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
@@ -12,6 +13,7 @@ import { Recommendations } from '../components/Recommendations'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
+import { referenceSourceLabel } from '../lib/referencePrice'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
 import type { DmThread, ItemDetail, ItemResponse } from '../lib/types'
 
@@ -112,7 +114,24 @@ export function ItemDetailScreen() {
           <span className="price">{yen(item.price)}</span>
           <span className="muted">送料込み</span>
           {item.status !== 'listed' && <span className={`status-tag ${item.status}`}>{statusLabels[item.status]}</span>}
+          {item.status === 'listed' && <DealTag percent={item.referenceDiscountPercent} variant="lg" />}
         </div>
+        {item.referencePrice != null && (
+          <p className="ref-price">
+            新品参考価格 {yen(item.referencePrice)}（AI調べ・目安）
+            {referenceSourceLabel(item.referencePriceSource) && (
+              <span className="ref-src">
+                {item.referencePriceUrl ? (
+                  <a href={item.referencePriceUrl} target="_blank" rel="noopener noreferrer">
+                    {referenceSourceLabel(item.referencePriceSource)}
+                  </a>
+                ) : (
+                  referenceSourceLabel(item.referencePriceSource)
+                )}
+              </span>
+            )}
+          </p>
+        )}
         {item.inherited && (
           <span className="inherited-badge" title="このアプリで買った人が、もう一度出品した服です">
             このアプリで受け継がれた服

@@ -63,6 +63,7 @@ function RecRow({ title, sub, items }: { title: string; sub: string; items: Item
             hasVideo={it.hasVideo}
             status={it.status}
             demandLabel={it.demandPeopleLabel}
+            discountPercent={it.referenceDiscountPercent}
           />
         ))}
       </div>
