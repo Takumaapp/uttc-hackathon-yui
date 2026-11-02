@@ -85,6 +85,7 @@ export function RelaxedSimilar({ state, masters, normalized }: Props) {
             hasVideo={it.hasVideo}
             status={it.status}
             demandLabel={it.demandPeopleLabel}
+            discountPercent={it.referenceDiscountPercent}
           />
         ))}
       </div>

@@ -139,6 +139,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
               hasVideo={it.hasVideo}
               status={it.status}
               demandLabel={it.demandPeopleLabel}
+              discountPercent={it.referenceDiscountPercent}
               reactions={{ source: 'search', likeCount: it.likeCount, likedByMe: it.likedByMe, savedByMe: it.savedByMe }}
             />
           ))}

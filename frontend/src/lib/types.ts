@@ -44,6 +44,8 @@ export type ItemSummary = {
   savedByMe?: boolean
   /** 探している人（「8人」か「少数」）。いなければ入らない */
   demandPeopleLabel?: string
+  /** 新品参考価格より安いときだけ入る「○%お得」の○（サーバーが計算。安くなければ入らない）。api-design.md 4.16 */
+  referenceDiscountPercent?: number
   listedAt: string
 }
 
@@ -113,6 +115,12 @@ export type ItemDetail = {
   demandPeopleLabel: string | null
   /** 値下げしたら通知が届く人（いいね・保存した人。「8人」「少数」）。出品者本人・出品中のときだけ。0 人なら null */
   priceDropAudienceLabel?: string | null
+  /** 新品の参考価格（AI が調べた目安・円）。なければ null。出典の題名・URL は返ったときだけ。api-design.md 4.16 */
+  referencePrice?: number | null
+  referencePriceSource?: string | null
+  referencePriceUrl?: string | null
+  /** 出品価格が参考価格より安いときだけ入る「○%お得」の○ */
+  referenceDiscountPercent?: number | null
   // 見ている人がこの商品の取引の当事者（買い手か出品者）のときだけ入る
   transactionId: string | null
   listedAt: string | null
@@ -142,6 +150,8 @@ export type ItemInput = {
   mediaIds?: string[]
   /** AI の下書きを使ったときのジョブ ID（POST のときだけ） */
   aiJobId?: string
+  /** 新品の参考価格を調べたジョブ ID（POST のときだけ。価格そのものは送らない。サーバーが記録から読む） */
+  referencePriceJobId?: string
 }
 
 // ---- AI の下書き（docs/api-design.md 4.11） ----
@@ -180,6 +190,14 @@ export type OfficialFact = { label: string; value: string; sourceTitle: string; 
 /** Google 検索の候補。根拠つきの答えを見せるときは、Google の決まりで必ず一緒に見せる */
 export type SearchSuggestions = { renderedContent: string; webSearchQueries: string[] }
 export type OfficialInfoResponse = { jobId: string; facts: OfficialFact[]; searchSuggestions: SearchSuggestions | null }
+
+/** POST /api/ai/reference-price。調べられなかったときも 200 で referencePrice は null（api-design.md 4.16） */
+export type ReferencePriceResponse = {
+  jobId: string
+  referencePrice: number | null
+  sourceTitle: string | null
+  sourceUrl: string | null
+}
 
 // ---- 取引（api-design.md 4.9） ----
 

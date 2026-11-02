@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { statusLabels, yen } from '../lib/labels'
 import type { ItemStatus, ReactionSource } from '../lib/types'
+import { DealTag } from './DealTag'
 import { DemandTag } from './DemandTag'
 import { ReactionButtons } from './ReactionButtons'
 
@@ -21,9 +22,11 @@ type Props = {
   reactions?: { source: ReactionSource; likeCount: number; likedByMe?: boolean; savedByMe?: boolean }
   /** 探している人（「8人」「少数」）。あればオレンジの札を出す */
   demandLabel?: string | null
+  /** 新品参考価格より安いときの「○%お得」の○（あれば写真の左上に小さな札。売り切れには出さない） */
+  discountPercent?: number | null
 }
 
-export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, showStatus, badge, reactions, demandLabel }: Props) {
+export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, showStatus, badge, reactions, demandLabel, discountPercent }: Props) {
   return (
     <div className="item-card">
       <Link to={`/items/${id}`} className="item-link">
@@ -36,6 +39,7 @@ export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, sho
           )}
           <span className="ph-price">{yen(price)}</span>
           {status === 'sold' && <span className="ph-sold">SOLD</span>}
+          {status !== 'sold' && <DealTag percent={discountPercent} />}
         </span>
         {badge ?? <DemandTag label={demandLabel} />}
         {showStatus && status && <span className={`status-tag ${status}`}>{statusLabels[status]}</span>}

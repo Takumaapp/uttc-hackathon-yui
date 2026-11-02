@@ -11,6 +11,7 @@ import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels,
 import { useMasters } from '../lib/masters'
 import { OfficialInfoPanel } from './OfficialInfoPanel'
 import { PriceInsightPanel } from './PriceInsightPanel'
+import { ReferencePricePanel } from './ReferencePricePanel'
 import { SeekersLine } from './SeekersLine'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
 import {
@@ -137,6 +138,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   // AI の下書き
   const [ai, setAI] = useState<AIState>({ status: 'idle' })
   const [aiJobId, setAIJobId] = useState<string | null>(null)
+  // 新品の参考価格を調べたジョブ ID（価格が見つかったときだけ。出品と一緒に送る。編集では使わない）
+  const [refJobId, setRefJobId] = useState<string | null>(null)
   const [aiFilled, setAIFilled] = useState<Set<AIField>>(new Set()) // 「AI」の印を付ける項目（出品者が直したら外す）
   const [aiCheck, setAICheck] = useState<Set<AIField>>(new Set()) // 自信が低い・確かめてほしい項目
   const [aiDraft, setAIDraft] = useState<AIDraft | null>(null)
@@ -463,6 +466,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
     if (colorCode) input.colorCode = colorCode
     if (materialCode) input.materialCode = materialCode
     if (aiJobId) input.aiJobId = aiJobId // AI の下書きから作ったことを記録する（新しく出品するときだけ）
+    if (refJobId && !initial) input.referencePriceJobId = refJobId // 新しく出品するときだけ（編集では変えられない）
     return { input, errs }
   }
 
@@ -811,6 +815,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           </select>
           {err('shippingMethod')}
         </div>
+
+        {!initial && <ReferencePricePanel brand={brand} title={title} categoryCode={categoryCode} onJobChange={setRefJobId} />}
 
         <SeekersLine categoryCode={categoryCode} colorCode={colorCode} gender={gender} fitMin={fitMin} fitMax={fitMax} />
 
