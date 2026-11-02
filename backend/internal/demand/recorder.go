@@ -19,6 +19,7 @@ const (
 	EventView           = "view"            // 商品を見た（重み 1）
 	EventComment        = "comment"         // 商品への公開の質問（重み 2。010。comment モジュールが書く）
 	EventWantedPost     = "wanted_post"     // 探してます投稿（重み 4。012。wanted モジュールが書く）
+	EventPriceOffer     = "price_offer"     // 値下げ交渉（重み 4。016。offer モジュールが書く）
 )
 
 // いいね・保存をどの画面から押したか（search_events.source）。

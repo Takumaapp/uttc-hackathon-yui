@@ -32,6 +32,10 @@ const (
 	TypeWantedMatch = "wanted_match"
 	// TypeSellTiming は売りどきアラート：前に買った服を探している人が増えた（012）
 	TypeSellTiming = "sell_timing"
+	// TypeOfferReceived は出品者へ：値下げ交渉が届いた（買い手の名前は入れない。016）
+	TypeOfferReceived = "offer_received"
+	// TypeOfferAnswered は買い手へ：値下げ交渉に返事が来た（承認・お断り。016）
+	TypeOfferAnswered = "offer_answered"
 )
 
 // New は入れる通知 1 件。
