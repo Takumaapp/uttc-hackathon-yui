@@ -44,6 +44,7 @@ func (r *PostgresRepository) UpdateProfile(ctx context.Context, uid string, p Pr
 		DisplayName:   p.DisplayName,
 		Bio:           p.Bio,
 		Gender:        p.Gender,
+		Prefecture:    p.Prefecture,
 		MarkOnboarded: markOnboarded,
 	}
 	if p.HeightCm != nil {
@@ -84,6 +85,7 @@ func fromRow(row userdb.User) User {
 		AvatarURL:             row.AvatarUrl,
 		Bio:                   row.Bio,
 		Gender:                row.Gender,
+		Prefecture:            row.Prefecture,
 		NotificationFrequency: row.NotificationFrequency,
 		DemandOptOut:          row.DemandOptOut,
 		OnboardedAt:           row.OnboardedAt,

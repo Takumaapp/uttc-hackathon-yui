@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/uttc-hackathon/backend/internal/shipping"
 )
 
 // 取引の状態（db-design.md 1.12。DB の CHECK 制約と同じ）。
@@ -78,12 +80,19 @@ type Transaction struct {
 	CompletedAt      *time.Time  `json:"completedAt"`
 	MyRole           string      `json:"myRole"`
 	NextAction       string      `json:"nextAction"`
+	// Shipping は運送会社・追跡番号・到着の目安・目安のタイムライン（api-design.md 4.9）。view が作る。
+	Shipping Shipping `json:"shipping"`
 }
 
 // Record は repository が返す取引 1 件（MyRole・NextAction・サムネイルの URL はまだ）。
 type Record struct {
 	Transaction   Transaction
 	ThumbnailPath string // 1 枚目の写真の保存場所（なければ ""）
+
+	// 追跡番号（出品者が入れる。どちらも nil か、どちらも入っている）。
+	Carrier, TrackingNumber *string
+	// 両者の都道府県（到着の目安の計算にだけ使う。画面にはそのまま出さない）。
+	BuyerPrefecture, SellerPrefecture *string
 }
 
 // Review は評価 1 件。
@@ -184,3 +193,40 @@ var (
 	errCannotBuyOwnItem = &ConflictError{Code: "CANNOT_BUY_OWN_ITEM", Message: "自分の商品は購入できません"}
 	errInvalidState     = &ConflictError{Code: "INVALID_TRANSACTION_STATE", Message: "取引の状態が変わっています。画面を読み込み直してください"}
 )
+
+// ShipInput は POST /transactions/{txId}/ship の入力（省略できる。運送会社と追跡番号は 2 つそろえて送る）。
+type ShipInput struct {
+	Carrier        *string `json:"carrier"`
+	TrackingNumber *string `json:"trackingNumber"`
+}
+
+// TrackingInput は PUT /transactions/{txId}/tracking の入力（2 つとも必須）。
+type TrackingInput struct {
+	Carrier        *string `json:"carrier"`
+	TrackingNumber *string `json:"trackingNumber"`
+}
+
+// Shipping は取引の配送情報（api-design.md 4.9 の shipping）。
+type Shipping struct {
+	Carrier           *string        `json:"carrier"`
+	CarrierName       *string        `json:"carrierName"`
+	TrackingNumber    *string        `json:"trackingNumber"`
+	TrackingURL       *string        `json:"trackingUrl"`       // 公式の追跡ページ（その他は nil）
+	TrackingPrefilled bool           `json:"trackingPrefilled"` // true なら URL に番号が入っている。false なら番号のコピーが必要
+	ETA               ETAInfo        `json:"eta"`
+	Timeline          []shippingStep `json:"timeline"`
+}
+
+type shippingStep = shipping.Step
+
+// ETAInfo は到着の目安。実際の到着日ではない。
+type ETAInfo struct {
+	MinDays    int        `json:"minDays"`
+	MaxDays    int        `json:"maxDays"`
+	EarliestAt *time.Time `json:"earliestAt"` // 発送前は nil
+	LatestAt   *time.Time `json:"latestAt"`
+	// Basis は "prefecture"（両方の都道府県から計算）か "generic"（どちらかが未設定で一般的な目安）。
+	Basis string `json:"basis"`
+	// MyPrefectureMissing は見ている人が都道府県を設定していないこと（画面が設定をすすめる）。
+	MyPrefectureMissing bool `json:"myPrefectureMissing"`
+}

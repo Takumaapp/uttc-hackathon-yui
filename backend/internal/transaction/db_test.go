@@ -15,6 +15,7 @@ import (
 
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/notification"
+	"github.com/uttc-hackathon/backend/internal/shipping"
 )
 
 func openTestDB(t *testing.T) *pgxpool.Pool {
@@ -134,5 +135,48 @@ func TestReviewOnlyByPartiesDB(t *testing.T) {
 		VALUES ($1, $2, $3, 'buyer', 'good')`, tx.ID, users[2], users[0])
 	if err == nil {
 		t.Fatal("a non-party review should be rejected by the database")
+	}
+}
+
+// 発送のときの追跡番号の保存と、014 の制約（発送の前は入れられない・2 つはそろえる・47 の都道府県）。
+func TestTrackingAndPrefectureDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	users, uids, itemID := seed(t, pool, 2)
+	dir := dbUsers{uids[0]: users[0], uids[1]: users[1]}
+	uc := NewUsecase(NewRepository(pool), item.NewRepository(pool), dir, notification.NewWriter(pool), fakeURLs{})
+
+	if _, err := pool.Exec(ctx, `UPDATE users SET prefecture = '東京都' WHERE id = $1`, users[0]); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := uc.Purchase(ctx, uids[1], itemID.String(), PurchaseInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE transactions SET carrier = 'yamato', tracking_number = '123456789012' WHERE id = $1`, tx.ID); err == nil {
+		t.Error("tracking before shipping should be rejected")
+	}
+	st, err := uc.Ship(ctx, uids[0], tx.ID.String(), ShipInput{Carrier: ptr("japanpost"), TrackingNumber: ptr("1234-5678-9012")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *st.Shipping.TrackingNumber != "1234-5678-9012" || st.Shipping.ETA.Basis != "generic" || st.Shipping.ETA.MyPrefectureMissing {
+		t.Errorf("seller view: %+v", st.Shipping)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE transactions SET tracking_number = NULL WHERE id = $1`, tx.ID); err == nil {
+		t.Error("carrier without number should be rejected")
+	}
+	bt, _, _ := uc.Get(ctx, uids[1], tx.ID.String())
+	if bt.Shipping.TrackingNumber == nil {
+		t.Error("buyer should see the tracking number")
+	}
+	// Go の 47 都道府県が、DB の CHECK 制約とすべて一致する
+	for _, name := range shipping.Prefectures() {
+		if _, err := pool.Exec(ctx, `UPDATE users SET prefecture = $2 WHERE id = $1`, users[0], name); err != nil {
+			t.Errorf("%s should be accepted by the DB: %v", name, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET prefecture = '東京' WHERE id = $1`, users[0]); err == nil {
+		t.Error("unknown prefecture should be rejected")
 	}
 }

@@ -22,6 +22,10 @@ SET display_name = COALESCE(sqlc.narg(display_name), display_name),
     bio          = COALESCE(sqlc.narg(bio), bio),
     height_cm    = COALESCE(sqlc.narg(height_cm), height_cm),
     gender       = COALESCE(sqlc.narg(gender), gender),
+    -- 都道府県だけは空文字 '' で「未設定に戻す」（NULL は「変えない」）
+    prefecture   = CASE WHEN sqlc.narg(prefecture)::text IS NULL THEN prefecture
+                        WHEN sqlc.narg(prefecture)::text = '' THEN NULL
+                        ELSE sqlc.narg(prefecture)::text END,
     onboarded_at = CASE
                        WHEN sqlc.arg(mark_onboarded)::boolean AND onboarded_at IS NULL THEN now()
                        ELSE onboarded_at

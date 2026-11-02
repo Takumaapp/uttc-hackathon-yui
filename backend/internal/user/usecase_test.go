@@ -62,6 +62,13 @@ func (f *fakeRepository) UpdateProfile(_ context.Context, uid string, p ProfileU
 	if p.Gender != nil {
 		u.Gender = *p.Gender
 	}
+	if p.Prefecture != nil {
+		if *p.Prefecture == "" {
+			u.Prefecture = nil
+		} else {
+			u.Prefecture = p.Prefecture
+		}
+	}
 	if markOnboarded && u.OnboardedAt == nil {
 		now := time.Now()
 		u.OnboardedAt = &now
@@ -171,6 +178,7 @@ func TestUpdateProfileValidation(t *testing.T) {
 		{"unknown gender", ProfileUpdate{Gender: ptr("mens")}, map[string]string{"gender": "invalid"}},
 		{"empty name", ProfileUpdate{DisplayName: ptr(" ")}, map[string]string{"displayName": "required"}},
 		{"bio too long", ProfileUpdate{Bio: ptr(strings.Repeat("a", 501))}, map[string]string{"bio": "too_long"}},
+		{"unknown prefecture", ProfileUpdate{Prefecture: ptr("東京")}, map[string]string{"prefecture": "invalid"}},
 		// おかしい項目はまとめて返す
 		{"several", ProfileUpdate{HeightCm: ptr(0), Gender: ptr("x")},
 			map[string]string{"heightCm": "out_of_range", "gender": "invalid"}},
@@ -296,4 +304,29 @@ func (f *fakeRepository) FindByID(_ context.Context, id uuid.UUID) (User, error)
 		}
 	}
 	return User{}, ErrNotRegistered
+}
+
+// 都道府県は 47 の名前だけ受け付け、空文字で未設定に戻せる。住所のようなものは受け付けない。
+func TestUpdateProfilePrefecture(t *testing.T) {
+	repo := newFakeRepository()
+	repo.users["uid-1"] = User{Gender: GenderUnspecified}
+	uc := NewUsecase(repo)
+	ctx := context.Background()
+
+	me, err := uc.UpdateProfile(ctx, "uid-1", ProfileUpdate{Prefecture: ptr(" 東京都 ")})
+	if err != nil || me.Prefecture == nil || *me.Prefecture != "東京都" {
+		t.Fatalf("set: %+v %v", me, err)
+	}
+	// 送らなければ変わらない
+	me, err = uc.UpdateProfile(ctx, "uid-1", ProfileUpdate{Bio: ptr("x")})
+	if err != nil || me.Prefecture == nil || *me.Prefecture != "東京都" {
+		t.Fatalf("keep: %+v %v", me, err)
+	}
+	if _, err = uc.UpdateProfile(ctx, "uid-1", ProfileUpdate{Prefecture: ptr("東京都渋谷区1-2-3")}); err == nil {
+		t.Fatal("address must be rejected")
+	}
+	me, err = uc.UpdateProfile(ctx, "uid-1", ProfileUpdate{Prefecture: ptr("")})
+	if err != nil || me.Prefecture != nil {
+		t.Fatalf("clear: %+v %v", me, err)
+	}
 }

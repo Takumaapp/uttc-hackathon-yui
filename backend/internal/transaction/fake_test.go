@@ -18,12 +18,13 @@ type fakeRepository struct {
 	revRole map[string]bool // "取引ID/立場" → 評価済み（DB の UNIQUE 制約のまね）
 	names   map[uuid.UUID]string
 	itemsOf map[uuid.UUID]string // 商品 ID → 商品名
+	prefs   map[uuid.UUID]string // ユーザー ID → 都道府県
 }
 
 func newFakeRepository() *fakeRepository {
 	return &fakeRepository{
 		txs: map[uuid.UUID]*Record{}, revRole: map[string]bool{},
-		names: map[uuid.UUID]string{}, itemsOf: map[uuid.UUID]string{},
+		names: map[uuid.UUID]string{}, itemsOf: map[uuid.UUID]string{}, prefs: map[uuid.UUID]string{},
 	}
 }
 
@@ -57,6 +58,12 @@ func (f *fakeRepository) Create(_ context.Context, sold item.SoldItem, buyerID u
 		Seller:      Party{ID: sold.SellerID, DisplayName: f.names[sold.SellerID]},
 		PurchasedAt: time.Now(),
 	}, ThumbnailPath: "media/x.jpg"}
+	if p, ok := f.prefs[buyerID]; ok {
+		f.txs[id].BuyerPrefecture = &p
+	}
+	if p, ok := f.prefs[sold.SellerID]; ok {
+		f.txs[id].SellerPrefecture = &p
+	}
 	return id, nil
 }
 
@@ -200,4 +207,13 @@ func newWorld() *world {
 		uc:   NewUsecase(repo, items, users, notes, fakeURLs{}),
 		repo: repo, items: items, notes: notes, itemID: itemID, sellerID: seller, buyerID: buyer, me: other,
 	}
+}
+
+func (f *fakeRepository) SetTracking(_ context.Context, id uuid.UUID, carrier, number string) (bool, error) {
+	r, ok := f.txs[id]
+	if !ok || r.Transaction.ShippedAt == nil {
+		return false, nil
+	}
+	r.Carrier, r.TrackingNumber = &carrier, &number
+	return true, nil
 }
