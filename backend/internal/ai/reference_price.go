@@ -23,8 +23,9 @@ import (
 //     を調べてもらう。Amazon のスクレイピング・API は使わない
 //  2. 答えは「価格：12000」の 1 行か NONE。自信がなければ NONE（ブランド不明・古着専門・ヴィンテージなど）
 //  3. 厳しく読む：整数 1 つだけ・500〜2,000,000 円。範囲（「1万〜2万円」）・外貨・文章は捨てて null にする
-//  4. Google 検索の根拠（groundingChunks）が 1 つもない答えは捨てる（記憶だけの値段は出さない）。
-//     出典は価格の行に結び付いた根拠、なければ最初の根拠。題名はドメイン名のことが多い
+//  4. Google 検索を実際に使っていない答え（検索の言葉も根拠のページも返らない）は捨てる（記憶だけの値段は出さない）。
+//     出典は根拠のページ（groundingChunks）が返ったときだけ、価格の行に結び付いたもの（なければ最初のもの）を付ける。
+//     題名はドメイン名のことが多い。根拠のページが返らなければ出典なしの価格だけ（画面は「参考：」を出さない）
 //  5. 呼んだ記録は ai_jobs（reference_price）に残す。出品の保存では、画面から送られた値ではなくこの記録から読む
 //     （item.AIJobs.ReferencePriceFor。出品者が値を書きかえて「お得」を作れないようにするため）
 //  6. Cloud Run は応答のあと CPU を止めるので、検索はこのリクエストの中で終える。上限は 15 秒。失敗しても出品はできる
@@ -198,6 +199,7 @@ func cleanReferencePriceInput(in ReferencePriceInput) (ReferencePriceInput, erro
 
 const referencePriceSystemPrompt = `あなたは日本のフリマアプリで、買い手と出品者に「新品だといくらくらいか」の目安を伝えるアシスタントです。
 Google 検索で、ブランドの公式オンラインストア・正規販売店のページを調べ、その商品の新品の一般的な小売価格（日本円・税込）を 1 つ答えます。
+答える前に、必ず Google 検索を実行してください（記憶だけで答えてはいけません。検索せずに書いた価格は使われません）。
 
 守ること：
 - 答えるのは、日本で売られている新品の一般的な価格 1 つだけ。セール価格・中古価格・フリマの価格・外国の価格は使わない。
@@ -213,7 +215,7 @@ Google 検索で、ブランドの公式オンラインストア・正規販売�
 
 func referencePricePrompt(in ReferencePriceInput, categoryName string) string {
 	var b strings.Builder
-	b.WriteString("次の商品の、新品の一般的な小売価格（日本円・税込）を調べてください。\n")
+	b.WriteString("Google 検索で、次の商品の新品の一般的な小売価格（日本円・税込）を調べてください。まず「ブランド 商品名 価格 公式」などで検索してから答えてください。\n")
 	if in.Brand != "" {
 		fmt.Fprintf(&b, "- ブランド：%s\n", in.Brand)
 	}
@@ -254,11 +256,16 @@ func ParseReferencePrice(res gemini.SearchResult) ParsedReference {
 		if err != nil || price < minReferencePrice || price > maxReferencePrice {
 			return ParsedReference{}
 		}
-		src, ok := referenceSource(res, lineStart, lineStart+len(line))
-		if !ok {
-			return ParsedReference{} // 根拠がない答えは捨てる
+		// Google 検索を実際に使っていない答え（記憶だけの値段）は捨てる。検索の言葉（webSearchQueries）か根拠のページのどちらかが返っていれば、検索を使ったとみなす
+		if len(res.Queries) == 0 && len(res.Sources) == 0 {
+			return ParsedReference{}
 		}
-		return ParsedReference{Price: &price, SourceTitle: src.title, SourceURL: src.url}
+		// 出典は付けられるときだけ付ける（Vertex が根拠のページ groundingChunks を返さないことがある。2026-11-02 に手元で確かめた）
+		out := ParsedReference{Price: &price}
+		if src, ok := referenceSource(res, lineStart, lineStart+len(line)); ok {
+			out.SourceTitle, out.SourceURL = src.title, src.url
+		}
+		return out
 	}
 	return ParsedReference{}
 }

@@ -14,7 +14,7 @@ import (
 
 // priceAnswer は text の答えに、根拠のページ（title・url）を 1 つ付けた SearchResult。withSource が false なら根拠なし。
 func priceAnswer(text string, withSource bool) gemini.SearchResult {
-	res := gemini.SearchResult{Text: text, InputTokens: 10, OutputTokens: 5}
+	res := gemini.SearchResult{Text: text, InputTokens: 10, OutputTokens: 5, Queries: []string{"ユニクロ ウルトラライトダウン 価格 公式"}}
 	if withSource {
 		res.Sources = []gemini.SearchSource{{Title: "uniqlo.com", Domain: "uniqlo.com", URL: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/X"}}
 		res.Supports = []gemini.SearchSupport{{Start: 0, End: len(text), SourceIndexes: []int{0}}}
@@ -42,7 +42,8 @@ func TestParseReferencePrice(t *testing.T) {
 		{"高すぎる（2,000,001）は捨てる", priceAnswer("価格：2000001", true), 0},
 		{"2,000,000 は通す", priceAnswer("価格：2000000", true), 2000000},
 		{"桁あふれは捨てる", priceAnswer("価格：99999999999999999999", true), 0},
-		{"根拠がない答えは捨てる", priceAnswer("価格：12000", false), 0},
+		{"検索を使っていない答えは捨てる", gemini.SearchResult{Text: "価格：12000"}, 0},
+		{"根拠のページが返らなくても、検索を使っていれば価格は読む", priceAnswer("価格：12000", false), 12000},
 		{"空", priceAnswer("", true), 0},
 		{"前に空行があっても読む", priceAnswer("\n\n価格：3000", true), 3000},
 		{"最初の行が価格でなければ捨てる（あとの行は見ない）", priceAnswer("参考になります\n価格：3000", true), 0},
@@ -74,10 +75,10 @@ func TestParseReferencePriceSource(t *testing.T) {
 	if got := ParseReferencePrice(res); got.Price == nil || got.SourceTitle != "uniqlo.com" {
 		t.Fatalf("fallback source: %+v", got)
 	}
-	// https でない URL は出典にしない（根拠がないのと同じ）
+	// https でない URL は出典にしない（価格だけ残る）
 	res.Sources[0].URL = "http://example.com"
-	if got := ParseReferencePrice(res); got.Price != nil {
-		t.Fatalf("non-https source should drop the answer: %+v", got)
+	if got := ParseReferencePrice(res); got.Price == nil || got.SourceURL != "" || got.SourceTitle != "" {
+		t.Fatalf("non-https source must not be used: %+v", got)
 	}
 }
 
