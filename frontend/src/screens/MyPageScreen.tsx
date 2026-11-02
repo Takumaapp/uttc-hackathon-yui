@@ -14,6 +14,7 @@ import { MyPurchasedItems } from '../components/MyPurchasedItems'
 import { MyWantedPosts } from '../components/MyWantedPosts'
 import { PageHeader } from '../components/PageHeader'
 import { PrefectureCard } from '../components/PrefectureCard'
+import { ReceivedOffers } from '../components/ReceivedOffers'
 import { api } from '../lib/api'
 import type { Me, MyItemSummary, Page } from '../lib/types'
 
@@ -90,6 +91,9 @@ export function MyPageScreen({ me }: { me: Me }) {
         </div>
         <DmThreadList limit={5} showMore={false} />
       </section>
+
+      {/* 値下げ交渉：届いたら先頭に出す（なければ何も出さない） */}
+      <ReceivedOffers limit={3} hideWhenEmpty heading="届いた交渉" moreTo="/offers" />
 
       <MyBalance />
 

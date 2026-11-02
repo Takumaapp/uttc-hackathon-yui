@@ -7,6 +7,7 @@ import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
 import { shippingLabels, yen } from '../lib/labels'
+import { fetchMyOffer, remainingLabel, usableOffer, type Offer } from '../lib/offers'
 import type { BalanceResponse, ItemDetail, ItemResponse, Me, TransactionResponse } from '../lib/types'
 
 type Method = 'card' | 'konbini' | 'balance'
@@ -19,6 +20,7 @@ export function PurchaseScreen({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
   const [method, setMethod] = useState<Method>('card')
+  const [myOffer, setMyOffer] = useState<Offer | null>(null) // 値下げ交渉：承認済みなら、その値段で買える
 
   useEffect(() => {
     let alive = true
@@ -29,6 +31,19 @@ export function PurchaseScreen({ me }: { me: Me }) {
       (err: unknown) => {
         if (alive) setError(err instanceof Error ? err.message : '読み込めませんでした。')
       },
+    )
+    return () => {
+      alive = false
+    }
+  }, [itemId])
+
+  useEffect(() => {
+    let alive = true
+    fetchMyOffer(itemId ?? '').then(
+      (o) => {
+        if (alive) setMyOffer(o)
+      },
+      () => {}, // 読めなければ、元の価格で進める
     )
     return () => {
       alive = false
@@ -50,7 +65,10 @@ export function PurchaseScreen({ me }: { me: Me }) {
     }
   }, [])
 
-  const price = item?.price ?? 0
+  // 交渉成立価格（承認済みで期限内の提案）。表示のためだけ：実際の値段はサーバーが提案から決める（クライアントの値は送らない）
+  const deal = item?.price != null ? usableOffer(myOffer) : null
+  const listPrice = item?.price ?? 0
+  const price = deal ? Math.min(deal.price, listPrice) : listPrice
   const shortBy = balance === null ? 0 : Math.max(0, price - balance)
   const balanceOk = balance !== null && shortBy === 0
   const chosen: Method = method === 'balance' && !balanceOk ? 'card' : method
@@ -89,7 +107,16 @@ export function PurchaseScreen({ me }: { me: Me }) {
   return (
     <main className="screen tabbed">
       <PageHeader title="購入手続き" back />
-      <ItemMini title={item.title} price={item.price} thumbnailUrl={item.media.find((m) => m.type === 'photo')?.url ?? null} />
+      <ItemMini title={item.title} price={price} thumbnailUrl={item.media.find((m) => m.type === 'photo')?.url ?? null} />
+
+      {deal && (
+        <p className="deal-banner" role="status">
+          <span className="deal-banner-main">
+            交渉成立価格 <b>{yen(price)}</b>（元の価格 {yen(listPrice)}）
+          </span>
+          <span className="deal-banner-sub">{remainingLabel(deal.expiresAt)}の間、この価格で買えます</span>
+        </p>
+      )}
 
       <fieldset className="pay-list">
         <legend>支払い方法</legend>
@@ -137,7 +164,7 @@ export function PurchaseScreen({ me }: { me: Me }) {
       <dl className="kv-list">
         <div className="kv">
           <dt>商品代金</dt>
-          <dd>{yen(item.price)}</dd>
+          <dd>{deal ? `${yen(price)}（交渉成立価格）` : yen(price)}</dd>
         </div>
         <div className="kv">
           <dt>送料</dt>
@@ -145,7 +172,7 @@ export function PurchaseScreen({ me }: { me: Me }) {
         </div>
         <div className="kv total">
           <dt>支払い金額</dt>
-          <dd className="price">{yen(item.price)}</dd>
+          <dd className="price">{yen(price)}</dd>
         </div>
       </dl>
 

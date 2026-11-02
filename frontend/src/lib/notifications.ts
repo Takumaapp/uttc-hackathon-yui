@@ -17,6 +17,8 @@ export type NotificationType =
   | 'wanted_owner'
   | 'wanted_match'
   | 'sell_timing'
+  | 'offer_received'
+  | 'offer_answered'
 
 export type AppNotification = {
   id: string
