@@ -1,6 +1,6 @@
 # API 設計書：需要が見えるフリマ
 
-最終更新：2026-10-31（公開の「質問・コメント」4.13 を追加。その前：動画で出品の同期 API／動画フィード `GET /feed/videos`） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
+最終更新：2026-11-03（受け取り評価の催促 4.9。その前：2026-10-31 公開の「質問・コメント」4.13 を追加。その前：動画で出品の同期 API／動画フィード `GET /feed/videos`） ／ 関連：`docs/db-design.md`、`docs/architecture.md`
 
 ---
 
@@ -180,6 +180,7 @@
 | | `GET /transactions/{txId}` | ○ | |
 | | `POST /transactions/{txId}/ship`（運送会社・追跡番号は任意） | ○ | |
 | | `PUT /transactions/{txId}/tracking`（出品者だけ。014） | ○ | |
+| | `POST /transactions/{txId}/remind-receive`（出品者だけ。受け取り評価のお願い。017） | ○ | |
 | | `POST /transactions/{txId}/receive` | ○ | |
 | | `POST /transactions/{txId}/seller-review` | ○ | |
 | DM | `POST /items/{itemId}/dm-threads` | ○ | |
@@ -741,6 +742,7 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
   - `item_comment`・`comment_reply`：`payload.commentId` のコメントを書いた人（消されたコメント・AI の回答では `""`）
   - `dm_message`：スレッドの相手。`dm_escalation`：スレッドの買い手
   - `transaction`・`review`：取引の相手
+- `type = receive_reminder`（017）：買い手へ。出品者の「受け取り評価をお願いする」。`event` は付かない。
 - `event`：`transaction`・`review` だけ。`dedupe_key`（`tx:{id}:purchased` など）の最後の部分 `purchased` / `shipped` / `tracking`（追跡番号の登録。014）/ `received` / `completed`。
 - 画面の一言（「○○さんがあなたの商品『…』に質問しました」など）は画面で作る（requirements.md「お知らせの決定事項」）。`title`・`body` は名前を出さない予備の文。
 
@@ -827,6 +829,30 @@ ItemDetail には `material`（`{ code, nameJa }` か null）・`color.hex`・`c
 
 レスポンス 200：`{ "transaction": {...} }`。はじめて入れたときだけ、買い手に `transaction` 通知（`event` は `tracking`）を入れる（直したときは入れない。`dedupe_key` は `tx:{id}:tracking`）。
 エラー：400、401、403（買い手が呼んだ）、404（当事者以外。追跡番号の存在も見せない）、409 `INVALID_TRANSACTION_STATE`（まだ発送されていない）。
+
+**`reminder`（2026-11-03 追加、017）**：Transaction に入る受け取り評価の催促の情報。見ている人の立場で中身が変わる。
+
+```json
+"reminder": { "count": 1, "max": 3, "lastSentAt": "2026-11-05T03:00:00Z",
+              "pending": false, "canSend": false,
+              "blockedReason": "cooldown", "availableAt": "2026-11-06T03:00:00Z" }
+```
+
+- 発送済み（`shipped`）以外では、`pending`・`canSend` は false、`blockedReason` は ""、`availableAt` は null。`count`・`max`（3）・`lastSentAt` は常に入る。
+- 買い手：`pending` が true なら、催促が届いていて未受取（画面がバナーを出す）。
+- 出品者：`canSend` が true なら押せる。押せないときは `blockedReason` が `not_arrived`（到着の予定日の前）/ `cooldown`（前回から 24 時間以内）/ `limit`（3 回送り済み）で、`availableAt` が次に押せる時刻（`limit` は null）。
+
+#### `POST /transactions/{txId}/remind-receive` — 受け取り評価をお願いする（出品者だけ。2026-11-03 追加）
+
+リクエストの本文はなし。買い手に `receive_reminder` 通知（`linkPath` は `/transactions/{id}`、`payload.count` は何回目か、`dedupe_key` は `tx:{id}:receive_reminder:{n}`）を入れる。
+
+レスポンス 200：`{ "transaction": {..., "reminder": {...}} }`
+
+押せる条件（すべてサーバーで確かめる）：状態が `shipped`、到着の目安の最大の日（発送 + `eta.maxDays`。目安が出せなければ発送の 2 日後）をすぎている、前回から 24 時間以上、合計 3 回未満。
+
+エラー：403 `FORBIDDEN`（買い手）、404（当事者以外）、409 `INVALID_TRANSACTION_STATE`（発送前・受け取り済みなど）、409 `REMINDER_TOO_EARLY`（到着の予定日の前）、**429** `REMINDER_COOLDOWN`（前回から 24 時間以内。`Retry-After` ヘッダつき）、409 `REMINDER_LIMIT_REACHED`（3 回送り済み）。`REMINDER_*` の 3 つは `error.fields.availableAt`（次に押せる時刻。ISO 8601。`REMINDER_LIMIT_REACHED` は入らない）を返す。チェックの順番：当事者か（404）→ 立場（403）→ 状態（409）→ 3 回・予定日・24 時間（409/429）。
+
+- **二重送信の防止**：回数・最後の送信時刻を進める「条件つきの UPDATE 1 本」（`WHERE status = 'shipped' AND receive_reminder_count < 3 AND 予定日 <= now AND (last_receive_reminder_at IS NULL OR last_receive_reminder_at <= now - 24 時間)`）が 1 行更新できた 1 つのリクエストだけが、同じ DB トランザクションの中で通知を入れる。同時に来たほかのリクエストは行のロックを待ち、最新の値で条件を見直して 0 行になり、上のエラーを返す。通知は応答の前にすべて入れる（Cloud Run は応答のあと CPU を絞る）。
 
 #### `POST /transactions/{txId}/receive` — 受け取った ＋ 出品者を評価（買い手）
 

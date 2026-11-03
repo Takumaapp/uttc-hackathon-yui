@@ -237,3 +237,16 @@ func (f *fakeRepository) Balance(_ context.Context, userID uuid.UUID) (int, erro
 func (f *fakeRepository) BalanceHistory(context.Context, uuid.UUID, int) ([]BalanceEntry, error) {
 	return nil, nil
 }
+
+// RemindReceive は repository.RemindReceive の条件つき UPDATE と同じ判断をする。
+func (f *fakeRepository) RemindReceive(_ context.Context, id uuid.UUID, a ReminderAttempt) (int, bool, error) {
+	r, ok := f.txs[id]
+	if !ok || r.Transaction.Status != StatusShipped || r.ReminderCount >= maxReminders || a.EligibleAt.After(a.Now) ||
+		(r.LastReminderAt != nil && r.LastReminderAt.After(a.Now.Add(-reminderCooldown))) {
+		return 0, false, nil
+	}
+	r.ReminderCount++
+	now := a.Now
+	r.LastReminderAt = &now
+	return r.ReminderCount, true, nil
+}

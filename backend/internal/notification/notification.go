@@ -36,6 +36,8 @@ const (
 	TypeOfferReceived = "offer_received"
 	// TypeOfferAnswered は買い手へ：値下げ交渉に返事が来た（承認・お断り。016）
 	TypeOfferAnswered = "offer_answered"
+	// TypeReceiveReminder は買い手へ：出品者から「受け取り評価をお願いします」が届いた（017）
+	TypeReceiveReminder = "receive_reminder"
 )
 
 // New は入れる通知 1 件。

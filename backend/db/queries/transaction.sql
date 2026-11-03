@@ -14,6 +14,7 @@ SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
     t.carrier, t.tracking_number, t.payment_method,
+    t.receive_reminder_count, t.last_receive_reminder_at,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     -- sqlc はサブクエリが NULL になりうるのを見分けられないので、'' を返す（item.sql と同じ）
     COALESCE((SELECT m.storage_path FROM item_media m
@@ -36,6 +37,7 @@ SELECT
     t.id, t.item_id, t.buyer_id, t.seller_id, t.price, t.shipping_method, t.status,
     t.purchased_at, t.shipped_at, t.received_at, t.seller_reviewed_at, t.completed_at,
     t.carrier, t.tracking_number, t.payment_method,
+    t.receive_reminder_count, t.last_receive_reminder_at,
     i.title AS item_title, i.status AS item_status, i.listed_at AS item_listed_at,
     COALESCE((SELECT m.storage_path FROM item_media m
               WHERE m.item_id = t.item_id AND m.media_type = 'photo'
@@ -123,3 +125,18 @@ SELECT * FROM (
 ) h
 ORDER BY happened_at DESC, transaction_id DESC
 LIMIT sqlc.arg(row_limit);
+
+-- name: RemindReceive :one
+-- 受け取り評価の催促を 1 回進める（出品者）。条件に合うときだけ更新するので、連打・同時でも 1 回しか通らない
+-- （UPDATE は行をロックし、待たされた側は最新の行で条件を見直す）。行がなければ（pgx.ErrNoRows）、条件に合わなかった。
+-- 条件：発送済みで未受取・予定の到着時刻（eligible_at）を過ぎている・合計 3 回未満・前回から 24 時間以上。
+UPDATE transactions
+SET receive_reminder_count = receive_reminder_count + 1,
+    last_receive_reminder_at = sqlc.arg(now)::timestamptz
+WHERE id = sqlc.arg(id)
+  AND status = 'shipped'
+  AND receive_reminder_count < sqlc.arg(max_count)::smallint
+  AND sqlc.arg(eligible_at)::timestamptz <= sqlc.arg(now)::timestamptz
+  AND (last_receive_reminder_at IS NULL
+       OR last_receive_reminder_at <= sqlc.arg(now)::timestamptz - make_interval(secs => sqlc.arg(cooldown_secs)::double precision))
+RETURNING receive_reminder_count;

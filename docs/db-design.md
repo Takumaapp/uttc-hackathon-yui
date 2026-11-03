@@ -1,6 +1,6 @@
 # DB 設計書：需要が見えるフリマ
 
-最終更新：2026-11-02（配送の追跡番号・都道府県 014） ｜ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`014_shipping_tracking.up.sql`
+最終更新：2026-11-03（受け取り評価の催促 017） ｜ 対応する DDL：`backend/db/migrations/001_init.up.sql`〜`017_receive_reminder.up.sql`
 
 この文書と DDL は 1 対 1 で対応させます。どちらかを変えたら、もう片方も必ず直します。
 
@@ -276,7 +276,7 @@
 | --- | --- | --- | --- |
 | id | uuid | PK | |
 | user_id | uuid | NOT NULL, FK → users (CASCADE) | 受け取る人 |
-| type | text | NOT NULL, CHECK | `likely_item` あなたが持っていそうな物 / `standby_demand` スタンバイ品に需要が来た / `saved_search_match` 保存条件に合う新着 / `transaction` 取引の進み / `dm_message` DM / `review` 評価が届いた |
+| type | text | NOT NULL, CHECK | `likely_item` あなたが持っていそうな物 / `standby_demand` スタンバイ品に需要が来た / `saved_search_match` 保存条件に合う新着 / `transaction` 取引の進み / `dm_message` DM / `review` 評価が届いた / `receive_reminder` 受け取り評価のお願い（買い手へ。017） |
 | title | text | NOT NULL, 1〜100 文字 | 見出し |
 | body | text | NOT NULL, 500 文字まで | 本文 |
 | link_path | text | | 押したときに開く画面（例：`/hot`、`/transactions/{id}`） |
@@ -318,6 +318,8 @@
 | payment_method | text | NOT NULL, CHECK, 既定 'mock' | 支払い方法（015）。`card` / `konbini` / `balance`（売上金）。`mock` は 015 より前の取引（新しい購入では使わない） |
 | carrier | text | CHECK | 運送会社（014）。`yamato` / `sagawa` / `japanpost` / `other`。出品者が発送のとき、またはあとで入れる |
 | tracking_number | text | CHECK | 追跡番号（014）。数字とハイフンだけ・先頭と末尾は数字・30 文字まで（数字の個数 8〜20 は usecase で確認） |
+| receive_reminder_count | smallint | NOT NULL, 既定 0, CHECK 0〜3 | 受け取り評価の催促を送った回数（017） |
+| last_receive_reminder_at | timestamptz | | 最後に催促を送った時刻（017）。回数が 0 のときだけ NULL（CHECK `transactions_receive_reminder_consistent`） |
 
 制約：
 
@@ -326,6 +328,7 @@
 - 状態と時刻が矛盾しない（例：`shipped` なのに `shipped_at` が空、を禁止）。
 - 売上金（015）：残高の列は持たない。売上金 ＝ 出品者が自分の `completed` の取引の `price` の合計 − 買い手が自分の `payment_method = 'balance'` の取引の `price` の合計。売上金払いの購入は、買い手の `users` の行を `FOR UPDATE` でロックしてから計算する（同じ人の購入が 1 つずつになり、使いすぎない）。索引 `transactions_balance_buyer_idx`（`buyer_id` の部分索引。`payment_method = 'balance'` のみ）。
 - 追跡番号（014）：`carrier` と `tracking_number` は「両方ある」か「両方ない」（CHECK `transactions_tracking_pair`）。発送の前には入れられない（CHECK `transactions_tracking_after_ship`。`shipped_at` が入ってから）。入れる・直すのは出品者だけ（usecase で確認）。
+- 受け取り評価の催促（017）：別の表は作らず、回数と最後の時刻の 2 列で「24 時間に 1 回」「合計 3 回まで」を決める（再送の履歴は通知 `receive_reminder` に残る）。送るときは `RemindReceive`（`UPDATE transactions SET receive_reminder_count = receive_reminder_count + 1, last_receive_reminder_at = now WHERE id = ? AND status = 'shipped' AND receive_reminder_count < 3 AND 到着の予定日 <= now AND (last_receive_reminder_at IS NULL OR last_receive_reminder_at <= now - 24 時間) RETURNING receive_reminder_count`）1 本だけで判断する。UPDATE は行をロックし、待たされた側は最新の行で条件を見直すので、連打・同時でも 1 回しか通らない。到着の予定日（発送 + 目安の最大の日数）は Go で計算して渡す。
 - `seller_reviewed_at` と `completed_at` を分けているのは、段階3 の「配達完了から 48 時間で自動完了」（出品者評価なしで完了）に備えるためです。
 
 ### 1.13 reviews（評価）
@@ -1109,3 +1112,10 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - `notifications.type` の CHECK に `offer_received`（出品者へ）・`offer_answered`（買い手へ）。
 - down（`016_price_offers.down.sql`）：この 2 種類の通知と `price_offer` の需要の行を消してから CHECK を戻し、`price_offers` を落とす。ローカルで「down → up」を確かめた。
 - 本番への適用：自動デプロイの前に、本番のマイグレーションのスクリプトを実行する（コードが新しい表を読むので、先に）。
+
+## 017 受け取り評価の催促（2026-11-03）
+
+- `transactions` に `receive_reminder_count`（smallint、0〜3）・`last_receive_reminder_at`（timestamptz）を足す。CHECK `transactions_receive_reminder_consistent`：回数が 0 のときだけ時刻が NULL。
+- `notifications.type` の CHECK に `receive_reminder`（買い手へ）。
+- down（`017_receive_reminder.down.sql`）：`receive_reminder` の通知を消してから CHECK を戻し、2 列を落とす。ローカルで「up → down → up」を確かめた。
+- 本番への適用：自動デプロイの前に、本番のマイグレーションのスクリプトを実行する（コードが新しい列を読むので、先に）。

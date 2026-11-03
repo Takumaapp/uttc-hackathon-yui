@@ -196,6 +196,7 @@ func run() error {
 	mux.Handle("POST /api/transactions/{txId}/ship", requireAuth(http.HandlerFunc(txHandler.Ship)))
 	mux.Handle("PUT /api/transactions/{txId}/tracking", requireAuth(http.HandlerFunc(txHandler.SetTracking)))
 	mux.Handle("POST /api/transactions/{txId}/receive", requireAuth(http.HandlerFunc(txHandler.Receive)))
+	mux.Handle("POST /api/transactions/{txId}/remind-receive", requireAuth(http.HandlerFunc(txHandler.RemindReceive)))
 	mux.Handle("POST /api/transactions/{txId}/seller-review", requireAuth(http.HandlerFunc(txHandler.SellerReview)))
 	mux.Handle("POST /api/items/{itemId}/dm-threads", requireAuth(http.HandlerFunc(dmHandler.Start)))
 	mux.Handle("GET /api/users/me/dm-threads", requireAuth(http.HandlerFunc(dmHandler.ListMine)))

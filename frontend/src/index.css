@@ -1338,6 +1338,20 @@ textarea[aria-invalid='true'] {
   flex-direction: column;
   gap: 12px;
 }
+.remind-banner {
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+  border-radius: var(--r-l);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-m);
+  line-height: 1.6;
+}
+.remind-reason {
+  color: var(--ink-2);
+}
 .act-card.ok {
   background: var(--accent-soft);
   border-color: transparent;

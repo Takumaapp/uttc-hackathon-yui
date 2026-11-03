@@ -234,6 +234,18 @@ export type Transaction = {
   myRole: TransactionRole
   nextAction: NextAction
   shipping: Shipping
+  reminder: Reminder
+}
+
+/** 受け取り評価の催促（出品者には押せるか・理由・いつから、買い手には届いているか） */
+export type Reminder = {
+  count: number
+  max: number
+  lastSentAt: string | null
+  pending: boolean
+  canSend: boolean
+  blockedReason: '' | 'not_arrived' | 'cooldown' | 'limit'
+  availableAt: string | null
 }
 
 export type Carrier = 'yamato' | 'sagawa' | 'japanpost' | 'other'

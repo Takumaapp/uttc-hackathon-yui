@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
@@ -184,6 +186,21 @@ func (h *Handler) review(w http.ResponseWriter, r *http.Request, fn reviewFunc) 
 	httpx.WriteJSON(w, http.StatusOK, reviewResponse{Transaction: t, Review: rv})
 }
 
+// RemindReceive は POST /api/transactions/{txId}/remind-receive（受け取り評価のお願い。出品者）。
+func (h *Handler) RemindReceive(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	t, err := h.uc.RemindReceive(r.Context(), uid, r.PathValue("txId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, transactionResponse{Transaction: t})
+}
+
 // writeError は usecase のエラーを HTTP のステータスと共通のエラー形式に置きかえる。
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
@@ -192,7 +209,18 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &verr):
 		httpx.WriteValidationError(w, verr.Fields)
 	case errors.As(err, &cerr):
-		httpx.WriteError(w, http.StatusConflict, cerr.Code, cerr.Message, nil)
+		status := cerr.Status
+		if status == 0 {
+			status = http.StatusConflict
+		}
+		if status == http.StatusTooManyRequests {
+			if at := cerr.Fields["availableAt"]; at != "" {
+				if t, err := time.Parse(time.RFC3339, at); err == nil {
+					w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(t).Seconds()+1))))
+				}
+			}
+		}
+		httpx.WriteError(w, status, cerr.Code, cerr.Message, cerr.Fields)
 	case errors.Is(err, ErrNotRegistered):
 		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
 	case errors.Is(err, ErrForbidden):
