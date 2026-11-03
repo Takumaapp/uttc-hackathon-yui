@@ -738,6 +738,49 @@ func (q *Queries) ListMyGenreHints(ctx context.Context, userID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listSeekerIDsForItem = `-- name: ListSeekerIDsForItem :many
+SELECT DISTINCT e.user_id
+FROM items i
+JOIN categories c ON c.code = i.category_code
+JOIN search_events e
+  ON e.created_at >= now() - interval '30 days'
+ AND e.event_type <> 'view'
+ AND e.category_code IN (i.category_code, c.parent_code)
+ AND e.user_id <> i.seller_id
+ AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+ AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+      OR e.gender_target = i.gender_target)
+ AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+      OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+JOIN users u ON u.id = e.user_id AND NOT u.demand_opt_out
+WHERE i.id = $1
+LIMIT 5000
+`
+
+// 「探している人」の中身（人の ID）。CountSeekersForItems と同じ当てはまり方（変えるときは 2 つ一緒に。
+// 同じ結果になることは seekers の DB テスト TestListSeekerIDsMatchesCountDB が見張る）。
+// 探している人にオファーを送る（offer の SendSeekerOffer）の受け取り手の候補。需要ログの共有をやめた人（demand_opt_out）は入れない。
+// 出品者には人数だけを見せ、この ID は外に出さない。
+func (q *Queries) ListSeekerIDsForItem(ctx context.Context, itemID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSeekerIDsForItem, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSellTimingCandidates = `-- name: ListSellTimingCandidates :many
 
 SELECT

@@ -130,6 +130,8 @@ func run() error {
 	// 値下げ交渉の提案・承認・お断り：offer の持ち物。通知は notification、需要ログ（price_offer）は demand の Recorder に頼む
 	offerUsecase := offer.NewUsecase(offerRepo, userUsecase, notifier, store)
 	offerUsecase.UseDemand(demand.NewRecorder(demandRepo, userUsecase))
+	// 探している人にオファーを送る：受け取り手は demand の SeekerIDsForItem（CountSeekersForItems と同じ数え方）、通知は 1 回の SQL でまとめて入れる
+	offerUsecase.UseSeekers(demandRepo, notifier)
 	offerHandler := offer.NewHandler(offerUsecase)
 	// DM：スレッドとメッセージは dm の持ち物。相手への通知は notification の Writer に頼む（依存の向きは dm → notification）
 	// 買い手のメッセージには、商品のデータだけで答えられるときに AI が裏で答える（ai が dm.AutoAnswerer を満たす。依存の向きは ai → dm）
@@ -186,6 +188,8 @@ func run() error {
 	mux.Handle("POST /api/items/{itemId}/offers", requireAuth(http.HandlerFunc(offerHandler.Post)))
 	mux.Handle("GET /api/items/{itemId}/offers", requireAuth(http.HandlerFunc(offerHandler.ListForItem)))
 	mux.Handle("GET /api/items/{itemId}/offers/mine", requireAuth(http.HandlerFunc(offerHandler.Mine)))
+	mux.Handle("GET /api/items/{itemId}/seeker-offers", requireAuth(http.HandlerFunc(offerHandler.SeekerOffers)))
+	mux.Handle("POST /api/items/{itemId}/seeker-offers", requireAuth(http.HandlerFunc(offerHandler.SendSeekerOffer)))
 	mux.Handle("GET /api/users/me/offers/received", requireAuth(http.HandlerFunc(offerHandler.ListReceived)))
 	mux.Handle("GET /api/offers/{offerId}", requireAuth(http.HandlerFunc(offerHandler.Get)))
 	mux.Handle("POST /api/offers/{offerId}/approve", requireAuth(http.HandlerFunc(offerHandler.Approve)))

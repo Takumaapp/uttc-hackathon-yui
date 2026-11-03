@@ -63,9 +63,47 @@ func (q *Queries) CloseOpenOffersForItem(ctx context.Context, itemID uuid.UUID) 
 	return result.RowsAffected(), nil
 }
 
+const filterNewSeekerRecipients = `-- name: FilterNewSeekerRecipients :many
+SELECT c::uuid AS user_id
+FROM unnest($1::uuid[]) AS c
+WHERE NOT EXISTS (
+    SELECT 1 FROM price_offers o
+    WHERE o.item_id = $2 AND o.buyer_id = c AND o.direction = 'seller_to_seekers'
+      AND o.status = 'approved' AND o.expires_at > now())
+ORDER BY random()
+LIMIT $3
+`
+
+type FilterNewSeekerRecipientsParams struct {
+	UserIds []uuid.UUID
+	ItemID  uuid.UUID
+	MaxRows int32
+}
+
+// 候補の人のうち、この商品への「探している人」オファーがまだ有効（期限内の承認済み）でない人。ランダムな順で max_rows 人まで。
+func (q *Queries) FilterNewSeekerRecipients(ctx context.Context, arg FilterNewSeekerRecipientsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, filterNewSeekerRecipients, arg.UserIds, arg.ItemID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMyOfferForItem = `-- name: GetMyOfferForItem :one
 SELECT
-    o.id, o.item_id, o.buyer_id, o.seller_id, o.listing_price, o.price, o.message, o.status,
+    o.id, o.item_id, o.buyer_id, o.seller_id, o.direction, o.listing_price, o.price, o.message, o.status,
     o.responded_at, o.expires_at, o.created_at, o.updated_at,
     i.title AS item_title, i.status AS item_status,
     ''::text AS thumbnail_path,
@@ -73,7 +111,11 @@ SELECT
 FROM price_offers o
 JOIN items i ON i.id = o.item_id
 JOIN users b ON b.id = o.buyer_id
-WHERE o.item_id = $1 AND o.buyer_id = $2 AND o.direction = 'buyer_to_seller'
+WHERE o.item_id = $1 AND o.buyer_id = $2
+ORDER BY (o.status = 'approved' AND o.expires_at > now()) DESC,
+         CASE WHEN o.status = 'approved' AND o.expires_at > now() THEN o.price END ASC NULLS LAST,
+         o.updated_at DESC
+LIMIT 1
 `
 
 type GetMyOfferForItemParams struct {
@@ -86,6 +128,7 @@ type GetMyOfferForItemRow struct {
 	ItemID           uuid.UUID
 	BuyerID          uuid.UUID
 	SellerID         uuid.UUID
+	Direction        string
 	ListingPrice     int32
 	Price            int32
 	Message          string
@@ -100,7 +143,9 @@ type GetMyOfferForItemRow struct {
 	BuyerDisplayName string
 }
 
-// 買い手が自分の提案を見る（商品詳細・購入画面）。
+// 買い手が自分の提案を見る（商品詳細・購入画面）。向きは問わない：自分が出した値下げ交渉（buyer_to_seller）と、
+// 出品者が「探している人」に送ったオファー（seller_to_seekers）のうち、いま使える（期限内の承認済み）ものを先に（安い順）、
+// なければ、いちばん新しいものを返す。
 func (q *Queries) GetMyOfferForItem(ctx context.Context, arg GetMyOfferForItemParams) (GetMyOfferForItemRow, error) {
 	row := q.db.QueryRow(ctx, getMyOfferForItem, arg.ItemID, arg.BuyerID)
 	var i GetMyOfferForItemRow
@@ -109,6 +154,7 @@ func (q *Queries) GetMyOfferForItem(ctx context.Context, arg GetMyOfferForItemPa
 		&i.ItemID,
 		&i.BuyerID,
 		&i.SellerID,
+		&i.Direction,
 		&i.ListingPrice,
 		&i.Price,
 		&i.Message,
@@ -127,7 +173,7 @@ func (q *Queries) GetMyOfferForItem(ctx context.Context, arg GetMyOfferForItemPa
 
 const getOffer = `-- name: GetOffer :one
 SELECT
-    o.id, o.item_id, o.buyer_id, o.seller_id, o.listing_price, o.price, o.message, o.status,
+    o.id, o.item_id, o.buyer_id, o.seller_id, o.direction, o.listing_price, o.price, o.message, o.status,
     o.responded_at, o.expires_at, o.created_at, o.updated_at,
     i.title AS item_title, i.status AS item_status,
     COALESCE((SELECT m.storage_path FROM item_media m
@@ -145,6 +191,7 @@ type GetOfferRow struct {
 	ItemID           uuid.UUID
 	BuyerID          uuid.UUID
 	SellerID         uuid.UUID
+	Direction        string
 	ListingPrice     int32
 	Price            int32
 	Message          string
@@ -168,6 +215,7 @@ func (q *Queries) GetOffer(ctx context.Context, id uuid.UUID) (GetOfferRow, erro
 		&i.ItemID,
 		&i.BuyerID,
 		&i.SellerID,
+		&i.Direction,
 		&i.ListingPrice,
 		&i.Price,
 		&i.Message,
@@ -234,9 +282,91 @@ func (q *Queries) GetOfferItem(ctx context.Context, id uuid.UUID) (GetOfferItemR
 	return i, err
 }
 
+const insertSeekerOffers = `-- name: InsertSeekerOffers :execrows
+INSERT INTO price_offers (item_id, direction, buyer_id, seller_id, listing_price, price, message,
+                          status, responded_at, expires_at, send_id)
+SELECT $1::uuid, 'seller_to_seekers', b, $2::uuid, $3::integer,
+       $4::integer, $5::text,
+       'approved', now(), now() + make_interval(hours => $6::int), $7::uuid
+FROM unnest($8::uuid[]) AS b
+ON CONFLICT (item_id, buyer_id, direction) DO UPDATE
+SET listing_price = EXCLUDED.listing_price,
+    price         = EXCLUDED.price,
+    message       = EXCLUDED.message,
+    status        = 'approved',
+    responded_at  = EXCLUDED.responded_at,
+    expires_at    = EXCLUDED.expires_at,
+    send_id       = EXCLUDED.send_id,
+    updated_at    = now()
+`
+
+type InsertSeekerOffersParams struct {
+	ItemID       uuid.UUID
+	SellerID     uuid.UUID
+	ListingPrice int32
+	Price        int32
+	Message      string
+	ValidHours   int32
+	SendID       uuid.UUID
+	BuyerIds     []uuid.UUID
+}
+
+// 受け取る人ぜんいんぶんの price_offers を 1 回の SQL で入れる（はじめから approved ＝ すぐ買える。valid_hours 時間）。
+// 以前の送信の行（期限切れなど）が同じ人にあれば、同じ行を新しい送信で置きかえる。
+func (q *Queries) InsertSeekerOffers(ctx context.Context, arg InsertSeekerOffersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertSeekerOffers,
+		arg.ItemID,
+		arg.SellerID,
+		arg.ListingPrice,
+		arg.Price,
+		arg.Message,
+		arg.ValidHours,
+		arg.SendID,
+		arg.BuyerIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertSeekerSend = `-- name: InsertSeekerSend :one
+INSERT INTO seeker_offer_sends (item_id, seller_id, listing_price, price, message, recipient_count)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, sent_at
+`
+
+type InsertSeekerSendParams struct {
+	ItemID         uuid.UUID
+	SellerID       uuid.UUID
+	ListingPrice   int32
+	Price          int32
+	Message        string
+	RecipientCount int32
+}
+
+type InsertSeekerSendRow struct {
+	ID     uuid.UUID
+	SentAt time.Time
+}
+
+func (q *Queries) InsertSeekerSend(ctx context.Context, arg InsertSeekerSendParams) (InsertSeekerSendRow, error) {
+	row := q.db.QueryRow(ctx, insertSeekerSend,
+		arg.ItemID,
+		arg.SellerID,
+		arg.ListingPrice,
+		arg.Price,
+		arg.Message,
+		arg.RecipientCount,
+	)
+	var i InsertSeekerSendRow
+	err := row.Scan(&i.ID, &i.SentAt)
+	return i, err
+}
+
 const listOffersForSeller = `-- name: ListOffersForSeller :many
 SELECT
-    o.id, o.item_id, o.buyer_id, o.seller_id, o.listing_price, o.price, o.message, o.status,
+    o.id, o.item_id, o.buyer_id, o.seller_id, o.direction, o.listing_price, o.price, o.message, o.status,
     o.responded_at, o.expires_at, o.created_at, o.updated_at,
     i.title AS item_title, i.status AS item_status,
     COALESCE((SELECT m.storage_path FROM item_media m
@@ -247,6 +377,7 @@ FROM price_offers o
 JOIN items i ON i.id = o.item_id
 JOIN users b ON b.id = o.buyer_id
 WHERE o.seller_id = $1
+  AND o.direction = 'buyer_to_seller' -- 「探している人」へのオファーは、受け取った人が分かってしまうので入れない
   AND o.status IN ('pending', 'approved')
   AND i.status = 'listed' AND i.hidden_at IS NULL
   AND ($2::uuid IS NULL OR o.item_id = $2::uuid)
@@ -265,6 +396,7 @@ type ListOffersForSellerRow struct {
 	ItemID           uuid.UUID
 	BuyerID          uuid.UUID
 	SellerID         uuid.UUID
+	Direction        string
 	ListingPrice     int32
 	Price            int32
 	Message          string
@@ -294,6 +426,7 @@ func (q *Queries) ListOffersForSeller(ctx context.Context, arg ListOffersForSell
 			&i.ItemID,
 			&i.BuyerID,
 			&i.SellerID,
+			&i.Direction,
 			&i.ListingPrice,
 			&i.Price,
 			&i.Message,
@@ -317,11 +450,97 @@ func (q *Queries) ListOffersForSeller(ctx context.Context, arg ListOffersForSell
 	return items, nil
 }
 
+const listSeekerSends = `-- name: ListSeekerSends :many
+SELECT s.id, s.listing_price, s.price, s.message, s.recipient_count, s.sent_at,
+       (SELECT count(*) FROM price_offers o WHERE o.send_id = s.id AND o.status = 'purchased')::integer AS purchased_count
+FROM seeker_offer_sends s
+WHERE s.item_id = $1
+ORDER BY s.sent_at DESC, s.id DESC
+`
+
+type ListSeekerSendsRow struct {
+	ID             uuid.UUID
+	ListingPrice   int32
+	Price          int32
+	Message        string
+	RecipientCount int32
+	SentAt         time.Time
+	PurchasedCount int32
+}
+
+// 商品の送信の履歴（新しい順）と、そのうち買われた数（人数だけ。だれが買ったかは出さない）。
+func (q *Queries) ListSeekerSends(ctx context.Context, itemID uuid.UUID) ([]ListSeekerSendsRow, error) {
+	rows, err := q.db.Query(ctx, listSeekerSends, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSeekerSendsRow
+	for rows.Next() {
+		var i ListSeekerSendsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ListingPrice,
+			&i.Price,
+			&i.Message,
+			&i.RecipientCount,
+			&i.SentAt,
+			&i.PurchasedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockItemForSeekerSend = `-- name: LockItemForSeekerSend :one
+
+SELECT i.id, i.seller_id, i.status, i.hidden_at, i.title, i.price
+FROM items i
+WHERE i.id = $1
+FOR UPDATE OF i
+`
+
+type LockItemForSeekerSendRow struct {
+	ID       uuid.UUID
+	SellerID uuid.UUID
+	Status   string
+	HiddenAt *time.Time
+	Title    string
+	Price    *int32
+}
+
+// =========================================================
+// 探している人にオファーを送る（出品者 → 探している人。seeker_offer_sends と price_offers の seller_to_seekers）
+// 受け取った人はだれにも見せない（出品者には人数だけ）。
+// =========================================================
+// 送る前に商品の行をロックする（同じ商品への送信は 1 つずつ順番に通る。待たされた側は、あとで最新の履歴を読み直す）。
+func (q *Queries) LockItemForSeekerSend(ctx context.Context, id uuid.UUID) (LockItemForSeekerSendRow, error) {
+	row := q.db.QueryRow(ctx, lockItemForSeekerSend, id)
+	var i LockItemForSeekerSendRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Status,
+		&i.HiddenAt,
+		&i.Title,
+		&i.Price,
+	)
+	return i, err
+}
+
 const redeemApprovedOffer = `-- name: RedeemApprovedOffer :one
 UPDATE price_offers
 SET status = 'purchased', updated_at = now()
-WHERE item_id = $1 AND buyer_id = $2 AND direction = 'buyer_to_seller'
-  AND status = 'approved' AND expires_at > now()
+WHERE id = (SELECT o.id FROM price_offers o
+            WHERE o.item_id = $1 AND o.buyer_id = $2
+              AND o.status = 'approved' AND o.expires_at > now()
+            ORDER BY o.price ASC, o.id
+            LIMIT 1)
 RETURNING id, price
 `
 
@@ -335,7 +554,8 @@ type RedeemApprovedOfferRow struct {
 	Price int32
 }
 
-// 購入のとき：この買い手の、期限内の承認済みの提案を「この値段で買われた」にして、値段を返す。
+// 購入のとき：この買い手の、期限内の承認済みの提案（値下げ交渉も、探している人へのオファーも）のうち
+// いちばん安いものを「この値段で買われた」にして、値段を返す。
 // 商品の行を sold にした（MarkItemSold）あとに、同じ DB トランザクションの中で呼ぶ。
 func (q *Queries) RedeemApprovedOffer(ctx context.Context, arg RedeemApprovedOfferParams) (RedeemApprovedOfferRow, error) {
 	row := q.db.QueryRow(ctx, redeemApprovedOffer, arg.ItemID, arg.BuyerID)

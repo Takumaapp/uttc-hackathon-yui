@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
@@ -123,7 +125,16 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &verr):
 		httpx.WriteValidationError(w, verr.Fields)
 	case errors.As(err, &cerr):
-		httpx.WriteError(w, http.StatusConflict, cerr.Code, cerr.Message, nil)
+		status := cerr.Status
+		if status == 0 {
+			status = http.StatusConflict
+		}
+		if status == http.StatusTooManyRequests {
+			if t, perr := time.Parse(time.RFC3339, cerr.Fields["availableAt"]); perr == nil {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(t).Seconds()+1))))
+			}
+		}
+		httpx.WriteError(w, status, cerr.Code, cerr.Message, cerr.Fields)
 	case errors.Is(err, ErrNotRegistered):
 		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
 	case errors.Is(err, ErrForbidden):
@@ -137,4 +148,39 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 
 func writeUnauthenticated(w http.ResponseWriter) {
 	httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+}
+
+// SeekerOffers は GET /api/items/{itemId}/seeker-offers（出品者。送る前の画面と履歴）。
+func (h *Handler) SeekerOffers(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	st, err := h.uc.SeekerOffers(r.Context(), uid, r.PathValue("itemId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+// SendSeekerOffer は POST /api/items/{itemId}/seeker-offers（出品者。201）。
+func (h *Handler) SendSeekerOffer(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeUnauthenticated(w)
+		return
+	}
+	var body SeekerSendInput
+	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	st, err := h.uc.SendSeekerOffer(r.Context(), uid, r.PathValue("itemId"), body)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, st)
 }
