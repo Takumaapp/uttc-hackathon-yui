@@ -30,6 +30,7 @@ function typeIcon(type: string): { icon: ReactNode; tone: string } {
     case 'price_drop':
     case 'offer_received': // 値下げ交渉が届いた（出品者）
     case 'offer_answered': // 交渉に返事が来た（買い手）
+    case 'seeker_offer': // 探していた服が値下げされた（探している人へのオファー）
       return { icon: <TagIcon size={20} />, tone: 'hot' }
     case 'wanted_owner': // 探している人がいる（需要）＝ オレンジの炎
     case 'sell_timing': // 売りどきアラート（需要が増えた）

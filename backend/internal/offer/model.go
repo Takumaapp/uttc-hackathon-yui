@@ -21,6 +21,11 @@ const (
 	StatusExpired   = "expired"   // （API だけ）承認されたが 48 時間が過ぎた
 )
 
+const (
+	DirectionBuyerToSeller   = "buyer_to_seller"
+	DirectionSellerToSeekers = "seller_to_seekers"
+)
+
 // きまり（requirements.md「値下げ交渉の決定事項」）。
 const (
 	MinPercent    = 50  // 出品価格の 50% 以上
@@ -36,8 +41,12 @@ var (
 	ErrForbidden     = errors.New("forbidden")
 )
 
-// ConflictError は 409 で返すエラー。
-type ConflictError struct{ Code, Message string }
+// ConflictError は 409（Status が 0 以外ならそのステータス。429 など）で返すエラー。Fields は画面に渡す追加の値（availableAt など）。
+type ConflictError struct {
+	Code, Message string
+	Status        int
+	Fields        map[string]string
+}
 
 func (e *ConflictError) Error() string { return e.Code }
 
@@ -86,7 +95,8 @@ type Offer struct {
 	Price        int        `json:"price"`
 	ListingPrice int        `json:"listingPrice"` // 提案したときの出品価格
 	Message      string     `json:"message"`
-	MyRole       string     `json:"myRole"` // buyer / seller
+	MyRole       string     `json:"myRole"`    // buyer / seller
+	Direction    string     `json:"direction"` // buyer_to_seller（値下げ交渉）/ seller_to_seekers（出品者から「探している人」へのオファー。買い手には出品者の名前は見せない）
 	Buyer        *Party     `json:"buyer"`
 	RespondedAt  *time.Time `json:"respondedAt"`
 	ExpiresAt    *time.Time `json:"expiresAt"` // 承認されたときだけ
@@ -100,6 +110,7 @@ type Record struct {
 	ItemID        uuid.UUID
 	BuyerID       uuid.UUID
 	SellerID      uuid.UUID
+	Direction     string
 	ListingPrice  int
 	Price         int
 	Message       string

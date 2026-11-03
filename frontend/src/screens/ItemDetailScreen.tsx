@@ -12,6 +12,7 @@ import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { OfferButton, OfferStatusCard } from '../components/BuyerOffer'
 import { Recommendations } from '../components/Recommendations'
 import { ReceivedOffers } from '../components/ReceivedOffers'
+import { SeekerOfferPanel } from '../components/SeekerOffers'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
@@ -194,6 +195,7 @@ export function ItemDetailScreen() {
 
       {/* 値下げ交渉：出品者には届いた交渉（承認・お断り）、買い手には自分の提案の状態 */}
       {item.isMine && item.status === 'listed' && <ReceivedOffers itemId={item.id} hideWhenEmpty heading="届いた交渉" />}
+      {item.isMine && (item.status === 'listed' || item.status === 'sold') && <SeekerOfferPanel key={item.id} itemId={item.id} title={item.title} />}
       {!item.isMine && item.status === 'listed' && <OfferStatusCard offer={myOffer} />}
 
       <section className="stack-s">

@@ -116,3 +116,73 @@ func TestCountSeekersOnDB(t *testing.T) {
 		t.Fatalf("閲覧だけの人が数えられた: before=%d after=%d", got.People, after.People)
 	}
 }
+
+// 「探している人」を数える SQL（CountSeekersForItems）と、人の ID を返す SQL（ListSeekerIDsForItem）は、同じ当てはまり方でなければならない
+// （探している人にオファーを送る受け取り手を、数えた人と同じにするため）。色・対象・身長・閲覧だけ・出品者本人を混ぜて、人数と ID の数が一致するか見る。
+func TestListSeekerIDsMatchesCountDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	ids := seedUsers(t, pool, 9)
+	seller := ids[8]
+	var itemID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO items (seller_id, status, title, category_code, color_code, gender_target, condition, price,
+			shipping_method, listed_at, fit_height_min, fit_height_max, fit_height_source)
+		VALUES ($1, 'listed', 'match', 'jacket', 'navy', 'mens', 3, 4200, 'postal', now(), 226, 230, 'seller') RETURNING id`, seller).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM items WHERE id = $1`, itemID) })
+	ins := func(uid uuid.UUID, typ string, colors []string, gender *string, height *int) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type, category_code, color_codes, gender_target, height_bucket, height_source)
+			VALUES ($1, $2, 'jacket', $3, $4, $5::integer, CASE WHEN $5::integer IS NULL THEN NULL ELSE 'filter' END)`, uid, typ, append([]string{}, colors...), gender, height); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mens, womens := "mens", "womens"
+	h230, h200 := 230, 200
+	ins(ids[0], "filtered_search", []string{"navy"}, &mens, &h230)
+	ins(ids[0], "filtered_search", nil, nil, nil)               // 同じ人は 1 人
+	ins(ids[1], "filtered_search", nil, nil, nil)               // 何も絞らない
+	ins(ids[2], "filtered_search", []string{"black"}, nil, nil) // 色が合わない
+	ins(ids[3], "filtered_search", nil, &womens, nil)           // 対象が合わない
+	ins(ids[4], "filtered_search", nil, nil, &h200)             // 身長が合わない
+	ins(ids[5], "view", nil, nil, nil)                          // 見ただけ
+	ins(ids[6], "filtered_search", []string{"navy"}, nil, &h230)
+	ins(seller, "filtered_search", nil, nil, nil) // 出品者本人
+	ins(ids[7], "filtered_search", nil, &mens, nil)
+
+	repo := NewRepository(pool)
+	counts, err := repo.CountSeekersForItems(ctx, []uuid.UUID{itemID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.SeekerIDsForItem(ctx, itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts[itemID] != len(got) {
+		t.Fatalf("count = %d, ids = %d", counts[itemID], len(got))
+	}
+	in := map[uuid.UUID]bool{}
+	for _, id := range got {
+		in[id] = true
+	}
+	for i, want := range map[int]bool{0: true, 1: true, 2: false, 3: false, 4: false, 5: false, 6: true, 7: true, 8: false} {
+		if in[ids[i]] != want {
+			t.Errorf("user %d included = %v, want %v", i, in[ids[i]], want)
+		}
+	}
+	// 需要の共有をやめた人は、候補から外れる（数えには影響しない設計：オプトアウトした人はそもそも記録されない）
+	if _, err := pool.Exec(ctx, `UPDATE users SET demand_opt_out = true WHERE id = $1`, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	got, err = repo.SeekerIDsForItem(ctx, itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range got {
+		if id == ids[1] {
+			t.Error("opted-out user must be excluded")
+		}
+	}
+}

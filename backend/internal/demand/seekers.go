@@ -288,3 +288,9 @@ func (r *PostgresRepository) CountSeekersForOwnedItems(ctx context.Context, ids 
 	}
 	return out, nil
 }
+
+// SeekerIDsForItem はその商品の「探している人」の ID（CountSeekersForItems と同じ当てはまり方。需要の共有をやめた人は入れない）。
+// 探している人にオファーを送る（offer）の受け取り手の候補。出品者には人数だけを見せ、この ID は外に出さない。
+func (r *PostgresRepository) SeekerIDsForItem(ctx context.Context, itemID uuid.UUID) ([]uuid.UUID, error) {
+	return r.q.ListSeekerIDsForItem(ctx, itemID)
+}

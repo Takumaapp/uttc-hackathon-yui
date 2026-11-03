@@ -230,6 +230,28 @@ FROM items i
 JOIN categories c ON c.code = i.category_code
 WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);
 
+-- name: ListSeekerIDsForItem :many
+-- 「探している人」の中身（人の ID）。CountSeekersForItems と同じ当てはまり方（変えるときは 2 つ一緒に。
+-- 同じ結果になることは seekers の DB テスト TestListSeekerIDsMatchesCountDB が見張る）。
+-- 探している人にオファーを送る（offer の SendSeekerOffer）の受け取り手の候補。需要ログの共有をやめた人（demand_opt_out）は入れない。
+-- 出品者には人数だけを見せ、この ID は外に出さない。
+SELECT DISTINCT e.user_id
+FROM items i
+JOIN categories c ON c.code = i.category_code
+JOIN search_events e
+  ON e.created_at >= now() - interval '30 days'
+ AND e.event_type <> 'view'
+ AND e.category_code IN (i.category_code, c.parent_code)
+ AND e.user_id <> i.seller_id
+ AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+ AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
+      OR e.gender_target = i.gender_target)
+ AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
+      OR e.height_bucket BETWEEN i.fit_height_min - 2 AND i.fit_height_max + 2)
+JOIN users u ON u.id = e.user_id AND NOT u.demand_opt_out
+WHERE i.id = sqlc.arg(item_id)
+LIMIT 5000;
+
 -- name: CountSeekersForItemsBefore :many
 -- CountSeekersForItems と同じ数え方で、days_ago 日前の時点の「探している人」（その日から遡った 30 日間）。
 -- 出品者の分析画面で「探している人は増えているか」を見るのに使う（売りどきアラートの「7 日前」と同じ考え方）。

@@ -69,6 +69,8 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 
 **値下げ交渉を出すとき（2026-11-02、migration 016）**：新しいサーバーを出す**前に**、本番の DB に `016_price_offers.up.sql` を流す（表 `price_offers` を作り、需要の行動 `price_offer`（重み 4）と通知の `offer_received`・`offer_answered` を足す。足し算だけで、今の行は変えない）。流さずに出すと、購入のたびに承認済みの提案を探す処理が失敗して、**購入そのものが 500 になる**（購入の DB トランザクションの中で offer の表を読むため）。マイグレーションが増えるので、CD は自動でサーバーを出さない。順番は **DB に 016 → サーバーを出し直す → 画面（Vercel は main に取り込めば自動）**。権限・環境変数・Cloud Scheduler は変えない（Gemini も使わない）。
 
+**探している人にオファーを送るとき（2026-11-03、migration 018）**：新しいサーバーを出す**前に**、本番の DB に `018_seeker_offers.up.sql` を流す（表 `seeker_offer_sends` を作り、`price_offers.direction` の CHECK に `seller_to_seekers`、列 `send_id`、通知の種類 `seeker_offer` を足す。足し算だけで、今の行は変えない）。流さずに出すと、購入のたびの承認済み提案の検索は動くが、オファーを送る・履歴を見る API が 500 になる（出品者の「探している人にオファーを送る」の画面でエラーが出る）。マイグレーションが増えるので、CD は自動でサーバーを出さない。順番は **DB に 018 → サーバーを出し直す → 画面（Vercel は main に取り込めば自動）**。権限・環境変数・Cloud Scheduler は変えない。
+
 ## 新しいアドレスから使えるようにするとき
 
 画面のアドレスが増えたら、次の 3 か所に足す。

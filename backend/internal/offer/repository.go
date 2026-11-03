@@ -151,7 +151,7 @@ func (r *PostgresRepository) Redeem(ctx context.Context, itemID, buyerID uuid.UU
 func toRecord(row offerdb.ListOffersForSellerRow) Record {
 	return Record{
 		ID: row.ID, ItemID: row.ItemID, BuyerID: row.BuyerID, SellerID: row.SellerID,
-		ListingPrice: int(row.ListingPrice), Price: int(row.Price), Message: row.Message, Status: row.Status,
+		Direction: row.Direction, ListingPrice: int(row.ListingPrice), Price: int(row.Price), Message: row.Message, Status: row.Status,
 		RespondedAt: row.RespondedAt, ExpiresAt: row.ExpiresAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		ItemTitle: row.ItemTitle, ItemStatus: row.ItemStatus, ThumbnailPath: row.ThumbnailPath, BuyerName: row.BuyerDisplayName,
 	}

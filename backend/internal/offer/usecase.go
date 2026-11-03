@@ -24,6 +24,7 @@ type Repository interface {
 	Mine(ctx context.Context, itemID, buyerID uuid.UUID) (Record, bool, error)
 	ListForSeller(ctx context.Context, sellerID uuid.UUID, itemID *uuid.UUID) ([]Record, error)
 	Answer(ctx context.Context, id, sellerID uuid.UUID, status string) (bool, error)
+	SeekerRepository
 }
 
 // UserDirectory は「Firebase の uid → users.id」（user の usecase が満たす。ほかのモジュールと同じ）。
@@ -34,6 +35,17 @@ type UserDirectory interface {
 // Notifier は通知を入れるもの（notification.Writer）。
 type Notifier interface {
 	Notify(ctx context.Context, n notification.New) error
+}
+
+// SeekerFinder は「この商品を探している人」の ID（demand の PostgresRepository.SeekerIDsForItem。数え方は CountSeekersForItems と同じ）。
+// ID は出品者には見せない。
+type SeekerFinder interface {
+	SeekerIDsForItem(ctx context.Context, itemID uuid.UUID) ([]uuid.UUID, error)
+}
+
+// BatchNotifier は通知を人ごとにまとめて 1 回の SQL で入れるもの（notification.Writer.NotifyEach）。
+type BatchNotifier interface {
+	NotifyEach(ctx context.Context, typ string, ns []notification.New) (int, error)
 }
 
 // DemandRecorder は需要ログを書くもの（demand の Recorder）。
@@ -49,12 +61,14 @@ type URLs interface {
 const recordTimeout = 3 * time.Second // 需要ログを書く上限（comment と同じ）
 
 type Usecase struct {
-	repo   Repository
-	users  UserDirectory
-	notify Notifier
-	urls   URLs
-	demand DemandRecorder // なければ需要ログは書かない
-	now    func() time.Time
+	repo    Repository
+	users   UserDirectory
+	notify  Notifier
+	urls    URLs
+	demand  DemandRecorder // なければ需要ログは書かない
+	seekers SeekerFinder   // 探している人へのオファー（UseSeekers でつなぐ）
+	batch   BatchNotifier
+	now     func() time.Time
 }
 
 func NewUsecase(repo Repository, users UserDirectory, notify Notifier, urls URLs) *Usecase {
@@ -63,6 +77,9 @@ func NewUsecase(repo Repository, users UserDirectory, notify Notifier, urls URLs
 
 // UseDemand は需要ログの書き込み先をつなぐ（main.go）。
 func (u *Usecase) UseDemand(d DemandRecorder) { u.demand = d }
+
+// UseSeekers は「探している人にオファーを送る」をつなぐ（main.go）。
+func (u *Usecase) UseSeekers(f SeekerFinder, b BatchNotifier) { u.seekers, u.batch = f, b }
 
 // Post は値下げ交渉を出す（POST /api/items/{itemId}/offers）。同じ人・同じ商品の古い提案は置きかわる。
 // 「提案を入れる」「出品者に通知する」を 1 つの DB トランザクションで行う（需要ログは外で、失敗しても提案は成功させる）。
@@ -301,7 +318,8 @@ func (u *Usecase) load(ctx context.Context, uid, offerID string) (uuid.UUID, Rec
 	if err != nil {
 		return uuid.Nil, Record{}, err
 	}
-	if rec.BuyerID != me && rec.SellerID != me {
+	if rec.BuyerID != me && (rec.SellerID != me || rec.Direction == DirectionSellerToSeekers) {
+		// 「探している人」へのオファーは、出品者にも見せない（だれが受け取ったかが分かってしまうため）
 		return uuid.Nil, Record{}, ErrNotFound
 	}
 	return me, rec, nil
@@ -312,7 +330,7 @@ func (u *Usecase) view(r Record, me uuid.UUID) Offer {
 	o := Offer{
 		ID: r.ID, ItemID: r.ItemID, ItemTitle: r.ItemTitle,
 		Status: EffectiveStatus(r.Status, r.ExpiresAt, u.now()),
-		Price:  r.Price, ListingPrice: r.ListingPrice, Message: r.Message, MyRole: "buyer",
+		Price:  r.Price, ListingPrice: r.ListingPrice, Message: r.Message, MyRole: "buyer", Direction: r.Direction,
 		RespondedAt: r.RespondedAt, ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	if r.ThumbnailPath != "" {
