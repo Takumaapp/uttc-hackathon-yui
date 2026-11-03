@@ -147,3 +147,14 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/offer.sql
+    gen:
+      go:
+        package: offerdb
+        out: internal/offer/offerdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true

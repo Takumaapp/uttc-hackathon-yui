@@ -171,7 +171,10 @@
 | 通知 | `GET /notifications` | ○ | |
 | | `GET /notifications/unread-count` | ○ | |
 | | `POST /notifications/read`（ids か all） | ○ | |
-| 取引 | `POST /items/{itemId}/purchase` | ○ | |
+| 取引 | `POST /items/{itemId}/purchase`（承認済みの値下げ交渉があれば、その値段で買う。4.18） | ○ | |
+| 値下げ交渉（4.18。016） | `POST /items/{itemId}/offers`、`GET /items/{itemId}/offers/mine` | ○ | ★ price_offer（POST） |
+| | `GET /items/{itemId}/offers`（出品者だけ）、`GET /users/me/offers/received` | ○ | |
+| | `GET /offers/{offerId}`、`POST /offers/{offerId}/approve`、`POST /offers/{offerId}/decline` | ○ | |
 | 取引 | `GET /users/me/balance` | ○ | 売上金と出入りの履歴（015） |
 | | `GET /users/me/transactions` | ○ | |
 | | `GET /transactions/{txId}` | ○ | |
@@ -212,6 +215,7 @@
 | `PUT /items/{id}/like` | `like`（重み 2） | 新しくいいねしたとき | すでにいいね済み、自分の商品、フィードからの 1 回きりのいいね（下） |
 | `PUT /items/{id}/save` | `item_save`（重み 3） | 新しく保存したとき（需要の PR で追加） | すでに保存済み、自分の商品、フィードからの 1 回きりの保存 |
 | `GET /items/{id}` | `view`（重み 1） | ログイン中、他人の商品、**同じ人・同じ商品で 1 日（日本時間）1 回** | 自分の商品、未ログイン、その日 2 回目以降 |
+| `POST /items/{itemId}/offers` | `price_offer`（重み 4。016） | 値下げ交渉を出したとき（出し直しも。同じ人は 1 人と数える）。商品詳細からの行動として、その商品のジャンルで記録 | 「需要に含めない」の人、提案が検査で止まったとき |
 | `POST /items/{id}/comments` | `comment`（重み 2。010） | 出品者以外の、いちばん上の段の質問を書けたとき（フィードからでもそのまま数える。打って書くもので偶然ではないため） | 出品者の書き込み、返信、チェックで止めた投稿 |
 
 - どの行動も「需要に含めない」（`users.demand_opt_out`）の人は記録しない。
@@ -1548,3 +1552,72 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | `ok` | どれにも当てはまらない | いまのところ大きな問題はありません |
 
 一覧のカードは商品ごとに価格のグラフを引かない（SQL を増やさない）ので、予算の中心が要る `sell_now` / `price_high` は商品の画面だけで出る。
+
+## 追記（2026-11-02）：4.18 値下げ交渉（migration 016）
+
+買い手が出品価格より安い金額を提案し、出品者が承認すると、その買い手だけが 48 時間その金額で買える。決定事項は requirements.md「値下げ交渉の決定事項」。公開の質問・コメント（4.13）とは別（非公開）。
+
+| メソッド・パス | 認証 | 説明 |
+| --- | --- | --- |
+| `POST /items/{itemId}/offers` | ○ | 提案を出す（201）。同じ人・同じ商品の古い提案は置きかわる（返事待ちに戻る） |
+| `GET /items/{itemId}/offers/mine` | ○ | 自分の提案。なければ `{ "offer": null }`（商品が見えない・ない場合も同じ。存在を見せない） |
+| `GET /items/{itemId}/offers` | ○（出品者のみ） | その商品に届いた交渉（返事待ち・承認済み。期限切れは除く）。出品者以外は 404 |
+| `GET /users/me/offers/received` | ○ | 出品者の「届いた交渉」（出品中の商品の分。返事待ちが先・新しい順。最大 50 件） |
+| `GET /offers/{offerId}` | ○ | 提案 1 件。出した買い手と出品者以外は 404 |
+| `POST /offers/{offerId}/approve`・`/decline` | ○（出品者のみ） | 承認・お断り（200 `{ "offer": Offer }`）。返事待ちのときだけ |
+
+一覧のレスポンスは `{ "items": [Offer] }`（`[]` は空の配列で、null にはしない）。
+
+#### 入力 `POST /items/{itemId}/offers`
+
+```json
+{ "price": 4000, "message": "購入を検討しています" }   // message は省略可（前後の空白は取る・100 文字まで）
+```
+
+#### Offer の形
+
+```json
+{ "id": "o-1", "itemId": "i-1", "itemTitle": "ネイビーのジャケット", "thumbnailUrl": "https://.../1.jpg",
+  "status": "pending", "price": 4000, "listingPrice": 5000, "message": "購入を検討しています",
+  "myRole": "buyer", "buyer": null,
+  "respondedAt": null, "expiresAt": null, "createdAt": "...", "updatedAt": "..." }
+```
+
+- `status`：`pending`（返事待ち）/ `approved`（承認。`expiresAt` まで買える）/ `declined`（お断り）/ `purchased`（この提案の値段で買われた）/ `closed`（別の人に買われた）/ `expired`（承認から 48 時間が過ぎた。**行は変えず、読むときに now() と比べて返す**）。
+- `listingPrice` は提案したときの出品価格。`buyer`（`{ id, displayName }`）は**出品者が見るときだけ**入る（買い手が見るときは null）。`myRole` は見ている人の立場。
+
+#### きまり
+
+- 金額：**出品価格の 50% 以上（切り上げ）・出品価格より安い・300 円以上**（`internal/offer/model.go` の `MinOfferPrice`）。出品価格 1000 円なら 500〜999 円、500 円なら 300〜499 円、300 円の商品は交渉できない。
+- チェックの順番：ログイン・登録（401/403）→ 商品 ID の形・存在（404）→ 入力の形（400）→ 商品の状態・設定（409）→ 金額の範囲（400）。
+- 承認：返事待ちのときだけ（すでに返事済みは 409 `OFFER_NOT_PENDING`）。商品が出品中でなければ 409 `ITEM_NOT_AVAILABLE`。`expires_at = now() + 48 時間`。
+- 通知（どれも提案の保存と同じ DB トランザクション・同じリクエストの中で入れる。応答のあとの処理は持たない）：
+  - 提案 → 出品者に `offer_received`（見出し「¥4,000で買いたい人がいます」、`linkPath` は `/offers`、`payload` は `offerId` / `itemId` / `price`。**買い手の名前は入れない**。通知一覧の `actorName` も空）。
+  - 承認 → 買い手に `offer_answered`（見出し「¥4,000で買えるようになりました（48時間）」、`linkPath` は `/items/{id}`、`payload.result` は `approved`）。
+  - お断り → 買い手に `offer_answered`（「値下げ交渉のお返事が届きました」。「今回はご希望の価格での取引が難しいとのことでした。ご提案ありがとうございました。…」、`payload.result` は `declined`）。
+  - `dedupe_key` は `offer:{id}:{提案の更新時刻}:received|approved|declined`（出し直したときは新しい通知になる）。
+
+#### エラー
+
+| ステータス | code | 場合 |
+| --- | --- | --- |
+| 400 | （fields）`price`: `required` / `too_low`（半額未満・300 円未満）/ `too_high`（出品価格以上）、`message`: `too_long` | 入力の間違い。`invalid_type` / `unknown_field` は他の API と同じ |
+| 403 | `USER_NOT_REGISTERED` / `FORBIDDEN` | 登録前／買い手が承認・お断りを呼んだ |
+| 404 | `NOT_FOUND` | 商品・提案がない、UUID でない、当事者以外（買い手でも出品者でもない人） |
+| 409 | `CANNOT_OFFER_ON_OWN_ITEM` | 自分の商品 |
+| 409 | `ITEM_NOT_AVAILABLE` | 非表示・スタンバイ・売り切れ・停止中の商品（提案も承認もできない） |
+| 409 | `NEGOTIATION_NOT_ACCEPTED` | 出品者が値下げ交渉を「受け付けない」にしている |
+| 409 | `PRICE_TOO_LOW_TO_NEGOTIATE` | 出品価格が低すぎて範囲が空（300 円の商品） |
+| 409 | `OFFER_NOT_PENDING` | すでに返事済み（同時に 2 回押したときの 2 回目も） |
+
+#### 4.9 の購入とのつながり（値段はサーバーが決める）
+
+`POST /items/{itemId}/purchase` のリクエストは変わらない（`paymentMethod` だけ。**値段は受け取らない**）。サーバーは購入の DB トランザクションの中で、
+
+1. 商品を `listed → sold` にする（`WHERE status = 'listed'`。同時に 2 人が来ても 1 人だけ成功し、負けた方は 409 `ITEM_NOT_AVAILABLE` でロールバック）。
+2. 買い手の、`status = 'approved' AND expires_at > now()` の提案があれば `purchased` にして、その `price` を取引の値段にする（出品価格がそれより低くなっていたら安い方）。なければ出品価格。
+3. その商品の残りの提案（`pending` / `approved`）を `closed` にする。
+4. 売上金払いなら、この値段に対して残高を確かめる（足りなければ 409 `INSUFFICIENT_BALANCE` でロールバック。提案も商品も元に戻る）。
+5. 取引（`transactions.price` ＝ 実際に払う値段）と出品者への通知を入れる。
+
+取引・売上金は `transactions.price` から計算するので、値下げ後の金額で正しく合う。レスポンスの `transaction.price` と `item.price` は取引の値段（交渉成立価格）。画面の購入確認は `GET /items/{itemId}/offers/mine` の承認済み・期限内の提案から「交渉成立価格 ¥○○（元の価格 ¥○○）」を出す（表示だけ。最後はサーバーが決める）。

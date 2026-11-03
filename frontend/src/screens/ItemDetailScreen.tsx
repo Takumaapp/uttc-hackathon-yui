@@ -9,10 +9,13 @@ import { DealTag } from '../components/DealTag'
 import { DemandTag } from '../components/DemandTag'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
+import { OfferButton, OfferStatusCard } from '../components/BuyerOffer'
 import { Recommendations } from '../components/Recommendations'
+import { ReceivedOffers } from '../components/ReceivedOffers'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
+import { fetchMyOffer, usableOffer, type Offer } from '../lib/offers'
 import { referenceSourceLabel } from '../lib/referencePrice'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
 import type { DmThread, ItemDetail, ItemResponse } from '../lib/types'
@@ -36,6 +39,7 @@ export function ItemDetailScreen() {
   const [busy, setBusy] = useState(false)
   const [threads, setThreads] = useState<DmThread[]>([]) // この商品の、自分が当事者の DM
   const [commentCount, setCommentCount] = useState<number | null>(null)
+  const [myOffer, setMyOffer] = useState<Offer | null>(null) // 値下げ交渉：買い手の自分の提案
 
   useEffect(() => {
     let alive = true
@@ -50,6 +54,15 @@ export function ItemDetailScreen() {
           },
           () => {},
         )
+        // 値下げ交渉：他人の出品中の商品なら、自分の提案を読む（読めなくても商品詳細はそのまま使える）
+        if (!r.item.isMine && r.item.status === 'listed') {
+          fetchMyOffer(r.item.id).then(
+            (o) => {
+              if (alive) setMyOffer(o)
+            },
+            () => {},
+          )
+        }
       },
       (err: unknown) => {
         if (!alive) return
@@ -101,6 +114,7 @@ export function ItemDetailScreen() {
 
   const photos = item.media.filter((m) => m.type === 'photo')
   const video = item.media.find((m) => m.type === 'video')
+  const usable = usableOffer(myOffer) // 承認済みで期限内の提案（あれば、購入ボタンに交渉成立価格を出す）
   return (
     <main className="screen tabbed detail">
       <PageHeader title="商品詳細" back />
@@ -178,6 +192,10 @@ export function ItemDetailScreen() {
         />
       )}
 
+      {/* 値下げ交渉：出品者には届いた交渉（承認・お断り）、買い手には自分の提案の状態 */}
+      {item.isMine && item.status === 'listed' && <ReceivedOffers itemId={item.id} hideWhenEmpty heading="届いた交渉" />}
+      {!item.isMine && item.status === 'listed' && <OfferStatusCard offer={myOffer} />}
+
       <section className="stack-s">
         <h2 className="sec-h">商品の説明</h2>
         <p className="desc">{item.description || '（説明はありません）'}</p>
@@ -249,9 +267,14 @@ export function ItemDetailScreen() {
             )}
           </>
         ) : item.status === 'listed' ? (
-          <Link to={`/items/${item.id}/purchase`} className="btn primary block">
-            購入手続きへ
-          </Link>
+          <>
+            <Link to={`/items/${item.id}/purchase`} className="btn primary block">
+              {usable ? `交渉成立価格 ${yen(usable.price)} で購入手続きへ` : '購入手続きへ'}
+            </Link>
+            {item.priceNegotiation !== 'none' && item.price != null && (
+              <OfferButton itemId={item.id} title={item.title} price={item.price} offer={myOffer} onOffer={setMyOffer} />
+            )}
+          </>
         ) : (
           <button type="button" className="btn primary block" disabled>
             売り切れました

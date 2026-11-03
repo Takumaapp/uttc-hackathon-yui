@@ -20,6 +20,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/insight"
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/notification"
+	"github.com/uttc-hackathon/backend/internal/offer"
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/config"
 	"github.com/uttc-hackathon/backend/internal/platform/database"
@@ -120,8 +121,16 @@ func run() error {
 	notifier := notification.NewWriter(pool)
 	// 出品中の商品を値下げしたら、いいね・保存した人に知らせる（item → notification）
 	itemUsecase.UseNotifier(notifier)
-	txHandler := transaction.NewHandler(transaction.NewUsecase(
-		transaction.NewRepository(pool), itemRepo, userUsecase, notifier, store))
+	offerRepo := offer.NewRepository(pool)
+	txUsecase := transaction.NewUsecase(
+		transaction.NewRepository(pool), itemRepo, userUsecase, notifier, store)
+	// 値下げ交渉：承認済みの提案の値段で買う（購入の DB トランザクションの中で offer の Redeem を呼ぶ。依存の向きは transaction → offer）
+	txUsecase.UseOffers(offerRepo)
+	txHandler := transaction.NewHandler(txUsecase)
+	// 値下げ交渉の提案・承認・お断り：offer の持ち物。通知は notification、需要ログ（price_offer）は demand の Recorder に頼む
+	offerUsecase := offer.NewUsecase(offerRepo, userUsecase, notifier, store)
+	offerUsecase.UseDemand(demand.NewRecorder(demandRepo, userUsecase))
+	offerHandler := offer.NewHandler(offerUsecase)
 	// DM：スレッドとメッセージは dm の持ち物。相手への通知は notification の Writer に頼む（依存の向きは dm → notification）
 	// 買い手のメッセージには、商品のデータだけで答えられるときに AI が裏で答える（ai が dm.AutoAnswerer を満たす。依存の向きは ai → dm）
 	dmUsecase := dm.NewUsecase(dm.NewRepository(pool), userUsecase, notifier, store)
@@ -174,6 +183,13 @@ func run() error {
 	mux.Handle("GET /api/users/me/likes", requireAuth(http.HandlerFunc(itemHandler.ListLikes)))
 	mux.Handle("GET /api/users/me/saved-items", requireAuth(http.HandlerFunc(itemHandler.ListSaved)))
 	mux.Handle("POST /api/items/{itemId}/purchase", requireAuth(http.HandlerFunc(txHandler.Purchase)))
+	mux.Handle("POST /api/items/{itemId}/offers", requireAuth(http.HandlerFunc(offerHandler.Post)))
+	mux.Handle("GET /api/items/{itemId}/offers", requireAuth(http.HandlerFunc(offerHandler.ListForItem)))
+	mux.Handle("GET /api/items/{itemId}/offers/mine", requireAuth(http.HandlerFunc(offerHandler.Mine)))
+	mux.Handle("GET /api/users/me/offers/received", requireAuth(http.HandlerFunc(offerHandler.ListReceived)))
+	mux.Handle("GET /api/offers/{offerId}", requireAuth(http.HandlerFunc(offerHandler.Get)))
+	mux.Handle("POST /api/offers/{offerId}/approve", requireAuth(http.HandlerFunc(offerHandler.Approve)))
+	mux.Handle("POST /api/offers/{offerId}/decline", requireAuth(http.HandlerFunc(offerHandler.Decline)))
 	mux.Handle("GET /api/users/me/transactions", requireAuth(http.HandlerFunc(txHandler.ListMine)))
 	mux.Handle("GET /api/users/me/balance", requireAuth(http.HandlerFunc(txHandler.Balance)))
 	mux.Handle("GET /api/transactions/{txId}", requireAuth(http.HandlerFunc(txHandler.Get)))

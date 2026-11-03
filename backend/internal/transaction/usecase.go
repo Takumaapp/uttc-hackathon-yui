@@ -49,6 +49,13 @@ type Items interface {
 	SellTo(ctx context.Context, itemID, buyerID uuid.UUID) (item.SoldItem, error)
 }
 
+// Offers は値下げ交渉の承認済みの提案を使うもの（offer の PostgresRepository.Redeem）。
+// 商品を sold にしたあと、同じ DB トランザクションの中で呼ぶ。買い手に期限内の承認済みの提案があれば、その値段を返す
+// （提案を「買われた」にして、その商品の残りの提案を終わりにする。承認済みがなくても、残りの提案は終わりにする）。
+type Offers interface {
+	Redeem(ctx context.Context, itemID, buyerID uuid.UUID) (price int, ok bool, err error)
+}
+
 // UserDirectory は「Firebase の uid → users.id」（user の usecase が満たす。item と同じ）。
 type UserDirectory interface {
 	UserIDByFirebaseUID(ctx context.Context, uid string) (id uuid.UUID, found bool, err error)
@@ -70,12 +77,16 @@ type Usecase struct {
 	users  UserDirectory
 	notify Notifier
 	urls   URLs
+	offers Offers           // 値下げ交渉。なければ（テスト）提案は使わない
 	now    func() time.Time // テストでは固定の時刻に差し替える
 }
 
 func NewUsecase(repo Repository, items Items, users UserDirectory, notify Notifier, urls URLs) *Usecase {
 	return &Usecase{repo: repo, items: items, users: users, notify: notify, urls: urls, now: time.Now}
 }
+
+// UseOffers は値下げ交渉（承認済みの提案の値段で買う）をつなぐ（main.go）。
+func (u *Usecase) UseOffers(o Offers) { u.offers = o }
 
 // Purchase は商品を買う（POST /api/items/{itemId}/purchase。疑似決済）。
 // 「商品を sold にする」「取引を作る」「出品者に通知する」を 1 つの DB トランザクションで行う。
@@ -111,6 +122,18 @@ func (u *Usecase) Purchase(ctx context.Context, uid, itemID string, in PurchaseI
 			return errItemNotAvailable
 		case err != nil:
 			return fmt.Errorf("sell item: %w", err)
+		}
+		// 値下げ交渉：買い手に期限内の承認済みの提案があれば、その値段で買う（値段は DB の提案から。クライアントの値は見ない）。
+		// 商品を sold にしたあとなので、同時に 2 人が来ても勝つのは 1 人だけで、負けた方はここまで来ない。
+		// 取引には実際に払う値段を残す（売上金・残高はそこから計算する）。出品価格がその後さらに下がっていたら安い方。
+		if u.offers != nil {
+			offerPrice, ok, err := u.offers.Redeem(ctx, id, buyerID)
+			if err != nil {
+				return fmt.Errorf("redeem offer: %w", err)
+			}
+			if ok && offerPrice < sold.Price {
+				sold.Price = offerPrice
+			}
 		}
 		if method == PaymentBalance {
 			bal, err := u.repo.Balance(ctx, buyerID)

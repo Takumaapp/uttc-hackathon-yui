@@ -9,6 +9,7 @@ import { GenreScreen } from './screens/GenreScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { HotScreen } from './screens/HotScreen'
 import { ItemDetailRoute } from './screens/ItemDetailScreen'
+import { OffersScreen } from './screens/OffersScreen'
 import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
@@ -80,6 +81,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="mypage" element={<MyPageScreen me={me} />} />
         <Route path="mypage/insights" element={<InsightsScreen />} />
         <Route path="mypage/insights/:itemId" element={<InsightItemScreen />} />
+        <Route path="offers" element={<OffersScreen />} />
         <Route path="notifications" element={<NotificationsScreen />} />
         <Route path="items/:itemId" element={<ItemDetailRoute />} />
         <Route path="items/:itemId/edit" element={<ItemEditScreen />} />
