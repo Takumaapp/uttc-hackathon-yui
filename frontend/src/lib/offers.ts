@@ -16,6 +16,8 @@ export type Offer = {
   listingPrice: number
   message: string
   myRole: 'buyer' | 'seller'
+  /** buyer_to_seller（値下げ交渉）/ seller_to_seekers（出品者から「探している人」へのオファー。出品者の名前は出ない） */
+  direction: 'buyer_to_seller' | 'seller_to_seekers'
   /** 出品者が見るときだけ入る */
   buyer: { id: string; displayName: string } | null
   respondedAt: string | null

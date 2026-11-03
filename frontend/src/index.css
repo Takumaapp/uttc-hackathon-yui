@@ -4846,3 +4846,56 @@ dl {
   color: var(--ink-2);
   font-size: var(--fs-s);
 }
+
+/* 出品者：探している人にオファーを送る（SeekerOffers.tsx） */
+.seek-offer-reach {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-l);
+  color: var(--hot-ink);
+}
+.seek-offer-reason {
+  color: var(--ink-2);
+}
+.seek-offer-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.seek-offer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.seek-offer-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border-radius: var(--r-m);
+}
+.seek-offer-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.seek-offer-price {
+  font-family: var(--font-display);
+  font-size: var(--fs-l);
+  font-variant-numeric: tabular-nums;
+}
+.seek-offer-disc,
+.seek-offer-meta,
+.seek-offer-msg {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}

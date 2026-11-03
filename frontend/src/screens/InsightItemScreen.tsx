@@ -10,6 +10,7 @@ import { OutlookChart, ReachChart } from '../components/PriceCharts'
 import { api, ApiError } from '../lib/api'
 import { yen } from '../lib/labels'
 import type { ItemInsights } from '../lib/types'
+import { SeekerOfferPanel } from '../components/SeekerOffers'
 import { CountTile, SeekerTile } from './InsightsScreen'
 
 type Row = { key: string; label: string; value: number }
@@ -143,6 +144,7 @@ export function InsightItemScreen() {
             </p>
             <p className="muted">{data.sellTiming.message}</p>
           </section>
+          {(data.status === 'listed' || data.status === 'sold') && <SeekerOfferPanel key={data.id} itemId={data.id} title={data.title} />}
 
           <section className="stack-s">
             <h2 className="sec-h">価格を比べる</h2>

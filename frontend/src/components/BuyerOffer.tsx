@@ -8,10 +8,12 @@ import { OfferSheet } from './OfferSheet'
 /** 本文の中に出す、自分の提案のカード（なければ何も出さない） */
 export function OfferStatusCard({ offer }: { offer: Offer | null }) {
   if (!offer || offer.status === 'closed' || offer.status === 'purchased') return null
+  // 出品者から「探している人」に届いたオファーは、使えるあいだだけ出す（期限が切れたら消える）
+  if (offer.direction === 'seller_to_seekers' && offer.status !== 'approved') return null
   return (
-    <section className={`offer-card ${offer.status}`} aria-label="あなたの値下げ交渉">
+    <section className={`offer-card ${offer.status}`} aria-label={offer.direction === 'seller_to_seekers' ? '探していたあなたへのオファー' : 'あなたの値下げ交渉'}>
       <div className="offer-card-head">
-        <span className="offer-badge">{statusBadge(offer)}</span>
+        <span className="offer-badge">{offer.direction === 'seller_to_seekers' && offer.status === 'approved' ? '探していたあなたへ' : statusBadge(offer)}</span>
         <span className="offer-card-price">{yen(offer.price)}</span>
       </div>
       <p className="offer-card-text">{buyerStatusLabel(offer)}</p>

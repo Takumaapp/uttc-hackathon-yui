@@ -20,6 +20,7 @@ export type NotificationType =
   | 'offer_received'
   | 'offer_answered'
   | 'receive_reminder'
+  | 'seeker_offer'
 
 export type AppNotification = {
   id: string
@@ -148,6 +149,11 @@ export function notificationText(n: AppNotification): { main: string; sub: strin
         return { main: `出品者から評価が届き、${q ? `${q}の` : ''}取引が完了しました`, sub: 'ありがとうございました' }
       }
       break
+    case 'seeker_offer': {
+      // 見出し・本文はサーバーが作る（出品者の名前は入らない）。「¥○○で買えます（48時間限定）」
+      const price = typeof n.payload.price === 'number' ? yen(n.payload.price) : ''
+      return { main: n.title, sub: price ? `${q || '探していた商品'}を${price}で買えます。先に買った人のものになります` : n.body }
+    }
     case 'receive_reminder':
       return { main: `${q || '購入した商品'}の受け取り評価をお願いします`, sub: '商品は届きましたか？届いていたら「受け取り評価」をお願いします' }
     case 'price_drop': {

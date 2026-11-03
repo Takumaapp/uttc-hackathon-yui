@@ -134,7 +134,7 @@ func TestListSeekerIDsMatchesCountDB(t *testing.T) {
 	ins := func(uid uuid.UUID, typ string, colors []string, gender *string, height *int) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type, category_code, color_codes, gender_target, height_bucket, height_source)
-			VALUES ($1, $2, 'jacket', $3, $4, $5, 'filter')`, uid, typ, append([]string{}, colors...), gender, height); err != nil {
+			VALUES ($1, $2, 'jacket', $3, $4, $5::integer, CASE WHEN $5::integer IS NULL THEN NULL ELSE 'filter' END)`, uid, typ, append([]string{}, colors...), gender, height); err != nil {
 			t.Fatal(err)
 		}
 	}
