@@ -1679,9 +1679,9 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 #### 受け取る人・効果
 
 1. 候補 ＝ その商品の「探している人」（`demand` の `ListSeekerIDsForItem`。`CountSeekersForItems` と同じ当てはまり方。出品者本人と `demand_opt_out` の人は SQL の中で除く）。
-2. そこから、この商品への `seller_to_seekers` のオファーがまだ有効（`approved` で `expires_at > now()`）な人を除き、ランダムに最大 100 人。3 人未満なら 409 `NOT_ENOUGH_SEEKERS`。
-3. 1 つの DB トランザクションの中で：商品の行を `FOR UPDATE` でロック → 履歴を読み直して 24 時間・3 回・金額を確かめる → `seeker_offer_sends` に 1 行 → 受け取る人ぜんいんぶんの `price_offers`（`direction = 'seller_to_seekers'`、`status = 'approved'`、`expires_at = now() + 48 時間`、`send_id`）を **1 回の SQL** で → 通知 `seeker_offer` を **1 回の SQL** で（`NotifyEach`）。
-4. 通知：見出し「あなたが探していた「商品名」が ¥3,200 で買えます（48時間限定）」、`linkPath` は `/items/{itemId}`、`payload` は `itemId` / `price`。**出品者の名前は入れない**。`dedupe_key` は `seekeroffer:{sendId}`。
+2. そこから、ランダムに最大 100 人（有効なオファーをすでに持つ人も**外さない**）。3 人未満なら 409 `NOT_ENOUGH_SEEKERS`。人数は、前の送信のオファーがまだ有効な人（`approved` で `expires_at > now()`）も含めて数える（`recipientCount`・「○人に届きます」）。
+3. 1 つの DB トランザクションの中で：商品の行を `FOR UPDATE` でロック → 履歴を読み直して 24 時間・3 回・金額を確かめる → `seeker_offer_sends` に 1 行 → すでに有効なオファーを持つ人は同じ行を **1 回の UPDATE** で新しい金額・`expires_at = now() + 48 時間`・新しい `send_id` に更新、新しい人の `price_offers`（`direction = 'seller_to_seekers'`、`status = 'approved'`、`send_id`）は **1 回のバッチ INSERT** で → 通知 `seeker_offer` を **1 回の SQL** で（`NotifyEach`）。
+4. 通知（更新された人には、見出し「さらに値下げ：「商品名」が ¥3,200 で買えます（48時間限定）」でもう一度）：見出し「あなたが探していた「商品名」が ¥3,200 で買えます（48時間限定）」、`linkPath` は `/items/{itemId}`、`payload` は `itemId` / `price`。**出品者の名前は入れない**。`dedupe_key` は `seekeroffer:{sendId}`。
 5. 受け取った人の `GET /items/{itemId}/offers/mine` は、使える（期限内の承認済みの）オファーを安い順に先に返す（`direction: "seller_to_seekers"`。出品者の名前は入らない）。`Offer` に `direction` を足した（`buyer_to_seller` / `seller_to_seekers`）。商品詳細は承認済みの値下げ交渉と同じ「¥○○で買えます（あと○時間）」のカードを出す。
 6. 購入（4.9 / 4.18）：買い手の期限内の承認済みの提案（値下げ交渉もオファーも）のうち**いちばん安いもの**を `purchased` にし、その商品の残りの提案を `closed` にする（先に買った人が勝ち）。既存の `RedeemApprovedOffer` / `CloseOpenOffersForItem` が新しい行にも効く。
 7. **出品者には見せない**：`GET /items/{itemId}/offers`・`GET /users/me/offers/received` は `direction = 'buyer_to_seller'` だけ。`GET /offers/{offerId}` で出品者がオファーを読もうとすると 404。

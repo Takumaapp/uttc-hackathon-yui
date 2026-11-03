@@ -1145,12 +1145,12 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 
 - `direction` の CHECK を `('buyer_to_seller', 'seller_to_seekers')` に広げた。`seller_to_seekers` の行は、受け取った人が `buyer_id`、送った出品者が `seller_id`。はじめから `status = 'approved'`・`expires_at = 送信から 48 時間`。
 - `send_id uuid → seeker_offer_sends（CASCADE）`。CHECK `price_offers_send_id_matches_direction`：`seller_to_seekers` の行だけ `send_id` を持つ。索引 `price_offers_send_idx (send_id) WHERE send_id IS NOT NULL`（送信ごとの「買われた数」）。
-- 一意制約 `(item_id, buyer_id, direction)` はそのまま：同じ人は同じ商品に、値下げ交渉の行とオファーの行を 1 行ずつ持てる。前の送信の行（期限切れなど）が残っている人に次の送信が届くときは、同じ行を `ON CONFLICT DO UPDATE` で新しい送信の内容に置きかえる（有効なオファーを持つ人には、そもそも送らない）。
+- 一意制約 `(item_id, buyer_id, direction)` はそのまま：同じ人は同じ商品に、値下げ交渉の行とオファーの行を 1 行ずつ持てる。前の送信の行（期限切れなど）が残っている人に次の送信が届くときは、同じ行を `ON CONFLICT DO UPDATE` で新しい送信の内容に置きかえる（有効なオファーを持つ人の行は、先に `UPDATE` で更新する）。
 - 値下げ交渉の側（`ListOffersForSeller`）は `direction = 'buyer_to_seller'` だけ読む。`GetMyOfferForItem` は向きを問わず、使えるものを安い順に先に返す。`RedeemApprovedOffer` は買い手の期限内の承認済みのうち、いちばん安い 1 件を `purchased` にする。
 
 ### 送信の流れ（二重送信の防止）
 
-1 つの DB トランザクションで、`SELECT ... FROM items WHERE id = $1 FOR UPDATE`（商品の行をロック）→ `seeker_offer_sends` の履歴を読み直す → 24 時間・3 回・金額の検査 → 有効なオファーを持たない人を選ぶ（`FilterNewSeekerRecipients`。`ORDER BY random() LIMIT 100`）→ `INSERT seeker_offer_sends` → `INSERT price_offers ... SELECT ... FROM unnest(buyer_ids)`（1 回）→ `CreateNotificationsEach`（1 回）。購入（`items` の `listed → sold` の更新）も同じ行を更新するので、送信と購入は順番に処理される。
+1 つの DB トランザクションで、`SELECT ... FROM items WHERE id = $1 FOR UPDATE`（商品の行をロック）→ `seeker_offer_sends` の履歴を読み直す → 24 時間・3 回・金額の検査 → 受け取る人を選ぶ（`ListSeekerRecipients`。`ORDER BY random() LIMIT 100`。すでに有効なオファーを持つ人は `has_offer` で印をつけるだけで外さない）→ `INSERT seeker_offer_sends`（人数は両方の合計）→ 持つ人は `UpdateSeekerOffers`（同じ行を 1 回の UPDATE で新しい金額・期限・`send_id` に）→ 新しい人だけ `INSERT price_offers ... SELECT ... FROM unnest(buyer_ids)`（1 回）→ `CreateNotificationsEach`（1 回）。購入（`items` の `listed → sold` の更新）も同じ行を更新するので、送信と購入は順番に処理される。
 
 ### 既存の表への足し算
 

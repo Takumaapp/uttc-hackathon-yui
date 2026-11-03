@@ -44,14 +44,35 @@ func (r *PostgresRepository) Sends(ctx context.Context, itemID uuid.UUID) ([]Sen
 	return out, nil
 }
 
-// NewRecipients は候補のうち、この商品の有効なオファーをまだ持っていない人を、ランダムな順に max 人まで返す。
-func (r *PostgresRepository) NewRecipients(ctx context.Context, itemID uuid.UUID, candidates []uuid.UUID, max int) ([]uuid.UUID, error) {
+// Recipients は候補のうち、ランダムな順に max 人まで。Holder ＝ この商品の有効なオファーをすでに持っている人。
+func (r *PostgresRepository) Recipients(ctx context.Context, itemID uuid.UUID, candidates []uuid.UUID, max int) ([]Recipient, error) {
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	return r.queries(ctx).FilterNewSeekerRecipients(ctx, offerdb.FilterNewSeekerRecipientsParams{
+	rows, err := r.queries(ctx).ListSeekerRecipients(ctx, offerdb.ListSeekerRecipientsParams{
 		UserIds: candidates, ItemID: itemID, MaxRows: int32(max), //nolint:gosec // 100 以下
 	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Recipient, len(rows))
+	for i, row := range rows {
+		out[i] = Recipient{ID: row.UserID, Holder: row.HasOffer}
+	}
+	return out, nil
+}
+
+// UpdateSeekerOffers は有効なオファーを持つ人の同じ行を、新しい送信の金額・期限・send_id にする（1 回の SQL）。
+func (r *PostgresRepository) UpdateSeekerOffers(ctx context.Context, itemID, sendID uuid.UUID, listingPrice, price int, message string, buyers []uuid.UUID) (int, error) {
+	if len(buyers) == 0 {
+		return 0, nil
+	}
+	n, err := r.queries(ctx).UpdateSeekerOffers(ctx, offerdb.UpdateSeekerOffersParams{
+		ItemID: itemID, SendID: &sendID,
+		ListingPrice: int32(listingPrice), Price: int32(price), //nolint:gosec // 同上
+		Message: message, ValidHours: ValidHours, BuyerIds: buyers,
+	})
+	return int(n), err
 }
 
 // InsertSend は送信を 1 件入れる。
@@ -66,6 +87,9 @@ func (r *PostgresRepository) InsertSend(ctx context.Context, itemID, sellerID uu
 
 // InsertSeekerOffers は受け取る人ぜんいんぶんの提案（はじめから approved）を 1 回の SQL で入れる。
 func (r *PostgresRepository) InsertSeekerOffers(ctx context.Context, itemID, sellerID, sendID uuid.UUID, listingPrice, price int, message string, buyers []uuid.UUID) (int, error) {
+	if len(buyers) == 0 {
+		return 0, nil
+	}
 	n, err := r.queries(ctx).InsertSeekerOffers(ctx, offerdb.InsertSeekerOffersParams{
 		ItemID: itemID, SellerID: sellerID, SendID: sendID,
 		ListingPrice: int32(listingPrice), Price: int32(price), //nolint:gosec // 同上

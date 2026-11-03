@@ -63,44 +63,6 @@ func (q *Queries) CloseOpenOffersForItem(ctx context.Context, itemID uuid.UUID) 
 	return result.RowsAffected(), nil
 }
 
-const filterNewSeekerRecipients = `-- name: FilterNewSeekerRecipients :many
-SELECT c::uuid AS user_id
-FROM unnest($1::uuid[]) AS c
-WHERE NOT EXISTS (
-    SELECT 1 FROM price_offers o
-    WHERE o.item_id = $2 AND o.buyer_id = c AND o.direction = 'seller_to_seekers'
-      AND o.status = 'approved' AND o.expires_at > now())
-ORDER BY random()
-LIMIT $3
-`
-
-type FilterNewSeekerRecipientsParams struct {
-	UserIds []uuid.UUID
-	ItemID  uuid.UUID
-	MaxRows int32
-}
-
-// 候補の人のうち、この商品への「探している人」オファーがまだ有効（期限内の承認済み）でない人。ランダムな順で max_rows 人まで。
-func (q *Queries) FilterNewSeekerRecipients(ctx context.Context, arg FilterNewSeekerRecipientsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, filterNewSeekerRecipients, arg.UserIds, arg.ItemID, arg.MaxRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var user_id uuid.UUID
-		if err := rows.Scan(&user_id); err != nil {
-			return nil, err
-		}
-		items = append(items, user_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getMyOfferForItem = `-- name: GetMyOfferForItem :one
 SELECT
     o.id, o.item_id, o.buyer_id, o.seller_id, o.direction, o.listing_price, o.price, o.message, o.status,
@@ -450,6 +412,49 @@ func (q *Queries) ListOffersForSeller(ctx context.Context, arg ListOffersForSell
 	return items, nil
 }
 
+const listSeekerRecipients = `-- name: ListSeekerRecipients :many
+SELECT c::uuid AS user_id,
+       EXISTS (SELECT 1 FROM price_offers o
+               WHERE o.item_id = $1 AND o.buyer_id = c AND o.direction = 'seller_to_seekers'
+                 AND o.status = 'approved' AND o.expires_at > now()) AS has_offer
+FROM unnest($2::uuid[]) AS c
+ORDER BY random()
+LIMIT $3
+`
+
+type ListSeekerRecipientsParams struct {
+	ItemID  uuid.UUID
+	UserIds []uuid.UUID
+	MaxRows int32
+}
+
+type ListSeekerRecipientsRow struct {
+	UserID   uuid.UUID
+	HasOffer bool
+}
+
+// 候補の人（ランダムな順で max_rows 人まで）。has_offer ＝ この商品への「探している人」オファーがいま有効（期限内の承認済み）な人。
+// そういう人も外さない：次の（より安い）送信で、同じ行の金額と期限を新しくして、もう一度知らせる。
+func (q *Queries) ListSeekerRecipients(ctx context.Context, arg ListSeekerRecipientsParams) ([]ListSeekerRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, listSeekerRecipients, arg.ItemID, arg.UserIds, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSeekerRecipientsRow
+	for rows.Next() {
+		var i ListSeekerRecipientsRow
+		if err := rows.Scan(&i.UserID, &i.HasOffer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSeekerSends = `-- name: ListSeekerSends :many
 SELECT s.id, s.listing_price, s.price, s.message, s.recipient_count, s.sent_at,
        (SELECT count(*) FROM price_offers o WHERE o.send_id = s.id AND o.status = 'purchased')::integer AS purchased_count
@@ -562,6 +567,42 @@ func (q *Queries) RedeemApprovedOffer(ctx context.Context, arg RedeemApprovedOff
 	var i RedeemApprovedOfferRow
 	err := row.Scan(&i.ID, &i.Price)
 	return i, err
+}
+
+const updateSeekerOffers = `-- name: UpdateSeekerOffers :execrows
+UPDATE price_offers
+SET listing_price = $1, price = $2, message = $3,
+    expires_at = now() + make_interval(hours => $4::int), responded_at = now(),
+    send_id = $5, updated_at = now()
+WHERE item_id = $6 AND direction = 'seller_to_seekers' AND status = 'approved' AND expires_at > now()
+  AND buyer_id = ANY($7::uuid[])
+`
+
+type UpdateSeekerOffersParams struct {
+	ListingPrice int32
+	Price        int32
+	Message      string
+	ValidHours   int32
+	SendID       *uuid.UUID
+	ItemID       uuid.UUID
+	BuyerIds     []uuid.UUID
+}
+
+// いま有効なオファーを持つ人（buyer_ids）の同じ行を、新しい送信の金額・期限（いまから valid_hours 時間）・send_id にする（1 回の SQL）。
+func (q *Queries) UpdateSeekerOffers(ctx context.Context, arg UpdateSeekerOffersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateSeekerOffers,
+		arg.ListingPrice,
+		arg.Price,
+		arg.Message,
+		arg.ValidHours,
+		arg.SendID,
+		arg.ItemID,
+		arg.BuyerIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertOffer = `-- name: UpsertOffer :one

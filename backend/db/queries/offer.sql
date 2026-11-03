@@ -129,16 +129,25 @@ FROM seeker_offer_sends s
 WHERE s.item_id = sqlc.arg(item_id)
 ORDER BY s.sent_at DESC, s.id DESC;
 
--- name: FilterNewSeekerRecipients :many
--- 候補の人のうち、この商品への「探している人」オファーがまだ有効（期限内の承認済み）でない人。ランダムな順で max_rows 人まで。
-SELECT c::uuid AS user_id
+-- name: ListSeekerRecipients :many
+-- 候補の人（ランダムな順で max_rows 人まで）。has_offer ＝ この商品への「探している人」オファーがいま有効（期限内の承認済み）な人。
+-- そういう人も外さない：次の（より安い）送信で、同じ行の金額と期限を新しくして、もう一度知らせる。
+SELECT c::uuid AS user_id,
+       EXISTS (SELECT 1 FROM price_offers o
+               WHERE o.item_id = sqlc.arg(item_id) AND o.buyer_id = c AND o.direction = 'seller_to_seekers'
+                 AND o.status = 'approved' AND o.expires_at > now()) AS has_offer
 FROM unnest(sqlc.arg(user_ids)::uuid[]) AS c
-WHERE NOT EXISTS (
-    SELECT 1 FROM price_offers o
-    WHERE o.item_id = sqlc.arg(item_id) AND o.buyer_id = c AND o.direction = 'seller_to_seekers'
-      AND o.status = 'approved' AND o.expires_at > now())
 ORDER BY random()
 LIMIT sqlc.arg(max_rows);
+
+-- name: UpdateSeekerOffers :execrows
+-- いま有効なオファーを持つ人（buyer_ids）の同じ行を、新しい送信の金額・期限（いまから valid_hours 時間）・send_id にする（1 回の SQL）。
+UPDATE price_offers
+SET listing_price = sqlc.arg(listing_price), price = sqlc.arg(price), message = sqlc.arg(message),
+    expires_at = now() + make_interval(hours => sqlc.arg(valid_hours)::int), responded_at = now(),
+    send_id = sqlc.arg(send_id), updated_at = now()
+WHERE item_id = sqlc.arg(item_id) AND direction = 'seller_to_seekers' AND status = 'approved' AND expires_at > now()
+  AND buyer_id = ANY(sqlc.arg(buyer_ids)::uuid[]);
 
 -- name: InsertSeekerSend :one
 INSERT INTO seeker_offer_sends (item_id, seller_id, listing_price, price, message, recipient_count)

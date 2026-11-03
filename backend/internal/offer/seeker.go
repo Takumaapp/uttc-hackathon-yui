@@ -59,6 +59,12 @@ type SeekerItem struct {
 	Price    *int
 }
 
+// Recipient は受け取る人（内部だけ。API には出さない）。Holder ＝ 前の送信のオファーがまだ有効な人。
+type Recipient struct {
+	ID     uuid.UUID
+	Holder bool
+}
+
 // SendRecord は送信の履歴 1 件（人数だけ。受け取った人は持たない）。
 type SendRecord struct {
 	ID             uuid.UUID
@@ -75,8 +81,9 @@ type SeekerRepository interface {
 	// LockSeekerItem は商品の行を FOR UPDATE でロックして読む（トランザクションの中で呼ぶ）。なければ ErrNotFound。
 	LockSeekerItem(ctx context.Context, id uuid.UUID) (SeekerItem, error)
 	Sends(ctx context.Context, itemID uuid.UUID) ([]SendRecord, error)
-	// NewRecipients は候補のうち、有効なオファーをまだ持っていない人を、ランダムな順に max 人まで返す。
-	NewRecipients(ctx context.Context, itemID uuid.UUID, candidates []uuid.UUID, max int) ([]uuid.UUID, error)
+	// Recipients は候補のうち、ランダムな順に max 人まで（Holder ＝ すでに有効なオファーを持つ人）。
+	Recipients(ctx context.Context, itemID uuid.UUID, candidates []uuid.UUID, max int) ([]Recipient, error)
+	UpdateSeekerOffers(ctx context.Context, itemID, sendID uuid.UUID, listingPrice, price int, message string, buyers []uuid.UUID) (int, error)
 	InsertSend(ctx context.Context, itemID, sellerID uuid.UUID, listingPrice, price int, message string, recipients int) (uuid.UUID, time.Time, error)
 	InsertSeekerOffers(ctx context.Context, itemID, sellerID, sendID uuid.UUID, listingPrice, price int, message string, buyers []uuid.UUID) (int, error)
 }
@@ -209,7 +216,7 @@ func (u *Usecase) SeekerOffers(ctx context.Context, uid, itemID string) (SeekerO
 	if err != nil {
 		return SeekerOfferState{}, err
 	}
-	rec, err := u.repo.NewRecipients(ctx, it.ID, cands, MaxRecipients)
+	rec, err := u.repo.Recipients(ctx, it.ID, cands, MaxRecipients)
 	if err != nil {
 		return SeekerOfferState{}, fmt.Errorf("filter recipients: %w", err)
 	}
@@ -309,7 +316,7 @@ func (u *Usecase) SendSeekerOffer(ctx context.Context, uid, itemID string, in Se
 		case p > hi:
 			return &ValidationError{Fields: map[string]string{"price": "not_lower_than_previous"}}
 		}
-		recipients, err := u.repo.NewRecipients(ctx, it.ID, cands, MaxRecipients)
+		recipients, err := u.repo.Recipients(ctx, it.ID, cands, MaxRecipients)
 		if err != nil {
 			return fmt.Errorf("filter recipients: %w", err)
 		}
@@ -320,7 +327,18 @@ func (u *Usecase) SendSeekerOffer(ctx context.Context, uid, itemID string, in Se
 		if err != nil {
 			return fmt.Errorf("insert send: %w", err)
 		}
-		if _, err := u.repo.InsertSeekerOffers(ctx, it.ID, me, sendID, listing, *in.Price, message, recipients); err != nil {
+		var fresh, holders []uuid.UUID
+		for _, rc := range recipients {
+			if rc.Holder {
+				holders = append(holders, rc.ID)
+			} else {
+				fresh = append(fresh, rc.ID)
+			}
+		}
+		if _, err := u.repo.UpdateSeekerOffers(ctx, it.ID, sendID, listing, *in.Price, message, holders); err != nil {
+			return fmt.Errorf("update offers: %w", err)
+		}
+		if _, err := u.repo.InsertSeekerOffers(ctx, it.ID, me, sendID, listing, *in.Price, message, fresh); err != nil {
 			return fmt.Errorf("insert offers: %w", err)
 		}
 		_, err = u.batch.NotifyEach(ctx, notification.TypeSeekerOffer, seekerNotifications(locked.Title, it.ID, sendID, *in.Price, message, recipients))
@@ -338,7 +356,7 @@ func (u *Usecase) SendSeekerOffer(ctx context.Context, uid, itemID string, in Se
 }
 
 // seekerNotifications は受け取る人ぜんいんぶんの通知（出品者の名前は入れない）。同じ送信で同じ人に同じ通知は 2 回入らない。
-func seekerNotifications(title string, itemID, sendID uuid.UUID, price int, message string, buyers []uuid.UUID) []notification.New {
+func seekerNotifications(title string, itemID, sendID uuid.UUID, price int, message string, buyers []Recipient) []notification.New {
 	short := title
 	if utf8.RuneCountInString(short) > notifyTitleMax {
 		short = string([]rune(short)[:notifyTitleMax]) + "…"
@@ -350,9 +368,9 @@ func seekerNotifications(title string, itemID, sendID uuid.UUID, price int, mess
 	out := make([]notification.New, len(buyers))
 	for i, b := range buyers {
 		out[i] = notification.New{
-			UserID:    b,
+			UserID:    b.ID,
 			Type:      notification.TypeSeekerOffer,
-			Title:     fmt.Sprintf("あなたが探していた「%s」が ¥%s で買えます（%d時間限定）", short, yen(price), ValidHours),
+			Title:     seekerTitle(b.Holder, short, price),
 			Body:      body,
 			LinkPath:  "/items/" + itemID.String(),
 			Payload:   map[string]any{"itemId": itemID.String(), "price": price},
@@ -360,4 +378,12 @@ func seekerNotifications(title string, itemID, sendID uuid.UUID, price int, mess
 		}
 	}
 	return out
+}
+
+// seekerTitle は通知の見出し。前の送信のオファーを持っていた人には「さらに値下げ」（出品者の名前は入れない）。
+func seekerTitle(holder bool, short string, price int) string {
+	if holder {
+		return fmt.Sprintf("さらに値下げ：「%s」が ¥%s で買えます（%d時間限定）", short, yen(price), ValidHours)
+	}
+	return fmt.Sprintf("あなたが探していた「%s」が ¥%s で買えます（%d時間限定）", short, yen(price), ValidHours)
 }

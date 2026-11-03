@@ -216,17 +216,29 @@ func TestSeekerSendLimitsDB(t *testing.T) {
 	if _, err := w.sendSeekers("seller", 900, ""); validationField(err) != "price:not_lower_than_previous" {
 		t.Errorf("higher price: %v", err)
 	}
-	if _, err := w.sendSeekers("seller", 700, ""); conflictCode(err) != "NOT_ENOUGH_SEEKERS" {
-		t.Errorf("still-valid offers must be excluded: %v", err)
-	}
+	// 前回のオファーがまだ有効な人も外さない：数えに入り、次の（より安い）送信で同じ行が新しい金額・期限・送信に更新され、もう一度通知が届く
 	st, err := w.offers.SeekerOffers(context.Background(), w.uids["seller"], w.itemID.String())
-	if err != nil || st.BlockedReason != BlockedFewSeekers || st.RecipientCount != nil || st.MaxPrice != 799 {
+	if err != nil || st.RecipientCount == nil || *st.RecipientCount != 4 || !st.CanSend || st.MaxPrice != 799 {
 		t.Errorf("state = %+v, %v", st, err)
 	}
-	// 前回のオファーが切れたら、同じ人にもう一度送れる（同じ行を置きかえる）
-	w.exec(t, `UPDATE price_offers SET expires_at = now() - interval '1 minute' WHERE item_id = $1`, w.itemID)
+	w.exec(t, `UPDATE price_offers SET expires_at = now() + interval '1 hour' WHERE item_id = $1`, w.itemID)
 	if _, err := w.sendSeekers("seller", 700, ""); err != nil {
 		t.Fatal(err)
+	}
+	if n := w.count(t, `SELECT count(*) FROM price_offers WHERE item_id = $1 AND direction = 'seller_to_seekers'`, w.itemID); n != 4 {
+		t.Errorf("rows must not be duplicated: %d", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM price_offers o JOIN seeker_offer_sends s ON s.id = o.send_id
+		WHERE o.item_id = $1 AND o.price = 700 AND o.status = 'approved' AND o.expires_at > now() + interval '47 hours' AND s.price = 700`, w.itemID); n != 4 {
+		t.Errorf("updated offers = %d, want 4", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM notifications WHERE type = 'seeker_offer' AND title LIKE 'さらに値下げ：%' AND title NOT LIKE '%名前-seller%' AND link_path = $1`, "/items/"+w.itemID.String()); n != 4 {
+		t.Errorf("re-notifications = %d, want 4", n)
+	}
+	var cnt int
+	_ = w.pool.QueryRow(context.Background(), `SELECT recipient_count FROM seeker_offer_sends WHERE item_id = $1 AND price = 700`, w.itemID).Scan(&cnt)
+	if cnt != 4 {
+		t.Errorf("recipient_count = %d", cnt)
 	}
 	if n := w.count(t, `SELECT count(*) FROM price_offers WHERE item_id = $1 AND direction = 'seller_to_seekers' AND price = 700 AND status = 'approved'`, w.itemID); n != 4 {
 		t.Errorf("refreshed offers = %d", n)
