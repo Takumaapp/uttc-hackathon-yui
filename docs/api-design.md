@@ -175,6 +175,7 @@
 | 値下げ交渉（4.18。016） | `POST /items/{itemId}/offers`、`GET /items/{itemId}/offers/mine` | ○ | ★ price_offer（POST） |
 | | `GET /items/{itemId}/offers`（出品者だけ）、`GET /users/me/offers/received` | ○ | |
 | | `GET /offers/{offerId}`、`POST /offers/{offerId}/approve`、`POST /offers/{offerId}/decline` | ○ | |
+| 探している人へのオファー（4.19。018） | `GET /items/{itemId}/seeker-offers`（送る前の画面と履歴）、`POST /items/{itemId}/seeker-offers`（送る） | ○（出品者のみ） | |
 | 取引 | `GET /users/me/balance` | ○ | 売上金と出入りの履歴（015） |
 | | `GET /users/me/transactions` | ○ | |
 | | `GET /transactions/{txId}` | ○ | |
@@ -1647,3 +1648,53 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 5. 取引（`transactions.price` ＝ 実際に払う値段）と出品者への通知を入れる。
 
 取引・売上金は `transactions.price` から計算するので、値下げ後の金額で正しく合う。レスポンスの `transaction.price` と `item.price` は取引の値段（交渉成立価格）。画面の購入確認は `GET /items/{itemId}/offers/mine` の承認済み・期限内の提案から「交渉成立価格 ¥○○（元の価格 ¥○○）」を出す（表示だけ。最後はサーバーが決める）。
+
+## 追記（2026-11-03）：4.19 探している人にオファーを送る（migration 018）
+
+出品者が、自分の商品を探している人に値下げオファーを送る。決定事項は requirements.md「探している人にオファーを送る（出品者 → 探している人）の決定事項」。**だれに届いたかは出品者にも返さない（人数だけ）**。
+
+| メソッド・パス | 認証 | 説明 |
+| --- | --- | --- |
+| `GET /items/{itemId}/seeker-offers` | ○（出品者のみ） | 送る前の画面（届く人数・出せる金額の範囲・送れるか／送れない理由）と、送った履歴。出品者以外・存在しない商品は 404。非表示・売り切れの商品は 200 で `blockedReason: "unavailable"`（履歴は見られる） |
+| `POST /items/{itemId}/seeker-offers` | ○（出品者のみ） | 送る（201。レスポンスは GET と同じ形で、送ったあとの履歴つき）。出品者以外は 404 |
+
+#### 入力 `POST /items/{itemId}/seeker-offers`
+
+```json
+{ "price": 3200, "message": "探している方に、お得な金額でお譲りします。" }
+```
+
+`price` は必須（整数。出品価格より安く、出品価格の 50% 以上（切り上げ）で 300 円以上。2 回目以降は前回の `price` より安く）。`message` は任意（100 文字まで）。
+
+#### レスポンス（`SeekerOfferState`）
+
+| フィールド | 説明 |
+| --- | --- |
+| `listingPrice` / `minPrice` / `maxPrice` | 出品価格、出せる最低・最高の金額（`maxPrice` は出品価格 − 1 と前回の金額 − 1 の小さい方。出せなければ 0） |
+| `recipientCount` / `recipientLabel` | 届く人数。**3 人未満は `recipientCount` が `null`、ラベルは「少数」**（0 人は空）。3 人以上は `"12人"`。「探している人」と同じ `PeopleLabel` |
+| `minRecipients`（3）/ `maxRecipients`（100）/ `validHours`（48）/ `sendsUsed` / `maxSends`（3） | きまりと、送った回数 |
+| `canSend` / `blockedReason` / `availableAt` | いま送れるか。送れないとき `unavailable`（出品中でない）/ `limit`（3 回送り済み）/ `cooldown`（前回から 24 時間たっていない。`availableAt` に次に送れる時刻）/ `no_room`（もう下げられない）/ `few_seekers`（届く人が 3 人未満）。複数当てはまるときは、この順で最初のもの |
+| `sends[]` | 送った履歴（新しい順）：`id`・`price`・`listingPrice`・`message`・`recipientCount`（届いた人数）・`purchasedCount`（そのうち買った人の数）・`sentAt` |
+
+#### 受け取る人・効果
+
+1. 候補 ＝ その商品の「探している人」（`demand` の `ListSeekerIDsForItem`。`CountSeekersForItems` と同じ当てはまり方。出品者本人と `demand_opt_out` の人は SQL の中で除く）。
+2. そこから、この商品への `seller_to_seekers` のオファーがまだ有効（`approved` で `expires_at > now()`）な人を除き、ランダムに最大 100 人。3 人未満なら 409 `NOT_ENOUGH_SEEKERS`。
+3. 1 つの DB トランザクションの中で：商品の行を `FOR UPDATE` でロック → 履歴を読み直して 24 時間・3 回・金額を確かめる → `seeker_offer_sends` に 1 行 → 受け取る人ぜんいんぶんの `price_offers`（`direction = 'seller_to_seekers'`、`status = 'approved'`、`expires_at = now() + 48 時間`、`send_id`）を **1 回の SQL** で → 通知 `seeker_offer` を **1 回の SQL** で（`NotifyEach`）。
+4. 通知：見出し「あなたが探していた「商品名」が ¥3,200 で買えます（48時間限定）」、`linkPath` は `/items/{itemId}`、`payload` は `itemId` / `price`。**出品者の名前は入れない**。`dedupe_key` は `seekeroffer:{sendId}`。
+5. 受け取った人の `GET /items/{itemId}/offers/mine` は、使える（期限内の承認済みの）オファーを安い順に先に返す（`direction: "seller_to_seekers"`。出品者の名前は入らない）。`Offer` に `direction` を足した（`buyer_to_seller` / `seller_to_seekers`）。商品詳細は承認済みの値下げ交渉と同じ「¥○○で買えます（あと○時間）」のカードを出す。
+6. 購入（4.9 / 4.18）：買い手の期限内の承認済みの提案（値下げ交渉もオファーも）のうち**いちばん安いもの**を `purchased` にし、その商品の残りの提案を `closed` にする（先に買った人が勝ち）。既存の `RedeemApprovedOffer` / `CloseOpenOffersForItem` が新しい行にも効く。
+7. **出品者には見せない**：`GET /items/{itemId}/offers`・`GET /users/me/offers/received` は `direction = 'buyer_to_seller'` だけ。`GET /offers/{offerId}` で出品者がオファーを読もうとすると 404。
+
+#### エラー
+
+| ステータス | code | 場合 |
+| --- | --- | --- |
+| 400 | （fields）`price`: `required` / `too_low` / `too_high` / `not_lower_than_previous`（前回以上）、`message`: `too_long` | 入力の間違い |
+| 403 | `USER_NOT_REGISTERED` | 登録前 |
+| 404 | `NOT_FOUND` | 商品がない、UUID でない、出品者以外 |
+| 409 | `ITEM_NOT_AVAILABLE` | 非表示・スタンバイ・売り切れ・停止中の商品 |
+| 409 | `NOT_ENOUGH_SEEKERS` | 届く人が 3 人未満 |
+| 409 | `SEEKER_OFFER_LIMIT_REACHED` | この商品へ 3 回送り済み |
+| 409 | `SEEKER_OFFER_NO_ROOM` | 前回の金額が下限で、これ以上下げられない |
+| 429 | `SEEKER_OFFER_COOLDOWN` | 前回から 24 時間たっていない（`fields.availableAt` と `Retry-After`）。同時に何回押しても、1 回目だけ 201 で残りはこれ |
