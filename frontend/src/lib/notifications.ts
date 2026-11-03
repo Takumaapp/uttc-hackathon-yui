@@ -19,6 +19,7 @@ export type NotificationType =
   | 'sell_timing'
   | 'offer_received'
   | 'offer_answered'
+  | 'receive_reminder'
 
 export type AppNotification = {
   id: string
@@ -147,6 +148,8 @@ export function notificationText(n: AppNotification): { main: string; sub: strin
         return { main: `出品者から評価が届き、${q ? `${q}の` : ''}取引が完了しました`, sub: 'ありがとうございました' }
       }
       break
+    case 'receive_reminder':
+      return { main: `${q || '購入した商品'}の受け取り評価をお願いします`, sub: '商品は届きましたか？届いていたら「受け取り評価」をお願いします' }
     case 'price_drop': {
       const kind = n.title.startsWith('保存') ? '保存' : 'いいね'
       const { oldPrice, newPrice } = n.payload

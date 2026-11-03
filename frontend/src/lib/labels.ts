@@ -132,3 +132,18 @@ export const paymentLabels: Record<'mock' | 'card' | 'konbini' | 'balance', stri
   konbini: 'コンビニ払い',
   balance: '売上金',
 }
+
+/** 「11月5日 15時30分」（日本時間。催促をいつから押せるか） */
+export function remindAtLabel(iso: string): string {
+  const parts = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso))
+  const p = (t: string) => parts.find((x) => x.type === t)?.value ?? ''
+  const min = p('minute')
+  return `${p('month')}月${p('day')}日 ${p('hour')}時${min === '00' ? '' : `${min}分`}`
+}

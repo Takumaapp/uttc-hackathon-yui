@@ -23,6 +23,7 @@ function typeIcon(type: string): { icon: ReactNode; tone: string } {
     case 'dm_escalation':
       return { icon: <MailIcon size={20} />, tone: 'ai' }
     case 'transaction':
+    case 'receive_reminder': // 受け取り評価のお願い（買い手）
       return { icon: <BoxIcon size={20} />, tone: 'ok' }
     case 'review':
       return { icon: <StarIcon size={20} />, tone: 'ok' }

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
+import { ReminderBanner, ReminderButton } from '../components/ReceiveReminder'
 import { ShippingPanel, TrackingFields } from '../components/ShippingPanel'
 import { api, ApiError } from '../lib/api'
 import { threadsForItem } from '../lib/dm'
@@ -122,9 +123,13 @@ export function TransactionScreen() {
 
       <TxDmLink tx={tx} threads={threads} />
 
+      <ReminderBanner tx={tx} />
+
       <Steps tx={tx} />
 
       <Action tx={tx} partnerName={partner.displayName} busy={busy} onAct={act} />
+
+      <ReminderButton tx={tx} onSent={reload} />
 
       <ShippingPanel tx={tx} onSaved={reload} />
 
