@@ -88,6 +88,8 @@ type Transaction struct {
 	NextAction       string      `json:"nextAction"`
 	// Shipping は運送会社・追跡番号・到着の目安・目安のタイムライン（api-design.md 4.9）。view が作る。
 	Shipping Shipping `json:"shipping"`
+	// Reminder は受け取り評価の催促（api-design.md 4.9）。view が作る。
+	Reminder Reminder `json:"reminder"`
 }
 
 // Record は repository が返す取引 1 件（MyRole・NextAction・サムネイルの URL はまだ）。
@@ -99,6 +101,10 @@ type Record struct {
 	Carrier, TrackingNumber *string
 	// 両者の都道府県（到着の目安の計算にだけ使う。画面にはそのまま出さない）。
 	BuyerPrefecture, SellerPrefecture *string
+
+	// 受け取り評価の催促を送った回数と、最後に送った時刻（017）。
+	ReminderCount  int
+	LastReminderAt *time.Time
 }
 
 // Review は評価 1 件。
@@ -186,10 +192,12 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string { return "validation error" }
 
-// ConflictError は状態が合わない（409）。
+// ConflictError は状態が合わない（既定は 409。Status で 429 などに変えられる）。Fields は理由の補足（催促の「いつから押せるか」など）。
 type ConflictError struct {
 	Code    string
 	Message string
+	Status  int
+	Fields  map[string]string
 }
 
 func (e *ConflictError) Error() string { return e.Code }

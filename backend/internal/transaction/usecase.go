@@ -37,6 +37,8 @@ type Repository interface {
 	Advance(ctx context.Context, id uuid.UUID, from string) (bool, error)
 	// SetTracking は運送会社と追跡番号を入れる・直す。発送のあとだけ。まだ発送されていなければ false。
 	SetTracking(ctx context.Context, id uuid.UUID, carrier, number string) (bool, error)
+	// RemindReceive は条件つきの UPDATE 1 本で催促を 1 回進める。条件に合えば（新しい回数, true）、合わなければ（0, false）。
+	RemindReceive(ctx context.Context, id uuid.UUID, a ReminderAttempt) (int, bool, error)
 	// CreateReview は評価を入れる。同じ取引・同じ立場の評価がすでにあれば ErrAlreadyReviewed。
 	CreateReview(ctx context.Context, r NewReview) (uuid.UUID, error)
 	// Reviews は取引の評価を古い順に返す。
@@ -425,6 +427,7 @@ func (u *Usecase) view(rec Record, me uuid.UUID) Transaction {
 	t.MyRole = roleOf(t, me)
 	t.NextAction = NextAction(t.Status, t.MyRole)
 	t.Shipping = u.shippingView(rec, t.MyRole)
+	t.Reminder = reminderView(rec, t.MyRole, u.now())
 	if rec.ThumbnailPath != "" {
 		s := u.urls.PublicURL(rec.ThumbnailPath)
 		t.Item.ThumbnailURL = &s

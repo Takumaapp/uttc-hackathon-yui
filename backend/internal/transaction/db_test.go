@@ -269,3 +269,67 @@ func TestConcurrentBalancePurchaseDB(t *testing.T) {
 		t.Error("unknown payment method should be rejected by the database")
 	}
 }
+
+// 催促のボタンを同時に何回押しても、通るのは 1 回だけ（条件つきの UPDATE）。
+// 24 時間あけるごとに 1 回ずつ通り、合計 3 回で打ち止めになる。通知は通った回数だけ。
+func TestConcurrentRemindReceiveDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	users, uids, itemID := seed(t, pool, 2)
+	dir := dbUsers{uids[0]: users[0], uids[1]: users[1]}
+	uc := NewUsecase(NewRepository(pool), item.NewRepository(pool), dir, notification.NewWriter(pool), fakeURLs{})
+	tx, err := uc.Purchase(ctx, uids[1], itemID.String(), PurchaseInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.Ship(ctx, uids[0], tx.ID.String(), ShipInput{}); err != nil {
+		t.Fatal(err)
+	}
+	// 発送を 10 日前にして、到着の予定日をすぎた状態にする
+	if _, err := pool.Exec(ctx, `UPDATE transactions SET shipped_at = now() - interval '10 days' WHERE id = $1`, tx.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	fire := func(n int) (ok int, codes map[string]int) {
+		codes = map[string]int{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := uc.RemindReceive(ctx, uids[0], tx.ID.String())
+				mu.Lock()
+				defer mu.Unlock()
+				if err == nil {
+					ok++
+				} else {
+					codes[conflictCode(err)]++
+				}
+			}()
+		}
+		wg.Wait()
+		return ok, codes
+	}
+
+	for round := 1; round <= 3; round++ {
+		ok, codes := fire(10)
+		if ok != 1 || codes["REMINDER_COOLDOWN"]+codes["REMINDER_LIMIT_REACHED"] != 9 {
+			t.Fatalf("round %d: success %d, codes %v", round, ok, codes)
+		}
+		// 24 時間たったことにする
+		if _, err := pool.Exec(ctx, `UPDATE transactions SET last_receive_reminder_at = last_receive_reminder_at - interval '25 hours' WHERE id = $1`, tx.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ok, codes := fire(5)
+	if ok != 0 || codes["REMINDER_LIMIT_REACHED"] != 5 {
+		t.Fatalf("after 3: success %d, codes %v", ok, codes)
+	}
+	var count, notes int
+	_ = pool.QueryRow(ctx, `SELECT receive_reminder_count FROM transactions WHERE id = $1`, tx.ID).Scan(&count)
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'receive_reminder'`, users[1]).Scan(&notes)
+	if count != 3 || notes != 3 {
+		t.Errorf("count %d, notifications %d", count, notes)
+	}
+}

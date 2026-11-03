@@ -111,6 +111,7 @@ func toRecord(row transactiondb.ListUserTransactionsRow) Record {
 		ThumbnailPath: row.ThumbnailPath,
 		Carrier:       row.Carrier, TrackingNumber: row.TrackingNumber,
 		BuyerPrefecture: row.BuyerPrefecture, SellerPrefecture: row.SellerPrefecture,
+		ReminderCount: int(row.ReceiveReminderCount), LastReminderAt: utc(row.LastReceiveReminderAt),
 	}
 }
 
@@ -207,4 +208,16 @@ func (r *PostgresRepository) BalanceHistory(ctx context.Context, userID uuid.UUI
 		})
 	}
 	return out, nil
+}
+
+// RemindReceive は条件つきの UPDATE 1 本で催促を 1 回進める。条件に合わなければ (0, false)。
+func (r *PostgresRepository) RemindReceive(ctx context.Context, id uuid.UUID, a ReminderAttempt) (int, bool, error) {
+	n, err := r.queries(ctx).RemindReceive(ctx, transactiondb.RemindReceiveParams{
+		ID: id, Now: a.Now, EligibleAt: a.EligibleAt,
+		MaxCount: int16(maxReminders), CooldownSecs: reminderCooldown.Seconds(),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return int(n), err == nil, err
 }
