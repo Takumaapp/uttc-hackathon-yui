@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // 写真・動画の置き場所（STORAGE_BACKEND）。
@@ -35,6 +37,11 @@ type Config struct {
 	JobAudience     string // Cloud Scheduler が付ける ID トークンの宛先（このサーバーの URL）
 	JobInvokerEmail string // 呼んでよいサービスアカウントのメール
 	OnCloudRun      bool   // Cloud Run の上で動いているか（K_SERVICE がある）
+
+	// WebSocket（需要のリアルタイム表示）の費用の見張り。0 なら realtime の既定値（200 本・10 分・270 秒）
+	WSMaxConns    int           // WS_MAX_CONNS：1 サーバーの接続の上限
+	WSIdleTimeout time.Duration // WS_IDLE_TIMEOUT：subscribe・ping がないと切る時間（例 10m）
+	WSMaxLifetime time.Duration // WS_MAX_LIFETIME：1 接続の最長（Cloud Run のリクエストのタイムアウトより短く。例 270s）
 }
 
 // DefaultGeminiModel は既定の Gemini のモデル。2026-10 にこのプロジェクトの asia-northeast1（東京）で
@@ -63,6 +70,10 @@ func Load() (Config, error) {
 		JobAudience:     os.Getenv("JOB_AUDIENCE"),
 		JobInvokerEmail: os.Getenv("JOB_INVOKER_EMAIL"),
 		OnCloudRun:      os.Getenv("K_SERVICE") != "",
+
+		WSMaxConns:    envInt("WS_MAX_CONNS"),
+		WSIdleTimeout: envDuration("WS_IDLE_TIMEOUT"),
+		WSMaxLifetime: envDuration("WS_MAX_LIFETIME"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
@@ -111,4 +122,22 @@ func splitComma(s string) []string {
 		}
 	}
 	return out
+}
+
+// envInt は整数の環境変数（ないか読めなければ 0 = 既定値を使う）。
+func envInt(key string) int {
+	n, err := strconv.Atoi(os.Getenv(key))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// envDuration は「10m」「270s」のような環境変数（ないか読めなければ 0 = 既定値を使う）。
+func envDuration(key string) time.Duration {
+	d, err := time.ParseDuration(os.Getenv(key))
+	if err != nil || d < 0 {
+		return 0
+	}
+	return d
 }

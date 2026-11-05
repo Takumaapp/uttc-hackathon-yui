@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,11 +16,12 @@ import (
 
 // PostgresRepository は sqlc が作ったコード（demanddb）を包んで、Repository を満たす。
 type PostgresRepository struct {
-	q *demanddb.Queries
+	q  *demanddb.Queries
+	db demanddb.DBTX
 }
 
 func NewRepository(db demanddb.DBTX) *PostgresRepository {
-	return &PostgresRepository{q: demanddb.New(db)}
+	return &PostgresRepository{q: demanddb.New(db), db: db}
 }
 
 func (r *PostgresRepository) LatestSnapshotAt(ctx context.Context) (time.Time, bool, error) {
@@ -144,7 +146,25 @@ func intPtr[T int16 | int32](p *T) *int {
 	return &v
 }
 
+// NotifyChannel は、需要ログを書いたときに NOTIFY する PostgreSQL のチャンネル名。
+// realtime（WebSocket）が各サーバーで LISTEN して、購読している画面に「探している人」の変化を送る（api-design.md 5 章）。
+const NotifyChannel = "demand_events"
+
 func (r *PostgresRepository) InsertEvent(ctx context.Context, row EventRow) error {
+	if err := r.insertEvent(ctx, row); err != nil {
+		return err
+	}
+	// 見ただけ（view）は「探している人」に数えないので知らせない。同じリクエストの中で NOTIFY する
+	// （応答のあとだと Cloud Run が CPU を絞って届かないことがあるため）。失敗しても記録は済んでいるのでエラーにしない
+	if row.EventType != EventView {
+		if _, err := r.db.Exec(ctx, "SELECT pg_notify($1, $2)", NotifyChannel, ""); err != nil {
+			slog.Warn("demand notify failed", "err", err)
+		}
+	}
+	return nil
+}
+
+func (r *PostgresRepository) insertEvent(ctx context.Context, row EventRow) error {
 	return r.q.InsertSearchEvent(ctx, demanddb.InsertSearchEventParams{
 		UserID:        row.UserID,
 		EventType:     row.EventType,
