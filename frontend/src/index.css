@@ -5432,3 +5432,287 @@ body:has(.sticky-bar) .toast {
 body:has(.sticky-bar) .celebrate {
   bottom: calc(170px + env(safe-area-inset-bottom, 0px));
 }
+
+/* ホームの「いまホット」（components/HotCarousel）：色つきのカードが左へ流れる。文字は白＋濃い色で AA（4.5:1）以上 */
+.hotc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.hotc-track {
+  display: flex;
+  gap: var(--sp-3);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  margin-inline: -16px;
+  padding-inline: 16px;
+  scroll-padding-inline: 16px;
+}
+.hotc-track::-webkit-scrollbar {
+  display: none;
+}
+.hotc-card {
+  flex: 0 0 85%;
+  min-height: 112px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: var(--sp-4);
+  border-radius: var(--r-l);
+  color: #ffffff;
+  text-decoration: none;
+  box-shadow: var(--shadow);
+  -webkit-tap-highlight-color: transparent;
+}
+.hotc-card.skel {
+  box-shadow: none;
+}
+.hotc-card:active {
+  transform: scale(0.98);
+}
+.hotc-card.c0 {
+  background: linear-gradient(135deg, #c2410c, #9a3412);
+}
+.hotc-card.c1 {
+  background: linear-gradient(135deg, #4338ca, #312e81);
+}
+.hotc-card.c2 {
+  background: linear-gradient(135deg, #0f766e, #115e59);
+}
+.hotc-card.c3 {
+  background: linear-gradient(135deg, #be185d, #9d174d);
+}
+.hotc-card.c4 {
+  background: linear-gradient(135deg, #6d28d9, #5b21b6);
+}
+.hotc-card.c5 {
+  background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
+}
+.hotc-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: var(--fs-l);
+  font-weight: 800;
+  line-height: 1.35;
+}
+.hotc-title svg {
+  flex: none;
+  margin-top: 2px;
+}
+.hotc-meta {
+  font-size: var(--fs-s);
+  font-weight: 700;
+}
+.hotc-sub {
+  font-size: var(--fs-xs);
+}
+.hotc-ctl {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+.hotc-dots {
+  display: flex;
+}
+.hotc-dots button {
+  position: relative;
+  width: 20px;
+  height: 24px;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.hotc-dots button::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: var(--r-pill);
+  background: var(--ink-3);
+  opacity: 0.45;
+  transition: width var(--dur) var(--ease-out), margin var(--dur) var(--ease-out), opacity var(--dur);
+}
+.hotc-dots button.on::before {
+  width: 18px;
+  margin-left: -9px;
+  opacity: 1;
+  background: var(--accent);
+}
+.hotc-pp {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 10px;
+  cursor: pointer;
+}
+/* 動画で探す：動画の上の細い帯（カードは小さく、点とボタンは出さない） */
+.feed-banner {
+  position: absolute;
+  top: calc(max(10px, env(safe-area-inset-top, 0px)) + 52px);
+  left: 0;
+  right: 0;
+  z-index: 4;
+}
+.hotc.overlay .hotc-card {
+  min-height: 0;
+  padding: 10px 14px;
+  flex-basis: 80%;
+  gap: 2px;
+}
+.hotc.overlay .hotc-title {
+  font-size: var(--fs-m);
+}
+.hotc.overlay .hotc-ctl {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hotc-card:active {
+    transform: none;
+  }
+  .hotc-dots button::before {
+    transition: none;
+  }
+}
+
+/* 商品写真の全画面ビューア（components/PhotoViewer）。背景は黒。つまんで拡大するので touch-action: none */
+.slide-btn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+.pv {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  color: #ffffff;
+  overscroll-behavior: contain;
+}
+.pv-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(10px, env(safe-area-inset-top, 0px)) 12px 0;
+  pointer-events: none;
+}
+.pv-top > * {
+  pointer-events: auto;
+}
+.pv-count {
+  background: rgba(0, 0, 0, 0.55);
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-s);
+  font-weight: 700;
+}
+.pv-btn {
+  width: var(--tap);
+  height: var(--tap);
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: var(--fs-xl);
+  line-height: 1;
+  cursor: pointer;
+}
+.pv-btn:disabled {
+  opacity: 0.3;
+}
+.pv-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+.pv-nav.prev {
+  left: 8px;
+}
+.pv-nav.next {
+  right: 8px;
+}
+.pv-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pv-strip {
+  display: flex;
+  height: 100%;
+  transition: transform var(--dur-slow) var(--ease-out);
+  will-change: transform;
+}
+.pv-strip.dragging {
+  transition: none;
+}
+.pv-slide {
+  flex: 0 0 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.pv-slide img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform var(--dur) var(--ease-out);
+  -webkit-user-drag: none;
+}
+.pv-strip.dragging .pv-slide img {
+  transition: none;
+}
+.pv-hint {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  margin: 0 auto;
+  width: fit-content;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.55);
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: #ffffff;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv-strip,
+  .pv-slide img {
+    transition: none;
+  }
+}
+.hotc.overlay .hotc-track {
+  margin-inline: 0;
+  padding-inline: 10px;
+  scroll-padding-inline: 10px;
+}
