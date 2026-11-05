@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { DmThreadList } from '../components/DmThreadList'
+import { GuestUpgrade } from '../components/GuestUpgrade'
 import { FlameIcon } from '../components/Icons'
 import { ItemCard } from '../components/ItemCard'
 import { MyBalance } from '../components/MyBalance'
@@ -35,7 +36,8 @@ function itemsPath(tab: Tab, cursor?: string): string {
 }
 
 export function MyPageScreen({ me }: { me: Me }) {
-  const { signOut } = useAuth()
+  const { state, signOut } = useAuth()
+  const isGuest = 'firebaseUser' in state && state.firebaseUser.isAnonymous
   const [tab, setTab] = useState<Tab>('all')
   const [items, setItems] = useState<MyItemSummary[] | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
@@ -76,9 +78,12 @@ export function MyPageScreen({ me }: { me: Me }) {
       <section className="card stack-s">
         <p className="signed-in">
           <strong>{me.displayName}</strong>
+          {isGuest && <span className="guest-chip">ゲスト</span>}
         </p>
         <p className="muted">{me.heightCm ? `${me.heightCm}cm` : '身長 未設定'}（ほかの人には見えません）</p>
       </section>
+
+      {isGuest && <GuestUpgrade />}
 
       <PrefectureCard me={me} />
 

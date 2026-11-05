@@ -1,0 +1,16 @@
+{
+  "name": "需要が見えるフリマ",
+  "short_name": "需要フリマ",
+  "description": "探している人が見えるから、売れる物がわかるフリマ。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F6F7FA",
+  "theme_color": "#E4572E",
+  "lang": "ja",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

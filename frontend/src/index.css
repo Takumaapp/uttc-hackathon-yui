@@ -4899,3 +4899,233 @@ dl {
   font-size: var(--fs-s);
   color: var(--ink-2);
 }
+
+/* ゲスト（匿名ログイン） */
+.guest-cta {
+  text-align: center;
+}
+.guest-btn {
+  min-height: 54px;
+  font-size: var(--fs-l);
+}
+.guest-note {
+  font-size: var(--fs-s);
+}
+.guest-chip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+/* 初回のご案内（3 枚のスライド） */
+.intro {
+  gap: 12px;
+  padding-top: 16px;
+}
+.intro-top {
+  display: flex;
+  justify-content: flex-end;
+}
+.intro-skip {
+  min-height: 40px;
+}
+.intro-track {
+  flex: 1;
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  margin: 0 -16px;
+}
+.intro-track::-webkit-scrollbar {
+  display: none;
+}
+.intro-slide {
+  flex: 0 0 100%;
+  scroll-snap-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: 0 24px;
+  text-align: center;
+}
+.intro-title {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--fs-xl);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.intro-body {
+  color: var(--ink-2);
+  font-size: var(--fs-base);
+  line-height: 1.7;
+}
+.intro-art {
+  display: grid;
+  place-items: center;
+  min-height: 190px;
+  border-radius: var(--r-l);
+  background: var(--hot-soft);
+  padding: 16px;
+}
+.intro-card,
+.intro-balance,
+.intro-next {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  box-shadow: var(--shadow);
+}
+.intro-card {
+  width: min(240px, 100%);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.intro-photo {
+  height: 84px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  position: relative;
+}
+.intro-demand {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--hot);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  animation: intro-pop 1.6s ease-in-out infinite alternate;
+}
+.intro-line {
+  font-size: var(--fs-s);
+  font-weight: 700;
+}
+.intro-people {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--hot-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.intro-chat {
+  width: min(260px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.intro-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: var(--r-l);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.intro-bubble.hot {
+  align-self: flex-start;
+  background: var(--hot);
+  border-color: var(--hot);
+  color: #fff;
+}
+.intro-bubble.me {
+  align-self: flex-end;
+}
+.intro-bubble.ok {
+  align-self: flex-start;
+  color: var(--hot-ink);
+}
+.intro-money {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.intro-balance,
+.intro-next {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.intro-balance span,
+.intro-next span {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  font-weight: 700;
+}
+.intro-balance strong {
+  font-size: var(--fs-l);
+  color: var(--hot-ink);
+}
+.intro-next {
+  color: var(--hot-ink);
+}
+.intro-arrow {
+  color: var(--hot-ink);
+  font-size: var(--fs-l);
+  font-weight: 700;
+}
+.intro-dots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.intro-dot {
+  width: 28px;
+  height: 28px;
+  background: none;
+  border: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.intro-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--line);
+  transition: width 0.2s, background 0.2s;
+}
+.intro-dot[aria-current='true']::before {
+  width: 22px;
+  background: var(--hot);
+}
+@keyframes intro-pop {
+  to {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-demand {
+    animation: none;
+  }
+  .intro-dot::before {
+    transition: none;
+  }
+}

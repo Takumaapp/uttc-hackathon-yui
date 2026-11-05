@@ -20,6 +20,10 @@ const messages: Record<string, string> = {
     'このメールアドレスは別の方法（メールアドレス or Google）で登録されています。登録したときの方法でログインしてください。',
   'auth/user-disabled': 'このアカウントは利用できません。',
   'auth/operation-not-allowed': 'このログイン方法は今は使えません。',
+  'auth/credential-already-in-use':
+    'このアカウントはすでに使われています。ゲストのデータは引き継げないので、いったんログアウトして、そのアカウントでログインしてください。',
+  'auth/provider-already-linked': 'すでにこの方法で登録されています。',
+  'auth/requires-recent-login': '時間がたったので、もう一度ゲストで試すところからやり直してください。',
   'auth/unauthorized-domain': 'このアドレスからのログインは許可されていません（Firebase の「承認済みドメイン」を確認してください）。',
 }
 

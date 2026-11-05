@@ -1,10 +1,13 @@
 // ログインの段階を見て、出す画面を決める。ログインと初期設定が済んだら、下のタブのある画面（ルーター）に進む。
+import { useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/AppLayout'
 import type { Me } from './lib/types'
 import { DmChatScreen } from './screens/DmChatScreen'
 import { DmListScreen } from './screens/DmListScreen'
+import { hasSeenIntro, markIntroSeen } from './lib/intro'
+import { IntroScreen } from './screens/IntroScreen'
 import { GenreScreen } from './screens/GenreScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { HotScreen } from './screens/HotScreen'
@@ -29,6 +32,8 @@ import { WantedNewScreen } from './screens/WantedNewScreen'
 
 export default function App() {
   const { state, reload, signOut } = useAuth()
+  // 初めて開いた人には、ログインの前にご案内を出す（見たかどうかは localStorage。読めなければ毎回出す）
+  const [introSeen, setIntroSeen] = useState(hasSeenIntro)
 
   switch (state.status) {
     case 'loading':
@@ -38,6 +43,16 @@ export default function App() {
         </main>
       )
     case 'signedOut':
+      if (!introSeen) {
+        return (
+          <IntroScreen
+            onDone={() => {
+              markIntroSeen()
+              setIntroSeen(true)
+            }}
+          />
+        )
+      }
       return <LoginScreen />
     case 'needsRegistration':
     case 'needsOnboarding':
