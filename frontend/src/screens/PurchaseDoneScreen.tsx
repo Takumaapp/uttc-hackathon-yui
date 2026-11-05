@@ -3,11 +3,16 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
 import { api } from '../lib/api'
+import { celebrateOnce } from '../lib/celebrate'
 import type { Transaction, TransactionDetailResponse } from '../lib/types'
 
 export function PurchaseDoneScreen() {
   const { txId } = useParams()
   const [tx, setTx] = useState<Transaction | null>(null)
+
+  useEffect(() => {
+    celebrateOnce(`purchase:${txId}`, '購入しました！')
+  }, [txId])
 
   useEffect(() => {
     let alive = true

@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { BellIcon, BoxIcon, ChatIcon, FlameIcon, MailIcon, SearchIcon, StarIcon, TagIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { agoLabel } from '../lib/comments'
+import { celebrate } from '../lib/celebrate'
 import {
   fetchNotifications,
   markRead,
@@ -105,6 +106,10 @@ export function NotificationsScreen() {
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)))
       // 既読にできなくても画面は開く（次に一覧を開いたとき、まだ未読に見えるだけ）
       markRead([n.id]).catch(() => {})
+    }
+    if (n.type === 'transaction' && n.title === '売上金が入りました') {
+      const m = /¥([d,]+)/.exec(n.body)
+      celebrate(m ? `売れました！¥${m[1]}が売上金に入りました` : '売れました！売上金に入りました')
     }
     const to = notificationTarget(n)
     if (to) navigate(to)

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { FlameIcon } from '../components/Icons'
 import { api } from '../lib/api'
+import { celebrateOnce } from '../lib/celebrate'
 import type { ItemResponse } from '../lib/types'
 
 /** 「探している 8人」「探している人（少数）」。いなければ null */
@@ -15,6 +16,10 @@ function whoText(label: string | null): string | null {
 export function SellDoneScreen() {
   const { itemId } = useParams()
   const [res, setRes] = useState<{ id: string; label: string | null } | null>(null)
+
+  useEffect(() => {
+    celebrateOnce(`listed:${itemId}`, '出品しました！探している人に届けます')
+  }, [itemId])
 
   useEffect(() => {
     let alive = true

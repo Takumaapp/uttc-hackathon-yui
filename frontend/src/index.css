@@ -5184,3 +5184,86 @@ dl {
     animation: none;
   }
 }
+
+/* ---------- 「やった！」の瞬間（紙吹雪＋一言）。押せるものをふさがない ---------- */
+.celebrate {
+  position: fixed;
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(398px, calc(100% - 32px));
+  z-index: 60;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+.celebrate-in {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  animation: celebrate-life 3.2s var(--ease-out) forwards;
+}
+.celebrate-msg {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--r-pill);
+  padding: 10px 18px;
+  font-size: var(--fs-m);
+  font-weight: 700;
+  text-align: center;
+  animation: celebrate-pop var(--dur-slow) var(--ease-out);
+}
+.confetti {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+.confetti i {
+  position: absolute;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-burst 1.3s var(--ease-out) forwards;
+}
+@keyframes confetti-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0) scale(0.6);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(var(--dy) + 40px)) rotate(var(--rot)) scale(1);
+  }
+}
+@keyframes celebrate-pop {
+  from {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+}
+@keyframes celebrate-life {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+  .celebrate-msg,
+  .celebrate-in {
+    animation: none;
+  }
+}
