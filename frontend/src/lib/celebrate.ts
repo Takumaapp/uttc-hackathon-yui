@@ -5,12 +5,24 @@ type Listener = (message: string) => void
 
 const listeners = new Set<Listener>()
 
+// 画面の中身（子）の effect は、枠（Celebration）の effect より先に動く。まだ聞いている人がいないときは、1 つだけ取っておく
+let pending: string | null = null
+
 export function celebrate(message: string) {
+  if (listeners.size === 0) {
+    pending = message
+    return
+  }
   for (const l of listeners) l(message)
 }
 
 export function onCelebrate(l: Listener): () => void {
   listeners.add(l)
+  if (pending) {
+    const m = pending
+    pending = null
+    l(m)
+  }
   return () => {
     listeners.delete(l)
   }
