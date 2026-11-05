@@ -1091,7 +1091,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 段階0・1 は普通の REST ＋ 画面側の定期的な再読み込みで作り、段階2 で WebSocket を足します。REST はそのまま残し、WebSocket は「新しいことが起きたよ」と知らせるだけにします（データを書き込む操作は REST のまま）。
 
-- 接続先：`wss://<Cloud Run の URL>/ws`（Cloud Run は WebSocket に対応。1 接続は最長 60 分なので、切れたら画面が自動でつなぎ直す）
+- 接続先：`wss://<Cloud Run の URL>/api/ws`（Cloud Run は WebSocket に対応。1 接続はリクエストのタイムアウト（既定 5 分）で切れるので、切れたら画面が自動でつなぎ直す。**需要のリアルタイム表示は 5.1 に作った**。DM などはまだ）
 - ブラウザの WebSocket はヘッダーを付けられないので、**つないだ直後の最初のメッセージでトークンを送る**
 - Cloud Run のインスタンスが複数になると「A のサーバーにつないだ人」に「B のサーバーで起きたこと」が届かないので、PostgreSQL の `LISTEN / NOTIFY` でサーバー同士に知らせる
 
@@ -1118,6 +1118,50 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 ```
 
 人数のリアルタイム表示でも **3 人未満は「少数」** のまま（`peopleCount` は送らず `peopleLabel` だけ送る）。
+
+### 5.1 需要のリアルタイム表示（作った：2026-11-05）
+
+`GET /api/ws`（WebSocket にアップグレード）。誰が探しているかは送らず、**REST と同じ言葉**（`peopleLabel`。3 人未満は「少数」、0 人は null）だけを送る。`peopleCount` は送らない。
+
+接続の決まり
+
+- Origin：ブラウザからの接続は、CORS と同じ許可リスト（`ALLOWED_ORIGINS`）にある Origin だけ（それ以外は 403）。Origin のない接続（ブラウザ以外）は通す（Cookie を使わず、トークンで守るため）
+- 認証：**つないだ直後の最初のメッセージ**で `{"type":"auth","token":"<Firebase ID トークン>"}`（URL にトークンを載せない）。`token` を省くとゲスト（トークンなし）で、`item:` `items:` の購読だけできる。ゲストの Firebase 匿名ログインはトークンがあるので、ふつうに使える。トークンが正しくなければ `error` を送って閉じコード 4401。最初のメッセージが `auth` でない・10 秒来ないときも閉じる
+- 上限：1 サーバー 200 本（超えると 503）。1 つの接続で見られる商品は 100 まで（1 回の subscribe は 50 まで）。10 秒に 40 通を超えると閉じる
+- 費用の見張り：何も送らない（subscribe・unsubscribe・ping のどれも）まま 10 分で閉じコード 4408。サーバーから 30 秒ごとに WebSocket の ping（heartbeat）。1 接続は最長 270 秒で閉じコード 1001（Cloud Run のタイムアウトの手前。画面がつなぎ直す）
+
+画面 → サーバー
+
+```json
+{ "type": "auth", "token": "<ID トークン。ゲストなら省く>" }   // 最初の 1 通だけ
+{ "type": "subscribe", "topic": "item:<itemId>" }                 // 商品詳細
+{ "type": "subscribe", "topic": "items:<id>,<id>,..." }          // 見えているカード（50 まで）
+{ "type": "subscribe", "topic": "seller:me" }                     // 自分の出品中の商品と出品の分析の合計（ログイン必須）
+{ "type": "unsubscribe", "topic": "..." }
+{ "type": "ping" }
+```
+
+サーバー → 画面
+
+```json
+{ "type": "ready", "authenticated": true }
+{ "type": "subscribed", "topic": "item:..." }  // unsubscribed も同じ形
+{ "type": "demand", "itemId": "…", "peopleLabel": "8人" }   // 購読した直後（いまの値）と、変わったとき。0 人は peopleLabel: null
+{ "type": "seller",
+  "seekers": { "count": 11, "label": "11人" },               // 出品中の商品ごとの人数の合計（insight と同じ数え方）。count は 3 人以上のときだけ
+  "items": [ { "itemId": "…", "count": null, "label": "少数" } ] }
+{ "type": "pong" }
+{ "type": "error", "code": "UNAUTHENTICATED | BAD_TOPIC | BAD_MESSAGE | TOO_MANY | AUTH_REQUIRED | INTERNAL", "topic": "…" }
+```
+
+閉じコード：4401（トークンが正しくない。同じトークンでは再接続しない）・4408（アイドル。次の操作があるまでつなぎ直さない）・1001（最長時間。すぐつなぎ直す）。
+
+しくみ
+
+1. 需要ログ（検索・0 件・いいね・保存・公開の質問など。閲覧は除く）を書いた**リクエストの中で** `NOTIFY demand_events`（db-design.md）
+2. 画面が 1 つ以上つながっているサーバーだけが `LISTEN` する（サーバーごとに専用の接続 1 本）。受けると約 1 秒まとめてから、購読中の商品の人数を 1 回の SQL（`CountSeekersForItems`）で数え直す
+3. 前に送った言葉から変わった商品だけ、**その商品の購読者にだけ**送る（`seller:me` は合計か商品ごとの人数が変わったときだけ）。Cloud Run が 2 台でも、どちらの台につないだ画面にも届く（NOTIFY は全台に届くため）
+4. ホットのランキング・ホームのお誘いは 15 分ごとの集計なので、WebSocket では送らない（`rankings` トピックは作っていない）
 
 ## 追記（2026-10-30）：価格提案と DM の AI 自動回答（段階 2）
 

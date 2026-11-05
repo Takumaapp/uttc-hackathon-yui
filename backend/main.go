@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/uttc-hackathon/backend/internal/ai"
 	"github.com/uttc-hackathon/backend/internal/comment"
 	"github.com/uttc-hackathon/backend/internal/demand"
@@ -27,6 +29,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/platform/gemini"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
 	"github.com/uttc-hackathon/backend/internal/platform/storage"
+	"github.com/uttc-hackathon/backend/internal/realtime"
 	"github.com/uttc-hackathon/backend/internal/transaction"
 	"github.com/uttc-hackathon/backend/internal/user"
 	"github.com/uttc-hackathon/backend/internal/wanted"
@@ -95,7 +98,8 @@ func run() error {
 	demandUsecase.UseSellTiming(notification.NewWriter(pool))
 	demandHandler := demand.NewHandler(demandUsecase)
 	// 出品者の分析（自分の商品の閲覧・いいね・保存の日ごとの数と、ひとことアドバイス。探している人・価格のグラフは demand のきまりを使う）
-	insightHandler := insight.NewHandler(insight.NewUsecase(insight.NewRepository(pool), userUsecase, demandRepo, demandUsecase, store))
+	insightRepo := insight.NewRepository(pool)
+	insightHandler := insight.NewHandler(insight.NewUsecase(insightRepo, userUsecase, demandRepo, demandUsecase, store))
 	// 需要まわり：検索・いいね・保存・閲覧の需要ログは demand の Recorder に、キーワードの正規化は ai の Normalizer に頼む。
 	// ai は item を使う（依存の向き ai → item）ので、item には後から小さなインターフェースとして渡す（UseDemand）
 	normalizer := ai.NewNormalizer(aiRepo, gen)
@@ -153,6 +157,25 @@ func run() error {
 	itemUsecase.UseWanted(wantedUsecase)
 	wantedHandler := wanted.NewHandler(wantedUsecase)
 
+	// 需要のリアルタイム表示：NOTIFY（demand の InsertEvent）を LISTEN して、購読中の画面にだけ「探している人」の言葉を送る。
+	// 出品者の購読（seller:me）は、自分の出品中の商品（insight の一覧と同じ）を数える
+	hub := realtime.NewHub(realtime.Config{
+		MaxConns: cfg.WSMaxConns, IdleTimeout: cfg.WSIdleTimeout, MaxLifetime: cfg.WSMaxLifetime, AllowedOrigins: cfg.AllowedOrigins,
+	}, demandRepo, func(ctx context.Context, uid string) ([]uuid.UUID, error) {
+		seller, ok, err := userUsecase.UserIDByFirebaseUID(ctx, uid)
+		if err != nil || !ok {
+			return nil, err
+		}
+		rows, err := insightRepo.ListItems(ctx, seller)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]uuid.UUID, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		return ids, nil
+	})
 	// このサーバーにある API の一覧（認証の列は api-design.md 2 章）
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", httpx.Health(pool))
@@ -237,6 +260,9 @@ func run() error {
 	mux.Handle("GET /api/users/me/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.ListMine)))
 	mux.Handle("GET /api/users/me/purchased-items", requireAuth(http.HandlerFunc(itemHandler.ListPurchased)))
 	mux.Handle("POST /api/items/{itemId}/relist", requireAuth(http.HandlerFunc(itemHandler.Relist)))
+	// 需要のリアルタイム表示（WebSocket。認証は最初のメッセージのトークン。ゲストはトークンなしでも item 系の購読ができる）
+	hub.UseListener(realtime.ListenPostgres(cfg.DatabaseURL, demand.NotifyChannel))
+	mux.Handle("GET /api/ws", realtime.NewHandler(hub, verifier))
 	// 内部ジョブ：Cloud Scheduler が決めたサービスアカウントの名前で付ける ID トークンを確かめる（api-design.md 4.12）
 	requireJob := auth.RequireJobCaller(auth.JobAuthConfig{Audience: cfg.JobAudience, InvokerEmail: cfg.JobInvokerEmail, OnCloudRun: cfg.OnCloudRun}, nil)
 	mux.Handle("POST /api/internal/jobs/refresh-demand", requireJob(http.HandlerFunc(demandHandler.RefreshSnapshot)))
@@ -247,6 +273,7 @@ func run() error {
 		mux.HandleFunc("GET /api/dev-media/{key...}", localStore.HandleGet)
 	}
 
+	defer hub.Close()
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           httpx.Logging(httpx.CORS(cfg.AllowedOrigins)(mux)),

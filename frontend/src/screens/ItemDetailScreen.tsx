@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { CommentPanel } from '../components/CommentPanel'
 import { DealTag } from '../components/DealTag'
-import { DemandTag } from '../components/DemandTag'
+import { LiveDemandTag } from '../components/LiveDemandTag'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { OfferButton, OfferStatusCard } from '../components/BuyerOffer'
@@ -153,7 +153,7 @@ export function ItemDetailScreen() {
           </span>
         )}
         <h2 className="item-title">{item.title}</h2>
-        <DemandTag label={item.demandPeopleLabel} variant="lg" countUp />
+        <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">
           {item.color && (

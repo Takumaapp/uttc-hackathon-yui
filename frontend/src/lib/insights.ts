@@ -38,3 +38,8 @@ export function md(date: string): string {
   const [, m, d] = date.split('-')
   return `${Number(m)}/${Number(d)}`
 }
+
+/** 画面に出す探している人：ライブの人数（WebSocket）が届いていればそれ、なければ REST の値。増減の矢印（trend）は REST のまま */
+export function withLiveSeekers(s: InsightSeekers, live: { count: number | null; label: string | null } | undefined): InsightSeekers {
+  return live ? { ...s, count: live.count, label: live.label } : s
+}

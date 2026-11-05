@@ -1,7 +1,10 @@
 package httpx
 
 import (
+	"bufio"
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"time"
@@ -56,4 +59,19 @@ type statusRecorder struct {
 func (s *statusRecorder) WriteHeader(code int) {
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap は http.ResponseController が元の ResponseWriter（Flush・Hijack など）に届くようにする。
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+// Hijack は WebSocket（接続の切り替え）に必要。ログ用の包みが邪魔をしないよう、元の ResponseWriter に任せる。
+func (s *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := s.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("response writer does not support hijacking")
+	}
+	if s.status == http.StatusOK {
+		s.status = http.StatusSwitchingProtocols
+	}
+	return h.Hijack()
 }

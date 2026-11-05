@@ -123,3 +123,14 @@ gcloud scheduler jobs create http refresh-demand --location=asia-northeast1 \
   --http-method=POST --oidc-service-account-email=uttc-scheduler@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com \
   --oidc-token-audience="https://uttc-backend-839981065378.asia-northeast1.run.app"
 ```
+
+## WebSocket（需要のリアルタイム表示）の Cloud Run の設定（2026-11-05）
+
+`GET /api/ws`（api-design.md 5.1）。追加のマイグレーション・追加の秘密はない。**設定は変えていない（このリポジトリのコードだけ）。** オーナーが考える項目：
+
+- **リクエストのタイムアウト**：WebSocket は Cloud Run から見ると 1 本の長いリクエストで、タイムアウトで切れる（既定 300 秒）。サーバーは 270 秒（`WS_MAX_LIFETIME`）でこちらから切り、画面が自動でつなぎ直すので、**既定の 300 秒のままでよい**。タイムアウトを延ばす（`--timeout`）と、つなぎっぱなしの時間が増えて無料枠の CPU 時間を使うので、延ばさない方が安全。延ばすなら `WS_MAX_LIFETIME` もそれより短く合わせる
+- **同時リクエスト数（`--concurrency`、既定 80）**：WebSocket 1 本が 1 リクエストを使う。サーバーの上限は 200 本（`WS_MAX_CONNS`）なので、80 のままだと 1 台 80 本で次のサーバーが立つ（最大 2 台 → 160 本）。デモの人数が多いなら `--concurrency=200` 以上にするか、`WS_MAX_CONNS` を 80 に下げて合わせる
+- **費用**：つながっている間は「処理中のリクエスト」なので、サーバーが起きたままになる（`--min-instances=0` ならつながりが全部切れると 0 台に戻る）。1 接続あたり最長 270 秒、何も送らないと 10 分（`WS_IDLE_TIMEOUT`）、タブが隠れると画面から切る。審査員が使う時間だけ動く想定。抑えたいときは `WS_MAX_CONNS` を下げる
+- **LISTEN の接続**：サーバー 1 台につき DB の接続が 1 本増える（つながりがある間だけ）。Cloud SQL の接続数の上限（既定は十分に大きい）に対して最大 2 本
+- **CPU の絞り**：開いている WebSocket は処理中のリクエストなので、応答後に CPU が絞られる問題は起きない。NOTIFY は需要ログを書くリクエストの中で終えている
+- 環境変数（任意。なければ既定値）：`WS_MAX_CONNS`（200）・`WS_IDLE_TIMEOUT`（10m）・`WS_MAX_LIFETIME`（270s）。許すオリジンは `ALLOWED_ORIGINS` と同じ

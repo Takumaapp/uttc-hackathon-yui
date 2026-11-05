@@ -5129,3 +5129,58 @@ dl {
     transition: none;
   }
 }
+
+/* ---- ライブ更新（WebSocket）：人数が変わったときのパルス ＋ 「ライブ」の点 ----
+   usePulse が pulse-a / pulse-b を交互に付けるので、続けて変わってもアニメーションがやり直される。
+   視差効果を減らす設定の人には動かさない（数え上げ CountUp も止まる）。 */
+@keyframes demPulseA {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+  22% { transform: scale(1.14); color: var(--hot); box-shadow: 0 0 0 6px color-mix(in srgb, var(--hot) 32%, transparent); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes demPulseB {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+  22% { transform: scale(1.14); color: var(--hot); box-shadow: 0 0 0 6px color-mix(in srgb, var(--hot) 32%, transparent); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+}
+.pulse-a {
+  animation: demPulseA 1.2s ease-out;
+}
+.pulse-b {
+  animation: demPulseB 1.2s ease-out;
+}
+.hot-n.pulse-a,
+.hot-n.pulse-b,
+.ins-tile-n.pulse-a,
+.ins-tile-n.pulse-b {
+  display: inline-block;
+  transform-origin: left center;
+  border-radius: var(--r-pill);
+}
+.live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--hot-ink);
+  vertical-align: middle;
+}
+.live-dot i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hot);
+  animation: liveBlink 1.6s ease-in-out infinite;
+}
+@keyframes liveBlink {
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-a,
+  .pulse-b,
+  .live-dot i {
+    animation: none;
+  }
+}

@@ -9,6 +9,11 @@ import { PageHeader } from '../components/PageHeader'
 import { OutlookChart, ReachChart } from '../components/PriceCharts'
 import { api, ApiError } from '../lib/api'
 import { yen } from '../lib/labels'
+import { withLiveSeekers } from '../lib/insights'
+import { useLiveSeller } from '../lib/live'
+import { usePulse } from '../lib/usePulse'
+import { CountUp } from '../components/CountUp'
+import { LiveDot } from '../components/LiveDot'
 import type { ItemInsights } from '../lib/types'
 import { SeekerOfferPanel } from '../components/SeekerOffers'
 import { CountTile, SeekerTile } from './InsightsScreen'
@@ -52,10 +57,27 @@ function priceVerdict(p: ItemInsights['price']): string[] {
   return out
 }
 
+const NO_SEEKERS = { count: null, label: null, previousLabel: null, trend: null } as const
+
+/** 「いま 12人」の数字。ライブで変わったときだけ光って数え上げる */
+function HotNumber({ label, live }: { label: string; live: boolean }) {
+  const pulse = usePulse(label)
+  return (
+    <>
+      <b className={`hot-n ${pulse}`.trim()}>
+        <CountUp value={label} mount={false} />
+      </b>
+      {live && <LiveDot />}
+    </>
+  )
+}
+
 export function InsightItemScreen() {
   const { itemId = '' } = useParams()
   const [data, setData] = useState<ItemInsights | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const { data: liveData, live } = useLiveSeller(data?.status === 'listed') // ライブの人数（つながらなければ REST の値のまま）
+  const seekers = withLiveSeekers(data?.seekers ?? NO_SEEKERS, liveData?.items[itemId])
 
   useEffect(() => {
     let alive = true
@@ -120,7 +142,7 @@ export function InsightItemScreen() {
               <CountTile label="見られた" c={data.views} />
               <CountTile label="いいね" c={data.likes} />
               <CountTile label="保存" c={data.saves} />
-              <SeekerTile s={data.seekers} />
+              <SeekerTile s={seekers} live={live} />
             </div>
           </section>
 
@@ -138,7 +160,7 @@ export function InsightItemScreen() {
             <p className="seek-line" aria-live="polite">
               <FlameIcon size={16} />
               <span>
-                いま <b className="hot-n">{data.seekers.label ?? '0人'}</b>
+                いま <HotNumber label={seekers.label ?? '0人'} live={live} />
                 {data.seekers.previousLabel && <>（1週間前は {data.seekers.previousLabel}）</>}
               </span>
             </p>
