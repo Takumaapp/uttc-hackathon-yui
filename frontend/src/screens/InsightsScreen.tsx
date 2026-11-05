@@ -1,14 +1,18 @@
 // 出品の分析（一覧。/mypage/insights。GET /api/users/me/insights）：
 // 直近 7 日の閲覧・いいね・保存・探している人の合計（その前の 7 日との比べつき）と、出品中の商品ごとのカード
 // （14 日の閲覧の小さな折れ線・探している人・ひとことアドバイス）。誰が見たかは出ない（数だけ）。
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { CountUp } from '../components/CountUp'
+import { LiveDot } from '../components/LiveDot'
 import { DemandTag } from '../components/DemandTag'
 import { Sparkline } from '../components/InsightCharts'
 import { PageHeader } from '../components/PageHeader'
 import { api } from '../lib/api'
-import { changeView, seekerTrendView, type ChangeView } from '../lib/insights'
+import { changeView, seekerTrendView, withLiveSeekers, type ChangeView } from '../lib/insights'
 import { yen } from '../lib/labels'
+import { useLiveSeller } from '../lib/live'
+import { usePulse } from '../lib/usePulse'
 import type { InsightChange, InsightSeekers, InsightsOverview } from '../lib/types'
 
 function ChangeBadge({ v }: { v: ChangeView }) {
@@ -19,11 +23,14 @@ function ChangeBadge({ v }: { v: ChangeView }) {
   )
 }
 
-function Tile({ label, value, change }: { label: string; value: string; change: ChangeView | null }) {
+function Tile({ label, value, change, pulse = '', live = false }: { label: string; value: ReactNode; change: ChangeView | null; pulse?: string; live?: boolean }) {
   return (
     <div className="ins-tile">
-      <span className="ins-tile-l">{label}</span>
-      <b className="ins-tile-n">{value}</b>
+      <span className="ins-tile-l">
+        {label}
+        {live && <LiveDot />}
+      </span>
+      <b className={`ins-tile-n ${pulse}`.trim()}>{value}</b>
       {change && <ChangeBadge v={change} />}
     </div>
   )
@@ -33,13 +40,16 @@ export function CountTile({ label, c }: { label: string; c: InsightChange }) {
   return <Tile label={label} value={c.current.toLocaleString('ja-JP')} change={changeView(c)} />
 }
 
-export function SeekerTile({ s, label = '探している人' }: { s: InsightSeekers; label?: string }) {
-  return <Tile label={label} value={s.label ?? '0人'} change={seekerTrendView(s)} />
+export function SeekerTile({ s, label = '探している人', live = false }: { s: InsightSeekers; label?: string; live?: boolean }) {
+  const value = s.label ?? '0人'
+  const pulse = usePulse(value) // ライブで人数が変わったときだけ光る
+  return <Tile label={label} value={<CountUp value={value} mount={false} />} change={seekerTrendView(s)} pulse={pulse} live={live} />
 }
 
 export function InsightsScreen() {
   const [data, setData] = useState<InsightsOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const { data: liveData, live } = useLiveSeller() // 探している人をライブで受ける（つながらなければ REST の値のまま）
 
   useEffect(() => {
     let alive = true
@@ -70,7 +80,7 @@ export function InsightsScreen() {
               <CountTile label="見られた" c={data.totals.views} />
               <CountTile label="いいね" c={data.totals.likes} />
               <CountTile label="保存" c={data.totals.saves} />
-              <SeekerTile s={data.totals.seekers} label="探している人（のべ）" />
+              <SeekerTile s={withLiveSeekers(data.totals.seekers, liveData?.seekers)} label="探している人（のべ）" live={live} />
             </div>
           </section>
 
@@ -91,7 +101,7 @@ export function InsightsScreen() {
                   <span className="ins-card-cap">14日の閲覧 ・ 直近7日 {it.views7}回</span>
                 </span>
                 <span className="ins-card-foot">
-                  <DemandTag showFew label={it.seekers.label} />
+                  <DemandTag showFew label={withLiveSeekers(it.seekers, liveData?.items[it.id]).label} />
                   <span className={`ins-advice-chip ${it.advice.level}`}>{it.advice.text}</span>
                 </span>
               </Link>

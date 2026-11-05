@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { CommentSheet } from './CommentSheet'
-import { DemandTag } from './DemandTag'
+import { LiveDemandTag } from './LiveDemandTag'
 import { yen } from '../lib/labels'
 import { useReactions } from '../lib/reactions'
 import type { FeedItem, Page } from '../lib/types'
@@ -262,7 +262,7 @@ function Reel({ item, index, active, load, muted, onToggleSound, onMutedByBrowse
               {yen(item.price)}
               <small>送料込み</small>
             </p>
-            <DemandTag label={item.demandPeopleLabel} variant="reel" countUp />
+            <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="reel" countUp />
             {sizeLine && <p className="reel-size">{sizeLine}</p>}
             {item.fitsMe && range ? (
               <span className="reel-fit ok">✓ あなたに合う {range}</span>

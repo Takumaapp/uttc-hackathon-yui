@@ -2,6 +2,7 @@
 // 人数の言葉（「8人」「少数」）はサーバーが決める（3 人未満は「少数」。正確な人数・誰かは出さない）。いなければ何も出さない。
 // 「少数」は買う人には「人気がない」と見えて逆効果なので、ふだんは出さない。売る人向けの画面（ホット・出品の分析など）だけ showFew で出す（オーナー決定 2026-11-02）。
 // 需要の見た目はアプリ全体で 1 つ：オレンジ（--hot 系）＋ 線の炎のアイコン ＋ 丸い札（docs/requirements.md「画面の見た目のきまり」）。
+import { usePulse } from '../lib/usePulse'
 import { CountUp } from './CountUp'
 import { FlameIcon } from './Icons'
 
@@ -21,12 +22,13 @@ type Props = {
 const ITEM_HINT = '過去30日にこの商品の条件で探した・いいねした人の数（名前は出ません）'
 
 export function DemandTag({ label, variant = 'card', hint = ITEM_HINT, countUp = false, prefix = '探している人', showFew = false }: Props) {
+  const pulse = usePulse(label) // 人数が変わったとき（ライブ更新）だけ、ぱっと光る
   if (!label || (label === '少数' && !showFew)) return null
   return (
-    <span className={`dem-tag ${variant}`} title={hint}>
+    <span className={`dem-tag ${variant} ${pulse}`.trim()} title={hint}>
       <FlameIcon size={variant === 'card' ? 13 : 15} />
       <span>
-        {prefix} {countUp ? <CountUp value={label} /> : label}
+        {prefix} <CountUp value={label} mount={countUp} />
       </span>
     </span>
   )

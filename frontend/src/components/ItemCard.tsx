@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { statusLabels, yen } from '../lib/labels'
 import type { ItemStatus, ReactionSource } from '../lib/types'
 import { DealTag } from './DealTag'
-import { DemandTag } from './DemandTag'
+import { LiveDemandTag } from './LiveDemandTag'
 import { ReactionButtons } from './ReactionButtons'
 
 type Props = {
@@ -41,7 +41,7 @@ export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, sho
           {status === 'sold' && <span className="ph-sold">SOLD</span>}
           {status !== 'sold' && <DealTag percent={discountPercent} />}
         </span>
-        {badge ?? <DemandTag label={demandLabel} />}
+        {badge ?? <LiveDemandTag itemId={id} label={demandLabel} live={demandLabel !== undefined} />}
         {showStatus && status && <span className={`status-tag ${status}`}>{statusLabels[status]}</span>}
         <span className="card-t">{title}</span>
       </Link>
