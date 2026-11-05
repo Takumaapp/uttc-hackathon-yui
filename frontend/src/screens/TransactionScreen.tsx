@@ -8,9 +8,10 @@ import { PageHeader } from '../components/PageHeader'
 import { ReminderBanner, ReminderButton } from '../components/ReceiveReminder'
 import { ShippingPanel, TrackingFields } from '../components/ShippingPanel'
 import { api, ApiError } from '../lib/api'
+import { celebrateOnce } from '../lib/celebrate'
 import { threadsForItem } from '../lib/dm'
 import { normalizeTracking } from '../lib/shipping'
-import { paymentLabels, ratingLabels, shippingLabels, shortDateTime } from '../lib/labels'
+import { paymentLabels, ratingLabels, shippingLabels, shortDateTime, yen } from '../lib/labels'
 import type { Carrier, DmThread, Rating, Review, Transaction, TransactionDetailResponse } from '../lib/types'
 
 // 取引相手とのメッセージへの入口。買い手：スレッドがあれば開く・なければ始められる。
@@ -73,6 +74,12 @@ export function TransactionScreen() {
       alive = false
     }
   }, [txId])
+
+  // 出品者が取引を完了した（売上金が入った）とき、一度だけ祝う
+  const sold = tx?.myRole === 'seller' && tx.status === 'completed' ? tx.price : null
+  useEffect(() => {
+    if (sold != null) celebrateOnce(`sale:${txId}`, `売れました！${yen(sold)}が売上金に入りました`)
+  }, [sold, txId])
 
   // 発送・受取評価・出品者評価のどれか。成功したら取引を読み直して画面を新しくする
   async function act(path: 'ship' | 'receive' | 'seller-review', body?: ActBody) {

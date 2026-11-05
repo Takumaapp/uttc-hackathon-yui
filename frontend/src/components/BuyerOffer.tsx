@@ -41,17 +41,18 @@ type ButtonProps = {
   price: number
   offer: Offer | null
   onOffer: (o: Offer) => void
+  className?: string
 }
 
 /** cta-bar に出すボタン（購入ボタンの隣）。値下げ交渉を受け付けない商品では呼び出し側が出さない */
-export function OfferButton({ itemId, title, price, offer, onOffer }: ButtonProps) {
+export function OfferButton({ itemId, title, price, offer, onOffer, className = 'btn ghost block' }: ButtonProps) {
   const [open, setOpen] = useState(false)
   if (minOfferPrice(price) == null) return null
   const label =
     offer?.status === 'pending' ? '値下げ交渉を出し直す' : offer?.status === 'approved' ? '別の金額で交渉し直す' : '値下げを交渉する'
   return (
     <>
-      <button type="button" className="btn ghost block" onClick={() => setOpen(true)}>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
         {label}
       </button>
       {open && (

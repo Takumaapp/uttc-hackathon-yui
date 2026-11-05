@@ -3,6 +3,7 @@
 // 買い手の名前はここ（提案の画面）では見える。通知には出さない（DM と同じ）。
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { celebrate } from '../lib/celebrate'
 import { yen } from '../lib/labels'
 import { answerOffer, discountLabel, fetchReceivedOffers, OFFER_VALID_HOURS, remainingLabel, type Offer } from '../lib/offers'
 
@@ -44,6 +45,7 @@ export function ReceivedOffers({ itemId, limit, hideWhenEmpty = false, heading, 
     try {
       const updated = await answerOffer(o.id, a)
       setOffers((prev) => prev?.map((x) => (x.id === o.id ? updated : x)) ?? prev)
+      if (a === 'approve') celebrate(`承認しました！${yen(updated.price)}で買えるようになりました`)
     } catch (err) {
       setError(err instanceof Error ? err.message : '返事を送れませんでした。')
       load() // 先に誰かが返事をしていた・売り切れたときなど、いまの状態に合わせる
