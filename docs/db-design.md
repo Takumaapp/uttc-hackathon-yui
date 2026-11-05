@@ -1157,3 +1157,16 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - `notifications.type` の CHECK に `seeker_offer`（受け取った人へ。出品者の名前は入れない）。
 - down（`018_seeker_offers.down.sql`）：`seeker_offer` の通知と `seller_to_seekers` の行を消してから CHECK・列・索引を戻し、`seeker_offer_sends` を落とす。ローカルで「up → down → up」を確かめた。
 - 本番への適用：自動デプロイの前に、本番のマイグレーションのスクリプトを実行する（コードが新しい表・列を読むので、先に）。
+
+## 追記（2026-11-05）：需要のリアルタイム表示の NOTIFY チャンネル（マイグレーションなし）
+
+表・列は増やさない。PostgreSQL の LISTEN / NOTIFY を 1 つだけ使う。
+
+| チャンネル | 送る側 | 受ける側 |
+|---|---|---|
+| `demand_events` | `demand` の `InsertEvent`（search_events に 1 行書いた直後、**同じリクエストの中で** `SELECT pg_notify('demand_events', '')`）。閲覧（view）は「探している人」に数えないので送らない | `realtime` の listener（サーバーごとに専用の接続を 1 本。画面が 1 つ以上つながっている間だけ LISTEN する） |
+
+- 中身（payload）は空。受けた側が「購読中の商品の人数を数え直す」（`CountSeekersForItems`、1 回の SQL）ので、中身はいらない
+- NOTIFY は DB のコミットのあとに届く。受けた側は約 1 秒まとめてから数え直す
+- LISTEN は直接つなぐ接続が必要（PgBouncer のトランザクションモードでは使えない。本番の Cloud SQL への接続（`--add-cloudsql-instances`）は直接つなぐのでそのまま使える）
+- つなぎ直したあと・最初の接続のときは、取りこぼしを埋めるために必ず 1 回数え直す
