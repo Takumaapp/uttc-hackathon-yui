@@ -104,6 +104,8 @@
 3. Go：認証ミドルウェア（`internal/platform/auth`）がトークンを確かめ → Firebase の uid（とメールアドレス）を `context` に入れる。`firebase_uid` で `users` を探すのは各 API の側（いまは user モジュール）。`platform` は業務のテーブルを知らない決まりのため。
 4. 初回だけ `users` に行がないので `GET /users/me` が `403 USER_NOT_REGISTERED` → 画面が初期設定画面を出す → `POST /auth/register`（表示名）→ `PATCH /users/me`（身長・性別）。
 
+匿名ログイン（ゲスト）：画面の「ゲストで試す」は `signInAnonymously` で得た ID トークンを同じように送る。トークンには `email` がなく `firebase.sign_in_provider` が `anonymous` になるが、Go 側はメールもプロバイダも要求しない（uid だけを使う）ので **API は変わらない**。画面が初回の `403 USER_NOT_REGISTERED` を受けたら、表示名「ゲスト＋数字 4 桁」で `POST /auth/register` し、`PATCH /users/me` で身長 170・性別 `unspecified` を送って初期設定を終える。あとから Google・メールをひも付けても uid は変わらないので、データはそのまま残る。
+
 ミドルウェアは 2 種類（2 章の「認証」列）：
 
 | 列 | ミドルウェア | トークンなし | トークンがおかしい（期限切れ・偽物・形が違う） |

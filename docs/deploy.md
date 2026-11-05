@@ -79,6 +79,17 @@ psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/
 2. バケットの CORS（`gcloud storage buckets update gs://uttc-media-9bad7b0d --cors-file=...`）
 3. Firebase の Authentication → 設定 → 承認済みドメイン
 
+## 「ゲストで試す」を使えるようにする（Firebase の匿名ログイン）
+
+画面の「ゲストで試す」は Firebase の匿名ログインを使う。**Firebase コンソールで有効にしないと動かない**（画面には「ゲストで試す機能は、いま準備中です」と出る。`auth/operation-not-allowed`）。サーバー（Go）の変更・環境変数・DB の変更は要らない。
+
+1. Firebase コンソール（このアプリのプロジェクト）→ **Authentication** を開く
+2. **Sign-in method（ログイン方法）** タブ → **新しいプロバイダを追加** → **匿名**（Anonymous）
+3. **有効にする** をオンにして **保存**
+4. 本番のアドレスが「設定 → 承認済みドメイン」に入っていることを確かめる（Google でのアカウント化に必要。上の「新しいアドレスから使えるようにするとき」）
+
+匿名ユーザーが増えすぎたときは、Authentication の設定で「未使用の匿名アカウントの自動削除」を有効にできる（Identity Platform へのアップグレードが必要。要らなければ放っておいてよい）。
+
 ## 費用を止めたいとき
 
 - Cloud SQL を止める：`gcloud sql instances patch uttc-db --activation-policy=NEVER`（戻すときは `ALWAYS`）
