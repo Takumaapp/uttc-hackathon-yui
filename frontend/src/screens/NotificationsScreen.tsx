@@ -108,7 +108,7 @@ export function NotificationsScreen() {
       markRead([n.id]).catch(() => {})
     }
     if (n.type === 'transaction' && n.title === '売上金が入りました') {
-      const m = /¥([d,]+)/.exec(n.body)
+      const m = /¥([0-9,]+)/.exec(n.body)
       celebrate(m ? `売れました！¥${m[1]}が売上金に入りました` : '売れました！売上金に入りました')
     }
     const to = notificationTarget(n)

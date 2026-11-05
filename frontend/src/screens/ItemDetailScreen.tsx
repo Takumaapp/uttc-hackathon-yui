@@ -9,12 +9,15 @@ import { DealTag } from '../components/DealTag'
 import { LiveDemandTag } from '../components/LiveDemandTag'
 import { PageHeader } from '../components/PageHeader'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
-import { OfferButton, OfferStatusCard } from '../components/BuyerOffer'
+import { OfferStatusCard } from '../components/BuyerOffer'
+import { BuyerActionBar, SellerActionBar } from '../components/ItemActionBar'
+import { Disclosure } from '../components/Disclosure'
 import { Recommendations } from '../components/Recommendations'
 import { ReceivedOffers } from '../components/ReceivedOffers'
 import { SeekerOfferPanel } from '../components/SeekerOffers'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
+import { celebrateOnce } from '../lib/celebrate'
 import { threadsForItem } from '../lib/dm'
 import { fetchMyOffer, usableOffer, type Offer } from '../lib/offers'
 import { referenceSourceLabel } from '../lib/referencePrice'
@@ -40,6 +43,7 @@ export function ItemDetailScreen() {
   const [busy, setBusy] = useState(false)
   const [threads, setThreads] = useState<DmThread[]>([]) // この商品の、自分が当事者の DM
   const [commentCount, setCommentCount] = useState<number | null>(null)
+  const [seekerOpen, setSeekerOpen] = useState(false)
   const [myOffer, setMyOffer] = useState<Offer | null>(null) // 値下げ交渉：買い手の自分の提案
 
   useEffect(() => {
@@ -84,6 +88,14 @@ export function ItemDetailScreen() {
     document.getElementById('comments')?.scrollIntoView({ block: 'start' })
   }, [loadedId, hash])
 
+  // 値下げ交渉が承認されたとき（買い手）、一度だけ祝う
+  const approved = usableOffer(myOffer)
+  const approvedId = approved?.id
+  const approvedPrice = approved?.price
+  useEffect(() => {
+    if (approvedId && approvedPrice != null) celebrateOnce(`offer:${approvedId}`, `承認されました！${yen(approvedPrice)}で買えます`)
+  }, [approvedId, approvedPrice])
+
   async function changeStatus(status: 'listed' | 'standby') {
     if (!item) return
     setBusy(true)
@@ -117,13 +129,14 @@ export function ItemDetailScreen() {
   const video = item.media.find((m) => m.type === 'video')
   const usable = usableOffer(myOffer) // 承認済みで期限内の提案（あれば、購入ボタンに交渉成立価格を出す）
   return (
-    <main className="screen tabbed detail">
+    <main className={`screen tabbed detail has-bar${item.isMine ? ' mine' : ''}`}>
       <PageHeader title="商品詳細" back />
       <div className="detail-media">
         <Carousel urls={photos.map((p) => p.url)} />
         {item.status === 'sold' && <span className="ph-sold big">SOLD</span>}
       </div>
 
+      {/* 1. 価格・需要の札・おトク札 → 題名・いいね・保存 → 大事な情報（サイズ・状態・色） */}
       <section className="stack-s">
         <div className="price-row">
           <span className="price">{yen(item.price)}</span>
@@ -147,15 +160,17 @@ export function ItemDetailScreen() {
             )}
           </p>
         )}
+        <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
+        <h2 className="item-title">{item.title}</h2>
         {item.inherited && (
           <span className="inherited-badge" title="このアプリで買った人が、もう一度出品した服です">
             このアプリで受け継がれた服
           </span>
         )}
-        <h2 className="item-title">{item.title}</h2>
-        <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">
+          {item.sizeLabel && <span className="tag">サイズ {item.sizeLabel}</span>}
+          <span className="tag">{conditionLabels[item.condition]}</span>
           {item.color && (
             <span className="tag">
               <span className="sw" style={{ background: item.color.hex }} />
@@ -163,8 +178,6 @@ export function ItemDetailScreen() {
             </span>
           )}
           {item.material && <span className="tag">素材 {item.material.nameJa}</span>}
-          {item.sizeLabel && <span className="tag">サイズ {item.sizeLabel}</span>}
-          <span className="tag">{conditionLabels[item.condition]}</span>
           {item.isMine && <span className="tag">♡ {item.likeCount}</span>}
         </div>
         {item.fitHeight && (
@@ -172,6 +185,16 @@ export function ItemDetailScreen() {
             合う身長の目安 {item.fitHeight.min}〜{item.fitHeight.max}cm{item.fitHeight.source === 'ai' ? '（AI推定）' : ''}
           </div>
         )}
+      </section>
+
+      {/* 値下げ交渉：出品者には届いた交渉（承認・お断り）、買い手には自分の提案の状態 */}
+      {item.isMine && item.status === 'listed' && <ReceivedOffers itemId={item.id} hideWhenEmpty heading="届いた交渉" />}
+      {!item.isMine && item.status === 'listed' && <OfferStatusCard offer={myOffer} />}
+
+      {/* 2. 説明 */}
+      <section className="stack-s">
+        <h2 className="sec-h">商品の説明</h2>
+        <p className="desc">{item.description || '（説明はありません）'}</p>
       </section>
 
       {video && (
@@ -185,22 +208,7 @@ export function ItemDetailScreen() {
         </section>
       )}
 
-      {item.isMine && item.status === 'listed' && item.price != null && (
-        <PriceSuggestionCard
-          key={`${item.id}-${item.price}`}
-          itemId={item.id}
-          onPriceChanged={(price) => setItem((prev) => (prev ? { ...prev, price } : prev))}
-        />
-      )}
-
-      {/* 値下げ交渉：出品者には届いた交渉（承認・お断り）、買い手には自分の提案の状態 */}
-      {item.isMine && item.status === 'listed' && <ReceivedOffers itemId={item.id} hideWhenEmpty heading="届いた交渉" />}
-      {item.isMine && (item.status === 'listed' || item.status === 'sold') && <SeekerOfferPanel key={item.id} itemId={item.id} title={item.title} />}
-      {!item.isMine && item.status === 'listed' && <OfferStatusCard offer={myOffer} />}
-
-      <section className="stack-s">
-        <h2 className="sec-h">商品の説明</h2>
-        <p className="desc">{item.description || '（説明はありません）'}</p>
+      <Disclosure title="商品の詳細">
         <dl className="spec">
           <dt>カテゴリ</dt>
           <dd>{item.category.nameJa}</dd>
@@ -213,8 +221,9 @@ export function ItemDetailScreen() {
           <dt>値下げ交渉</dt>
           <dd>{negotiationLabel(item)}</dd>
         </dl>
-      </section>
+      </Disclosure>
 
+      {/* 3. 出品者 → 配送 → 取引・メッセージ */}
       <section className="stack-s">
         <h2 className="sec-h">出品者</h2>
         <div className="seller">
@@ -226,8 +235,32 @@ export function ItemDetailScreen() {
             <span className="muted"> 良い {item.seller.reviewSummary.good} ・ 普通 {item.seller.reviewSummary.normal} ・ 悪い {item.seller.reviewSummary.bad}</span>
           </span>
         </div>
+        <p className="muted">配送：{item.shippingMethod ? shippingLabels[item.shippingMethod] : '—'}（送料込み）</p>
+        {item.transactionId && (
+          <Link to={`/transactions/${item.transactionId}`} className="btn secondary block">
+            取引画面へ
+          </Link>
+        )}
+        <DmButton item={item} threads={threads} />
       </section>
 
+      {/* 出品者の道具（たたんでおく） */}
+      {item.isMine && item.status === 'listed' && item.price != null && (
+        <Disclosure title="価格の見直し（AI）">
+          <PriceSuggestionCard
+            key={`${item.id}-${item.price}`}
+            itemId={item.id}
+            onPriceChanged={(price) => setItem((prev) => (prev ? { ...prev, price } : prev))}
+          />
+        </Disclosure>
+      )}
+      {item.isMine && (item.status === 'listed' || item.status === 'sold') && (
+        <Disclosure title="探している人にオファー" id="seeker-offer" open={seekerOpen} onToggle={setSeekerOpen}>
+          <SeekerOfferPanel key={item.id} itemId={item.id} title={item.title} />
+        </Disclosure>
+      )}
+
+      {/* 4. コメント */}
       <section className="stack-s" id="comments">
         <h2 className="sec-h">質問・コメント{commentCount != null ? `（${commentCount}）` : ''}</h2>
         <CommentPanel
@@ -246,52 +279,30 @@ export function ItemDetailScreen() {
         </p>
       )}
 
-      <div className="cta-bar col">
-        {item.isMine ? (
-          <>
-            {(item.status === 'listed' || item.status === 'sold') && (
-              <Link to={`/mypage/insights/${item.id}`} className="btn ghost block">
-                この商品の分析を見る
-              </Link>
-            )}
-            <Link to={`/items/${item.id}/edit`} className="btn secondary block">
-              編集する
-            </Link>
-            {item.status === 'listed' && (
-              <button type="button" className="btn ghost block" disabled={busy} onClick={() => void changeStatus('standby')}>
-                出品を取り下げる（非公開にする）
-              </button>
-            )}
-            {item.status === 'standby' && (
-              <button type="button" className="btn primary block" disabled={busy} onClick={() => void changeStatus('listed')}>
-                出品する
-              </button>
-            )}
-          </>
-        ) : item.status === 'listed' ? (
-          <>
-            <Link to={`/items/${item.id}/purchase`} className="btn primary block">
-              {usable ? `交渉成立価格 ${yen(usable.price)} で購入手続きへ` : '購入手続きへ'}
-            </Link>
-            {item.priceNegotiation !== 'none' && item.price != null && (
-              <OfferButton itemId={item.id} title={item.title} price={item.price} offer={myOffer} onOffer={setMyOffer} />
-            )}
-          </>
-        ) : (
-          <button type="button" className="btn primary block" disabled>
-            売り切れました
-          </button>
-        )}
-        {item.transactionId && (
-          <Link to={`/transactions/${item.transactionId}`} className="btn secondary block">
-            取引画面へ
-          </Link>
-        )}
-        <DmButton item={item} threads={threads} />
-      </div>
+      {item.isMine && item.status === 'listed' && (
+        <button type="button" className="btn ghost block" disabled={busy} onClick={() => void changeStatus('standby')}>
+          出品を取り下げる（非公開にする）
+        </button>
+      )}
 
-      {/* おすすめ（説明・コメント・購入ボタンの下。商品ごとに読み直す） */}
+      {/* 5. おすすめ */}
       <Recommendations key={item.id} itemId={item.id} />
+
+      {item.isMine ? (
+        <SellerActionBar
+          item={item}
+          busy={busy}
+          onOfferSeekers={() => {
+            setSeekerOpen(true)
+            window.setTimeout(() => document.getElementById('seeker-offer')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50)
+          }}
+          onRelist={() => void changeStatus('listed')}
+        />
+      ) : (
+        (item.status === 'listed' || item.status === 'sold') && (
+          <BuyerActionBar item={item} usable={usable} myOffer={myOffer} onOffer={setMyOffer} />
+        )
+      )}
     </main>
   )
 }

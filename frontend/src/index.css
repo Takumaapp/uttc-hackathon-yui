@@ -17,6 +17,9 @@
   --hot-soft: #ffede4;
   --danger: #c0262d;
   --danger-soft: #fdeceb;
+  /* 押せないボタン（文字 4.5:1 以上。薄くせず、平らな灰色で「押せない」を伝える） */
+  --disabled-bg: #e3e6ee;
+  --disabled-ink: #4f576b;
   --shadow: 0 1px 2px rgba(19, 24, 38, 0.06), 0 4px 14px rgba(19, 24, 38, 0.07);
   --font-display: 'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo',
     sans-serif;
@@ -75,6 +78,8 @@
     --hot-soft: #36190f;
     --danger: #ff8a8f;
     --danger-soft: #3a1518;
+    --disabled-bg: #2a3142;
+    --disabled-ink: #c3c9d8;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
     --shadow-lg: 0 8px 28px rgba(0, 0, 0, 0.6);
   }
@@ -210,8 +215,14 @@ p {
   text-align: center;
 }
 .btn:disabled {
-  opacity: 0.55;
+  background: var(--disabled-bg);
+  border-color: transparent;
+  color: var(--disabled-ink);
   cursor: not-allowed;
+}
+.btn.ghost:disabled {
+  background: none;
+  color: var(--ink-3);
 }
 .btn.primary {
   background: var(--accent);
@@ -1626,7 +1637,8 @@ textarea[aria-invalid='true'] {
   cursor: pointer;
 }
 .send-btn:disabled {
-  opacity: 0.4;
+  background: var(--disabled-bg);
+  color: var(--disabled-ink);
   cursor: default;
 }
 
@@ -2155,7 +2167,9 @@ dl {
   white-space: nowrap;
 }
 .chip:disabled {
-  opacity: 0.55;
+  background: var(--disabled-bg);
+  color: var(--disabled-ink);
+  border-color: transparent;
 }
 .chip.on {
   background: var(--ink);
@@ -3531,7 +3545,7 @@ dl {
   cursor: pointer;
 }
 .link-btn:disabled {
-  opacity: 0.5;
+  color: var(--ink-3);
   cursor: default;
 }
 .notif-list {
@@ -4258,7 +4272,7 @@ dl {
   outline-offset: 2px;
 }
 .pay-row.disabled {
-  opacity: 0.6;
+  opacity: 0.8;
   cursor: not-allowed;
 }
 .pay-row input {
@@ -5265,5 +5279,147 @@ dl {
   .celebrate-msg,
   .celebrate-in {
     animation: none;
+  }
+}
+
+/* ---------- 商品詳細：下に貼りつく操作バー（この画面ではタブの代わりに出る） ---------- */
+.sticky-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 430px; /* 枠（#root）と同じ幅。パソコンでも枠の中に収まる */
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 14px rgba(19, 24, 38, 0.08);
+}
+.sb-price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  line-height: 1.3;
+}
+.sb-price b {
+  font-family: var(--font-display);
+  font-size: var(--fs-l);
+  color: var(--ink);
+}
+.sb-was {
+  color: var(--ink-3);
+}
+.sb-row {
+  display: flex;
+  gap: 8px;
+}
+.sb-row .btn {
+  padding-inline: 12px;
+}
+.sb-main {
+  flex: 1.5 1 0;
+  min-width: 0;
+}
+.sb-sub {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* バーの分だけ本文の下を空ける（バーの後ろに隠れない） */
+.screen.tabbed.has-bar {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+}
+.screen.tabbed.has-bar.mine {
+  padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+}
+/* バーが出ている画面では下のタブを隠す（戻るは上の「‹」）。:has が使えない端末では、バーがタブを覆う */
+body:has(.sticky-bar) .tabbar {
+  display: none;
+}
+body:has(.sticky-bar) .toast {
+  bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+}
+
+/* たためる区切り */
+.disc {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.disc-btn {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--r-l);
+  text-align: left;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: var(--fs-base);
+}
+.disc-t {
+  flex: 1;
+}
+.disc-hint {
+  font-size: var(--fs-s);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.disc-chev {
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ink-3);
+  transition: transform var(--dur) var(--ease-out);
+}
+.disc-btn[aria-expanded='true'] .disc-chev {
+  transform: rotate(90deg);
+}
+.disc-body {
+  padding: 0 16px 16px;
+}
+.disc-body[hidden] {
+  display: none;
+}
+.disc-body > .act-card {
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+  background: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .disc-chev {
+    transition: none;
+  }
+}
+
+/* ---------- パソコン・プロジェクター：スマホ幅の枠を真ん中に（タブ・貼りつくバーも枠の中） ---------- */
+:root {
+  --desk: #d5d8df;
+  --bezel: #1b2030;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk: #020305;
+    --bezel: #3a4256;
+  }
+}
+@media (min-width: 601px) {
+  body {
+    background: var(--desk);
+  }
+  #root {
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 0 0 8px var(--bezel),
+      0 24px 70px rgba(0, 0, 0, 0.35);
   }
 }
