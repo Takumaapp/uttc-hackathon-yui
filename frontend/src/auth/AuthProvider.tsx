@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { onAuthStateChanged, signOut as firebaseSignOut, type User } from 'firebase/auth'
 import { auth } from '../lib/firebase'
 import { api, ApiError } from '../lib/api'
+import { registerGuest } from '../lib/guest'
 import type { Me, UserResponse } from '../lib/types'
 import { AuthContext, type AuthState } from './AuthContext'
 
@@ -16,12 +17,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const id = ++requestId.current
     setState({ status: 'loading' })
     try {
-      const { user } = await api<UserResponse>('GET', '/users/me')
+      let { user } = await api<UserResponse>('GET', '/users/me')
+      // ゲストは質問を飛ばす（途中で止まっていても、ここで初期設定まで済ませる）
+      if (!user.onboarded && firebaseUser.isAnonymous) user = (await registerGuest()).user
       if (id !== requestId.current) return
       setState(stateFromMe(firebaseUser, user))
     } catch (err) {
       if (id !== requestId.current) return
       if (err instanceof ApiError && err.code === 'USER_NOT_REGISTERED') {
+        if (firebaseUser.isAnonymous) {
+          // ゲストは自動で登録して、そのままホームへ
+          try {
+            const { user } = await registerGuest()
+            if (id !== requestId.current) return
+            setState(stateFromMe(firebaseUser, user))
+          } catch (e) {
+            if (id !== requestId.current) return
+            const message = e instanceof Error ? e.message : 'ゲストの準備ができませんでした。'
+            setState({ status: 'error', firebaseUser, message })
+          }
+          return
+        }
         setState({ status: 'needsRegistration', firebaseUser })
         return
       }
