@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup } from 'firebase/auth'
 import { auth, googleProvider } from '../lib/firebase'
 import { authErrorMessage } from '../lib/authErrors'
+import { useGuestSignIn } from '../lib/guest'
 
 type Mode = 'signIn' | 'signUp'
 
@@ -12,6 +13,7 @@ export function LoginScreen() {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const guest = useGuestSignIn()
 
   // ログインに成功すると AuthProvider が気づいて次の画面に進むので、ここでは失敗だけを扱う
   async function run(action: () => Promise<unknown>) {
@@ -54,8 +56,20 @@ export function LoginScreen() {
         <p className="muted">探している人が見えるから、売れる物がわかる。</p>
       </header>
 
+      <section className="card stack guest-cta">
+        <button type="button" className="btn primary block guest-btn" onClick={() => void guest.start()} disabled={busy || guest.busy}>
+          {guest.busy ? '準備しています…' : 'ゲストで試す（登録なし）'}
+        </button>
+        <p className="muted guest-note">メールアドレスもパスワードも要りません。あとからアカウントにできます。</p>
+        {guest.error && (
+          <p className="error" role="alert">
+            {guest.error}
+          </p>
+        )}
+      </section>
+
       <section className="card stack">
-        <button type="button" className="btn secondary block" onClick={handleGoogle} disabled={busy}>
+        <button type="button" className="btn secondary block" onClick={handleGoogle} disabled={busy || guest.busy}>
           <GoogleIcon />
           Google でログイン
         </button>
