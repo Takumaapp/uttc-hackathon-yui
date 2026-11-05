@@ -581,3 +581,47 @@ FROM (
     ORDER BY t.completed_at DESC
     LIMIT sqlc.arg(row_limit)
 ) o;
+
+-- =========================================================
+-- さがすの検索候補（GET /api/search/suggest。2026-11-05）
+-- 候補の材料は 60 秒に 1 回だけ読んで demand usecase のメモリに置き、入力のたびの絞り込みは Go で行う。
+-- 新しいインデックスは作らない（search_events_created_idx (created_at) で過去 30 日を読む）。
+-- =========================================================
+
+-- name: ListSuggestQueries :many
+-- 過去 30 日に、3 人以上の別々の人が入力した検索ワード（空白・大文字小文字をそろえて数える）。
+-- 3 人未満のワードは、誰かの私的な検索が漏れないよう、ここ（SQL）の時点で捨てる（HAVING）。
+-- 検索ログに残るのは「見ただけ以外の検索」。人数は同じ人を 1 人と数える（CountSeekersForItems と同じ）。
+SELECT
+    min(btrim(e.raw_keyword))::text AS keyword,
+    count(DISTINCT e.user_id)::integer AS people
+FROM search_events e
+WHERE e.created_at >= now() - interval '30 days'
+  AND e.event_type <> 'view'
+  AND e.raw_keyword IS NOT NULL
+  AND char_length(btrim(e.raw_keyword)) BETWEEN 1 AND 30
+GROUP BY lower(regexp_replace(btrim(e.raw_keyword), '\s+', ' ', 'g'))
+HAVING count(DISTINCT e.user_id) >= 3
+ORDER BY people DESC, keyword
+LIMIT 300;
+
+-- name: ListSuggestBrands :many
+-- 出品中の商品のブランド名と、その商品数（人数ではなく商品の数。item の表を読むだけ）。
+SELECT btrim(i.brand)::text AS brand, count(*)::integer AS item_count
+FROM items i
+WHERE i.status = 'listed' AND i.hidden_at IS NULL AND i.brand IS NOT NULL AND btrim(i.brand) <> ''
+GROUP BY btrim(i.brand)
+ORDER BY item_count DESC, brand
+LIMIT 300;
+
+-- name: ListSuggestCategories :many
+-- カテゴリ名と、出品中の商品数（親カテゴリは子の分も含める）。
+SELECT
+    c.code,
+    c.name_ja,
+    (SELECT count(*) FROM items i
+     JOIN categories ic ON ic.code = i.category_code
+     WHERE i.status = 'listed' AND i.hidden_at IS NULL
+       AND (i.category_code = c.code OR ic.parent_code = c.code))::integer AS item_count
+FROM categories c
+ORDER BY c.sort_order;

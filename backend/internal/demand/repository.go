@@ -230,3 +230,39 @@ func toInt32(p *int) *int32 {
 	v := int32(*p)
 	return &v
 }
+
+func (r *PostgresRepository) SuggestQueries(ctx context.Context) ([]SuggestQueryRow, error) {
+	rows, err := r.q.ListSuggestQueries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SuggestQueryRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, SuggestQueryRow{Keyword: row.Keyword, People: int(row.People)})
+	}
+	return out, nil
+}
+
+func (r *PostgresRepository) SuggestBrands(ctx context.Context) ([]SuggestBrandRow, error) {
+	rows, err := r.q.ListSuggestBrands(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SuggestBrandRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, SuggestBrandRow{Brand: row.Brand, ItemCount: int(row.ItemCount)})
+	}
+	return out, nil
+}
+
+func (r *PostgresRepository) SuggestCategories(ctx context.Context) ([]SuggestCategoryRow, error) {
+	rows, err := r.q.ListSuggestCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SuggestCategoryRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, SuggestCategoryRow{Code: row.Code, NameJa: row.NameJa, ItemCount: int(row.ItemCount)})
+	}
+	return out, nil
+}
