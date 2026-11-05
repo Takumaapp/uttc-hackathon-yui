@@ -8,6 +8,7 @@ import { CommentPanel } from '../components/CommentPanel'
 import { DealTag } from '../components/DealTag'
 import { LiveDemandTag } from '../components/LiveDemandTag'
 import { PageHeader } from '../components/PageHeader'
+import { PhotoViewer } from '../components/PhotoViewer'
 import { PriceSuggestionCard } from '../components/PriceSuggestionCard'
 import { OfferStatusCard } from '../components/BuyerOffer'
 import { BuyerActionBar, SellerActionBar } from '../components/ItemActionBar'
@@ -340,10 +341,12 @@ function DmButton({ item, threads }: { item: ItemDetail; threads: DmThread[] }) 
   )
 }
 
-// 写真を横にスワイプして見る（scroll-snap）。左右のボタンでも動かせる。
+// 写真を横にスワイプして見る（scroll-snap）。左右のボタンでも動かせる。写真を押すと全画面（components/PhotoViewer。つまんで拡大できる）。
 function Carousel({ urls }: { urls: string[] }) {
   const ref = useRef<HTMLDivElement>(null)
   const [index, setIndex] = useState(0)
+  const [viewer, setViewer] = useState<number | null>(null) // 全画面で見ているとき、その写真の番号
+  const viewedRef = useRef(0)
   if (urls.length === 0) return <div className="slide empty">写真なし</div>
 
   const go = (i: number) => {
@@ -360,7 +363,17 @@ function Carousel({ urls }: { urls: string[] }) {
       >
         {urls.map((u, i) => (
           <div key={u} className="slide">
-            <img src={u} alt={`商品写真 ${i + 1}`} />
+            <button
+              type="button"
+              className="slide-btn"
+              aria-label={`写真 ${i + 1} を大きく見る`}
+              onClick={() => {
+                viewedRef.current = i
+                setViewer(i)
+              }}
+            >
+              <img src={u} alt={`商品写真 ${i + 1}`} />
+            </button>
           </div>
         ))}
       </div>
@@ -383,6 +396,20 @@ function Carousel({ urls }: { urls: string[] }) {
       <span className="car-count">
         {index + 1} / {urls.length}
       </span>
+      {viewer !== null && (
+        <PhotoViewer
+          urls={urls}
+          start={viewer}
+          onIndexChange={(i) => {
+            viewedRef.current = i
+          }}
+          onClose={() => {
+            // 閉じたとき、詳細の写真も最後に見ていた位置にそろえる
+            setViewer(null)
+            requestAnimationFrame(() => ref.current?.scrollTo({ left: ref.current.clientWidth * viewedRef.current }))
+          }}
+        />
+      )}
     </div>
   )
 }

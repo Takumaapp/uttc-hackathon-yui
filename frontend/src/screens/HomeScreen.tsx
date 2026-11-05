@@ -2,6 +2,7 @@
 // 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
 // 見出しの右（動画のときは左上）にお知らせのベル（components/NotificationBell）。
 import { useEffect, useState, type ReactNode } from 'react'
+import { HotCarousel } from '../components/HotCarousel'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
 import { NotificationBell } from '../components/NotificationBell'
@@ -45,7 +46,7 @@ export function HomeScreen() {
     saveMode(m)
   }
   const toggle = <ModeToggle mode={mode} onChange={change} />
-  if (mode === 'video') return <VideoFeed top={toggle} left={<NotificationBell variant="video" />} />
+  if (mode === 'video') return <VideoFeed top={toggle} left={<NotificationBell variant="video" />} banner={<HotCarousel variant="overlay" />} />
   return <PhotoHome toggle={toggle} />
 }
 
@@ -116,6 +117,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
         {toggle}
       </header>
 
+      <HotCarousel />
       <DemandHighlightCard />
       <SeekingTop3 />
       <FromMySearches />
