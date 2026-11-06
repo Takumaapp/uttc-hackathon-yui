@@ -33,7 +33,9 @@ export async function api<T>(method: Method, path: string, body?: unknown, signa
     // getIdToken は期限（1 時間）が近ければ自動で新しいトークンに取り替えてくれる
     headers.Authorization = `Bearer ${await user.getIdToken()}`
   }
-  if (body !== undefined) {
+  // FormData（音声などのファイル）はそのまま送る（Content-Type はブラウザが境界つきで付ける）
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
+  if (body !== undefined && !isForm) {
     headers['Content-Type'] = 'application/json'
   }
 
@@ -42,7 +44,7 @@ export async function api<T>(method: Method, path: string, body?: unknown, signa
     res = await fetch(`${baseUrl}/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
       signal,
     })
   } catch {
