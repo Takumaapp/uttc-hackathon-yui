@@ -2,7 +2,9 @@ package ai
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
@@ -236,4 +238,73 @@ func (h *ReferencePriceHandler) Find(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, r, err)
 	}
+}
+
+// VoiceHandler は POST /api/ai/voice-search（声で探す。短い音声を文字にして、絞り込み条件に直す）。
+// 音声は multipart の "audio"、または Content-Type が audio/* の本文そのまま。保存はしない。
+type VoiceHandler struct {
+	v *VoiceSearcher
+}
+
+func NewVoiceHandler(v *VoiceSearcher) *VoiceHandler {
+	return &VoiceHandler{v: v}
+}
+
+func (h *VoiceHandler) Search(w http.ResponseWriter, r *http.Request) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
+		return
+	}
+	// multipart の枠の分だけ上限を少し大きくする（音声そのものは VoiceMaxAudioBytes まで）
+	r.Body = http.MaxBytesReader(w, r.Body, VoiceMaxAudioBytes+64<<10)
+	mime, audio, err := readVoiceBody(r)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge) || len(audio) > VoiceMaxAudioBytes:
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "AUDIO_TOO_LARGE",
+			"音声が長すぎます。15秒以内で、もう一度話してください", nil)
+		return
+	case err != nil:
+		httpx.WriteError(w, http.StatusBadRequest, "INVALID_AUDIO", "音声を読み取れませんでした。もう一度お試しください", nil)
+		return
+	}
+
+	res, err := h.v.Search(r.Context(), uid, mime, audio)
+	switch {
+	case err == nil:
+		httpx.WriteJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrVoiceAudio):
+		httpx.WriteError(w, http.StatusBadRequest, "INVALID_AUDIO", "この形式の音声は使えません。キーワードで探してください", nil)
+	case errors.Is(err, ErrVoiceNotUnderstood):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "VOICE_NOT_UNDERSTOOD",
+			"うまく聞き取れませんでした。もう一度、ゆっくり話してみてください", nil)
+	case errors.Is(err, ErrVoiceRateLimited):
+		httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED",
+			"声での検索は1分に10回までです。少し待ってからお試しください", nil)
+	case errors.Is(err, ErrUnavailable):
+		httpx.WriteError(w, http.StatusBadGateway, "AI_UNAVAILABLE",
+			"声の聞き取りに失敗しました。もう一度試すか、キーワードで探してください", nil)
+	default:
+		httpx.WriteInternalError(w, r, err)
+	}
+}
+
+// readVoiceBody は音声の形式（MIME）と中身を取り出す。
+func readVoiceBody(r *http.Request) (string, []byte, error) {
+	ct := r.Header.Get("Content-Type")
+	if strings.HasPrefix(strings.ToLower(ct), "multipart/form-data") {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			return "", nil, err
+		}
+		f, hdr, err := r.FormFile("audio")
+		if err != nil {
+			return "", nil, err
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, VoiceMaxAudioBytes+1))
+		return hdr.Header.Get("Content-Type"), b, err
+	}
+	b, err := io.ReadAll(r.Body)
+	return ct, b, err
 }

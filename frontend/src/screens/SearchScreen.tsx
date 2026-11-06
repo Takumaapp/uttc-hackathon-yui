@@ -8,6 +8,7 @@ import { ItemCard } from '../components/ItemCard'
 import { PageHeader } from '../components/PageHeader'
 import { RelaxedSimilar } from '../components/RelaxedSimilar'
 import { SearchSuggest } from '../components/SearchSuggest'
+import { VoiceSearch } from '../components/VoiceSearch'
 import { api } from '../lib/api'
 import { conditionLabels, genderTargetLabels, swatch } from '../lib/labels'
 import { useMasters, type Masters } from '../lib/masters'
@@ -24,6 +25,7 @@ import {
   type SearchState,
 } from '../lib/search'
 import { addRecent, applySuggest, type SuggestItem } from '../lib/suggest'
+import { voiceToSearch, type VoiceResult } from '../lib/voice'
 import { wantedNewPath } from '../lib/wanted'
 import type { DemandGenre, ItemSummary, Me, Normalized, RankingsResponse, SearchResponse, SortKey } from '../lib/types'
 
@@ -83,6 +85,13 @@ export function SearchScreen({ me }: { me: Me }) {
     go({ ...state, q: qInput })
   }
 
+  // 声で探す：聞き取った条件で検索し直す（URL が変わると、ふつうの検索と同じ道で GET /api/items が呼ばれ、需要も 1 回だけ記録される）
+  function applyVoice(r: VoiceResult) {
+    const next = voiceToSearch(r, state.sort)
+    setQInput(next.q)
+    go(next)
+  }
+
   // 検索候補（人数つき）を選んだ：条件つきの候補は絞り込みごと、言葉の候補は今の絞り込みを残して検索する
   function pickSuggest(item: SuggestItem) {
     const next = applySuggest(item, state.filters)
@@ -122,6 +131,7 @@ export function SearchScreen({ me }: { me: Me }) {
           onSearchText={(text) => go({ ...state, q: text })}
           onPick={pickSuggest}
         >
+          <VoiceSearch onResult={applyVoice} />
           <button type="submit" className="btn primary sm">
             検索
           </button>

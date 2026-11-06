@@ -112,6 +112,8 @@ func run() error {
 		Seekers:    demandRepo, // 商品ごとの「探している人」（一覧は 1 回の SQL）
 	})
 	normalizeHandler := ai.NewNormalizeHandler(normalizer, userUsecase)
+	// 声で探す：1 回の Gemini で文字起こしと条件づくり。音声は保存せず、需要の記録は画面がふつうの検索を実行したときの 1 回だけ
+	voiceHandler := ai.NewVoiceHandler(ai.NewVoiceSearcher(aiRepo, gen))
 	aiHandler := ai.NewHandler(ai.NewUsecase(aiRepo, userUsecase, itemUsecase, store, gen))
 	// 価格提案：材料は DB から読むだけ（読み取り専用の例外）、決めるのはルール、説明文だけ Gemini（ai_jobs に記録）
 	priceHandler := ai.NewPriceHandler(ai.NewPriceAdvisor(aiRepo, userUsecase, gen))
@@ -257,6 +259,7 @@ func run() error {
 	mux.Handle("GET /api/demand/price-insight", requireAuth(http.HandlerFunc(demandHandler.PriceInsight)))
 	mux.Handle("GET /api/feed/from-my-searches", requireAuth(http.HandlerFunc(itemHandler.FromMySearches)))
 	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))
+	mux.Handle("POST /api/ai/voice-search", requireAuth(http.HandlerFunc(voiceHandler.Search)))
 	mux.Handle("GET /api/wanted-posts", optionalAuth(http.HandlerFunc(wantedHandler.List)))
 	mux.Handle("POST /api/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.Create)))
 	mux.Handle("POST /api/wanted-posts/{postId}/close", requireAuth(http.HandlerFunc(wantedHandler.Close)))

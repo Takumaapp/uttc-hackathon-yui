@@ -201,6 +201,7 @@
 | | `POST /ai/listing-drafts/video` | ○ | |
 | | `GET /ai/jobs/{jobId}`（作らない。動画の下書きを同期にしたため） | ○ | |
 | | `POST /ai/normalize-search` | ○ | |
+| | `POST /ai/voice-search` | ○ | 声で探す（短い音声 → 文字起こしと絞り込み条件。音声は保存しない） |
 | | `POST /ai/official-info`（公式の情報を調べる） | ○ | |
 | | `POST /ai/reference-price`（新品の参考価格を調べる） | ○ | |
 | 内部ジョブ | `POST /internal/jobs/refresh-demand` | Cloud Scheduler | |
@@ -1072,6 +1073,22 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 ```
 
 エラー：400（`fields.keyword = "invalid"`：空・100 文字超）、403 `USER_NOT_REGISTERED`。Gemini の失敗・時間切れ・使いすぎ（1 人 1 時間 60 回）は**エラーにせず**、ルールで読み取れた分を返す（`from: "rule"`。需要の PR で 502 をやめた）。ブランドは項目にせず `remainingKeyword` に残す。
+
+#### `POST /ai/voice-search` — 声で探す
+
+短い音声（日本語）を、Gemini 1 回で文字起こしと絞り込み条件にする。音声は保存しない（`ai_jobs` にも書かない）。需要は記録しない（画面が結果の条件で `GET /items` を呼んだときの 1 回だけ記録される）。
+
+- リクエスト：`multipart/form-data` の `audio`、または `Content-Type: audio/*` の本文そのまま。形式は webm・mp4・aac・mpeg・wav・ogg。2MB まで
+- レスポンス 200：
+
+```json
+{ "transcript": "黒のジャケットで170cmくらい、1万円まで",
+  "filters": { "category": "jacket", "colors": ["black"], "materials": [], "gender": null, "height": 170,
+               "conditionMin": null, "priceMin": null, "priceMax": 10000, "keyword": "" },
+  "summary": "ブラック・ジャケット・170cm前後・1万円まで" }
+```
+
+エラー：400 `INVALID_AUDIO`、413 `AUDIO_TOO_LARGE`、422 `VOICE_NOT_UNDERSTOOD`（無音・雑音・条件なし）、429 `RATE_LIMITED`（1 人 1 分 10 回）、502 `AI_UNAVAILABLE`（Gemini の失敗・15 秒の時間切れ）。
 
 ### 4.12 内部ジョブ（Cloud Scheduler から呼ぶ）
 
