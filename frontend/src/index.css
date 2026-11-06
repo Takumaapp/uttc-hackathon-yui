@@ -5716,3 +5716,109 @@ body:has(.sticky-bar) .celebrate {
   padding-inline: 10px;
   scroll-padding-inline: 10px;
 }
+
+/* さがす：検索候補（コンボボックス）。入力欄の下に重ねて出す */
+.sg {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+}
+.sg-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: min(60vh, 440px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  box-shadow: var(--shadow-lg);
+  padding: 6px 0;
+}
+.sg-group + .sg-group {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.sg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 14px 0;
+}
+.sg-head h2 {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--ink-3);
+}
+.sg-clear {
+  min-height: var(--tap);
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  cursor: pointer;
+}
+.sg-line {
+  display: flex;
+  align-items: stretch;
+}
+.sg-opt {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: var(--fs-base);
+  color: var(--ink);
+  cursor: pointer;
+}
+.sg-opt.on,
+.sg-opt:hover {
+  background: var(--accent-soft);
+}
+.sg-opt .sg-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sg-opt .dem-tag {
+  flex: none;
+  align-self: center;
+  white-space: nowrap;
+}
+.sg-opt mark {
+  background: none;
+  color: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.sg-ic {
+  flex: none;
+  color: var(--ink-3);
+}
+.sg-del {
+  flex: none;
+  width: var(--tap);
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: var(--fs-m);
+  cursor: pointer;
+}
+.sg-del:hover {
+  color: var(--danger);
+}

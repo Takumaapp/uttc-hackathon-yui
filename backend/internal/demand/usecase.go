@@ -75,6 +75,9 @@ type Usecase struct {
 	maps mapReader
 	// sellNotifier は売りどきアラートを入れる（UseSellTiming で渡す。nil なら送らない）
 	sellNotifier SellTimingNotifier
+	// suggestSrc・suggestMemo は検索候補用（UseSuggest で渡す。suggest.go）
+	suggestSrc  SuggestSource
+	suggestMemo suggestCache
 }
 
 func NewUsecase(repo Repository, users Users) *Usecase {

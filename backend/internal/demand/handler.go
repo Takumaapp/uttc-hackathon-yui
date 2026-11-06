@@ -40,6 +40,27 @@ func (h *Handler) Rankings(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
+// Suggest は GET /api/search/suggest?q=&limit=（さがすの検索候補）。OptionalAuth の後ろで動く（ゲストも使える）。
+// 候補を出すだけで需要ログは書かない。q が空なら「いま探されている」。
+func (h *Handler) Suggest(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	errs := httpx.FieldErrors{}
+	limit := suggestDefaultLimit
+	if n := httpx.QueryInt(q, "limit", 1, suggestMaxLimit, errs); n != nil {
+		limit = *n
+	}
+	if len(errs) > 0 {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	result, err := h.uc.Suggest(r.Context(), q.Get("q"), limit)
+	if err != nil {
+		httpx.WriteInternalError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
 // LikelyItems は GET /api/users/me/likely-items（あなたが持っていそうな物）。RequireAuth の後ろで動く。
 func (h *Handler) LikelyItems(w http.ResponseWriter, r *http.Request) {
 	uid, ok := auth.UID(r.Context())

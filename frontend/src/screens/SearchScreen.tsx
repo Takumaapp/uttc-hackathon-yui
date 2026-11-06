@@ -7,6 +7,7 @@ import { FilterSheet } from '../components/FilterSheet'
 import { ItemCard } from '../components/ItemCard'
 import { PageHeader } from '../components/PageHeader'
 import { RelaxedSimilar } from '../components/RelaxedSimilar'
+import { SearchSuggest } from '../components/SearchSuggest'
 import { api } from '../lib/api'
 import { conditionLabels, genderTargetLabels, swatch } from '../lib/labels'
 import { useMasters, type Masters } from '../lib/masters'
@@ -22,6 +23,7 @@ import {
   type Filters,
   type SearchState,
 } from '../lib/search'
+import { addRecent, applySuggest, type SuggestItem } from '../lib/suggest'
 import { wantedNewPath } from '../lib/wanted'
 import type { DemandGenre, ItemSummary, Me, Normalized, RankingsResponse, SearchResponse, SortKey } from '../lib/types'
 
@@ -77,7 +79,15 @@ export function SearchScreen({ me }: { me: Me }) {
   function submit(e: FormEvent) {
     e.preventDefault()
     ;(document.activeElement as HTMLElement | null)?.blur() // スマホのキーボードを閉じる
+    addRecent(qInput)
     go({ ...state, q: qInput })
+  }
+
+  // 検索候補（人数つき）を選んだ：条件つきの候補は絞り込みごと、言葉の候補は今の絞り込みを残して検索する
+  function pickSuggest(item: SuggestItem) {
+    const next = applySuggest(item, state.filters)
+    setQInput(next.q)
+    go({ ...state, ...next })
   }
 
   async function more() {
@@ -106,21 +116,16 @@ export function SearchScreen({ me }: { me: Me }) {
       <PageHeader title="さがす" />
 
       <form className="sform" role="search" onSubmit={submit}>
-        <div className="sbox">
-          <span aria-hidden="true">⌕</span>
-          <input
-            type="search"
-            value={qInput}
-            onChange={(e) => setQInput(e.target.value)}
-            placeholder="例：黒 ジャケット 170cm"
-            aria-label="キーワード"
-            enterKeyHint="search"
-            autoComplete="off"
-          />
-        </div>
-        <button type="submit" className="btn primary sm">
-          検索
-        </button>
+        <SearchSuggest
+          value={qInput}
+          onChange={setQInput}
+          onSearchText={(text) => go({ ...state, q: text })}
+          onPick={pickSuggest}
+        >
+          <button type="submit" className="btn primary sm">
+            検索
+          </button>
+        </SearchSuggest>
       </form>
 
       <p className="note seek-note">

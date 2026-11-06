@@ -24,8 +24,9 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 /**
  * API を呼んで JSON を返す。失敗したら ApiError を投げる。
  * path は "/api" のあとの部分（例："/users/me"）。
+ * signal を渡すと、あとから abort() で通信をやめられる（入力のたびに出す検索候補で、古い通信を捨てるのに使う）。
  */
-export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {}
   const user = auth.currentUser
   if (user) {
@@ -42,6 +43,7 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     })
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', 'サーバーにつながりませんでした。通信状態を確かめて、もう一度お試しください。')
