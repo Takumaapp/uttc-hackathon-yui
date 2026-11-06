@@ -1,15 +1,18 @@
 // ホーム：上の切りかえで「写真で探す」（新着の商品を 2 列で並べる。GET /api/items）と
 // 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
 // 見出しの右（動画のときは左上）にお知らせのベル（components/NotificationBell）。
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HotCarousel } from '../components/HotCarousel'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
 import { NotificationBell } from '../components/NotificationBell'
+import { LazyFallback } from '../components/LazyFallback'
 import { SkeletonGrid } from '../components/Skeleton'
-import { VideoFeed } from '../components/VideoFeed'
 import { api } from '../lib/api'
 import type { ItemSummary, Page } from '../lib/types'
+
+// 動画で探す（縦に流す画面）は、選んだときに読み込む。写真のホームの最初の表示を軽くするため
+const VideoFeed = lazy(() => import('../components/VideoFeed').then((m) => ({ default: m.VideoFeed })))
 
 const PAGE_SIZE = 20
 
@@ -46,7 +49,13 @@ export function HomeScreen() {
     saveMode(m)
   }
   const toggle = <ModeToggle mode={mode} onChange={change} />
-  if (mode === 'video') return <VideoFeed top={toggle} left={<NotificationBell variant="video" />} banner={<HotCarousel variant="overlay" />} />
+  if (mode === 'video') {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <VideoFeed top={toggle} left={<NotificationBell variant="video" />} banner={<HotCarousel variant="overlay" />} />
+      </Suspense>
+    )
+  }
   return <PhotoHome toggle={toggle} />
 }
 
@@ -131,9 +140,10 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
         )}
         {items.length === 0 && loading && <SkeletonGrid />}
         <div className="grid">
-          {items.map((it) => (
+          {items.map((it, i) => (
             <ItemCard
               key={it.id}
+              priority={i < 2}
               id={it.id}
               title={it.title}
               price={it.price}

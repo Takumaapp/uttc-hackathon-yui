@@ -24,14 +24,24 @@ type Props = {
   demandLabel?: string | null
   /** 新品参考価格より安いときの「○%お得」の○（あれば写真の左上に小さな札。売り切れには出さない） */
   discountPercent?: number | null
+  /** 最初の画面に見える写真なら true（すぐ読み込む。それ以外は見えそうになってから読む） */
+  priority?: boolean
 }
 
-export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, showStatus, badge, reactions, demandLabel, discountPercent }: Props) {
+export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, showStatus, badge, reactions, demandLabel, discountPercent, priority }: Props) {
   return (
     <div className="item-card">
       <Link to={`/items/${id}`} className="item-link">
         <span className="ph">
-          {thumbnailUrl ? <img src={thumbnailUrl} alt="" loading="lazy" /> : <span className="ph-none">写真なし</span>}
+          {thumbnailUrl ? (
+            <img
+              src={thumbnailUrl}
+              alt=""
+              loading={priority ? 'eager' : 'lazy'}
+              fetchPriority={priority ? 'high' : undefined}
+              decoding="async"
+            />
+          ) : <span className="ph-none">写真なし</span>}
           {hasVideo && (
             <span className="ph-badge">
               <span aria-hidden="true">▶</span> 動画
