@@ -5454,6 +5454,41 @@ body:has(.sticky-bar) .celebrate {
 .hotc-track::-webkit-scrollbar {
   display: none;
 }
+/* 左右の端の ‹ ›：カードの文字（内側の余白 16px）にかからないよう、画面の端ぎりぎりに置く */
+.hotc-view {
+  position: relative;
+}
+.hotc-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  display: grid;
+  place-items: center;
+  padding: 0 0 3px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.35);
+  color: #ffffff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hotc-nav.prev {
+  left: -14px;
+}
+.hotc-nav.next {
+  right: -14px;
+}
+.hotc-nav:active {
+  background: rgb(0 0 0 / 0.55);
+}
+.hotc.overlay .hotc-nav {
+  display: none;
+}
 .hotc-card {
   flex: 0 0 85%;
   min-height: 112px;
