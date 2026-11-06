@@ -17,16 +17,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const id = ++requestId.current
     setState({ status: 'loading' })
     try {
-      let { user } = await api<UserResponse>('GET', '/users/me')
-      // ゲストは質問を飛ばす（途中で止まっていても、ここで初期設定まで済ませる）
-      if (!user.onboarded && firebaseUser.isAnonymous) user = (await registerGuest()).user
+      // ゲストも同じ初期設定画面で 2 つの質問に答える（登録だけ済んで止まっていたら、そのまま画面へ戻る）
+      const { user } = await api<UserResponse>('GET', '/users/me')
       if (id !== requestId.current) return
       setState(stateFromMe(firebaseUser, user))
     } catch (err) {
       if (id !== requestId.current) return
       if (err instanceof ApiError && err.code === 'USER_NOT_REGISTERED') {
         if (firebaseUser.isAnonymous) {
-          // ゲストは自動で登録して、そのままホームへ
+          // ゲストは表示名だけ自動で登録して、初期設定画面（2 つの質問）へ
           try {
             const { user } = await registerGuest()
             if (id !== requestId.current) return

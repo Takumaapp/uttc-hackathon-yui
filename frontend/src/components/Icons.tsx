@@ -122,3 +122,25 @@ export function TagIcon({ size }: { size?: number }) {
     </Svg>
   )
 }
+
+/** きらり（塗りつぶし。「あなたが持っていそうな物」の案内などに） */
+export function SparkleIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path
+        fill="currentColor"
+        stroke="none"
+        d="M12 2.5l2 5.6 5.6 2-5.6 2-2 5.6-2-5.6-5.6-2 5.6-2zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1-2.1-.9 2.1-.9z"
+      />
+    </Svg>
+  )
+}
+
+/** 鍵（見えない・守られている、の合図） */
+export function LockIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M6.5 11h11v9h-11zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+    </Svg>
+  )
+}

@@ -8,9 +8,6 @@ import { authErrorMessage } from './authErrors'
 import { api } from './api'
 import type { UserResponse } from './types'
 
-/** ゲストの初期設定（質問を飛ばすための既定値） */
-export const GUEST_HEIGHT_CM = 170
-
 function randomSuffix(): string {
   const bytes = new Uint8Array(2)
   crypto.getRandomValues(bytes)
@@ -18,19 +15,16 @@ function randomSuffix(): string {
 }
 
 /**
- * 匿名ユーザーをアプリのユーザーとして登録し、初期設定も済ませる。
- * 何度呼んでも安全（register は 2 回目以降 200、PATCH は同じ値で上書きするだけ）。
+ * 匿名ユーザーをアプリのユーザーとして登録する（表示名は「ゲスト＋数字 4 桁」）。
+ * 身長・よく着る服は登録しない。初期設定画面（OnboardingScreen）で本人に答えてもらう。
+ * 何度呼んでも安全（register は 2 回目以降 200 で同じユーザーが返る）。
  */
 export async function registerGuest(): Promise<UserResponse> {
   const displayName = `ゲスト${randomSuffix()}`
-  await api<UserResponse>('POST', '/auth/register', { displayName })
-  return api<UserResponse>('PATCH', '/users/me', {
-    heightCm: GUEST_HEIGHT_CM,
-    gender: 'unspecified', // 「どちらも」
-  })
+  return api<UserResponse>('POST', '/auth/register', { displayName })
 }
 
-/** 「ゲストで試す」ボタン用。成功すると AuthProvider が気づいて自動で登録し、ホームへ進む。 */
+/** 「ゲストで試す」ボタン用。成功すると AuthProvider が気づいて自動で登録し、初期設定画面（2 つの質問）へ進む。 */
 export function useGuestSignIn() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
