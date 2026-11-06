@@ -3,6 +3,7 @@
 // 3 人未満の「少数」のジャンルは出さない（誰かを特定させない k = 3。docs/requirements.md）。
 // 動き：3.5 秒ごとに 1 枚ずつ左へ（最後まで行ったら最初へ戻る）。指で触っている間・タブが隠れている間・
 // 触ったあとの数秒は止める。「視差効果を減らす」の人には自動では動かさない（指で横にスワイプはできる）。
+// 横のタップでも切り替えられる：左右の端の ‹ › ボタン、端に少し見えているカードを押すとそのカードへ。
 import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -130,6 +131,12 @@ function HotTrack({ genres, variant }: { genres: DemandGenre[]; variant: 'page' 
     setIndex(best)
   }
 
+  // 前・次へ（端まで行ったら反対の端へ）
+  function step(d: 1 | -1) {
+    hold()
+    goTo((indexRef.current + d + genres.length) % genres.length)
+  }
+
   const touch = (on: boolean) => () => {
     touching.current = on
     hold()
@@ -145,40 +152,61 @@ function HotTrack({ genres, variant }: { genres: DemandGenre[]; variant: 'page' 
           </Link>
         </div>
       )}
-      <div
-        className="hotc-track"
-        ref={ref}
-        onScroll={onScroll}
-        onPointerDown={touch(true)}
-        onPointerUp={touch(false)}
-        onPointerCancel={touch(false)}
-        onTouchStart={touch(true)}
-        onTouchEnd={touch(false)}
-        onTouchCancel={touch(false)}
-        onFocus={hold}
-        onWheel={hold}
-      >
-        {genres.map((g, i) => {
-          const { title, growth } = cardText(g)
-          return (
-            <Link
-              key={g.label}
-              to={`/hot/genre?${genreQuery(g)}`}
-              state={{ genre: g }}
-              className={`hotc-card c${i % 6}`}
-              aria-roledescription="slide"
-            >
-              <span className="hotc-title">
-                <FlameIcon size={18} />
-                <span>{title}</span>
-              </span>
-              <span className="hotc-meta">
-                {g.peopleLabel}が探しています{growth ? ` ・ ${growth}` : ''}
-              </span>
-              {g.budgetCenter != null && variant === 'page' && <span className="hotc-sub">予算の中心 {yen(g.budgetCenter)}</span>}
-            </Link>
-          )
-        })}
+      <div className="hotc-view">
+        <div
+          className="hotc-track"
+          ref={ref}
+          onScroll={onScroll}
+          onPointerDown={touch(true)}
+          onPointerUp={touch(false)}
+          onPointerCancel={touch(false)}
+          onTouchStart={touch(true)}
+          onTouchEnd={touch(false)}
+          onTouchCancel={touch(false)}
+          onFocus={hold}
+          onWheel={hold}
+        >
+          {genres.map((g, i) => {
+            const { title, growth } = cardText(g)
+            return (
+              <Link
+                key={g.label}
+                to={`/hot/genre?${genreQuery(g)}`}
+                state={{ genre: g }}
+                className={`hotc-card c${i % 6}`}
+                aria-roledescription="slide"
+                onClick={(e) => {
+                  // 端に少し見えているカードは、開かずにそのカードへ移る
+                  if (i === index) return
+                  e.preventDefault()
+                  hold()
+                  goTo(i)
+                }}
+              >
+                <span className="hotc-title">
+                  <FlameIcon size={18} />
+                  <span>{title}</span>
+                </span>
+                <span className="hotc-meta">
+                  {g.peopleLabel}が探しています{growth ? ` ・ ${growth}` : ''}
+                </span>
+                {g.budgetCenter != null && variant === 'page' && (
+                  <span className="hotc-sub">予算の中心 {yen(g.budgetCenter)}</span>
+                )}
+              </Link>
+            )
+          })}
+        </div>
+        {genres.length > 1 && (
+          <>
+            <button type="button" className="hotc-nav prev" aria-label="前のカード" onClick={() => step(-1)}>
+              ‹
+            </button>
+            <button type="button" className="hotc-nav next" aria-label="次のカード" onClick={() => step(1)}>
+              ›
+            </button>
+          </>
+        )}
       </div>
       {genres.length > 1 && (
         <div className="hotc-ctl">
