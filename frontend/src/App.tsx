@@ -1,34 +1,40 @@
 // ログインの段階を見て、出す画面を決める。ログインと初期設定が済んだら、下のタブのある画面（ルーター）に進む。
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/AppLayout'
+import { LazyFallback } from './components/LazyFallback'
+import { lazyScreen } from './lib/lazyScreen'
 import type { Me } from './lib/types'
-import { DmChatScreen } from './screens/DmChatScreen'
-import { DmListScreen } from './screens/DmListScreen'
 import { hasSeenIntro, markIntroSeen } from './lib/intro'
 import { IntroScreen } from './screens/IntroScreen'
-import { GenreScreen } from './screens/GenreScreen'
 import { HomeScreen } from './screens/HomeScreen'
-import { HotScreen } from './screens/HotScreen'
-import { ItemDetailRoute } from './screens/ItemDetailScreen'
-import { OffersScreen } from './screens/OffersScreen'
-import { ItemEditScreen } from './screens/ItemEditScreen'
 import { LoginScreen } from './screens/LoginScreen'
-import { MyPageScreen } from './screens/MyPageScreen'
-import { InsightItemScreen } from './screens/InsightItemScreen'
-import { InsightsScreen } from './screens/InsightsScreen'
-import { NotificationsScreen } from './screens/NotificationsScreen'
-import { OnboardingScreen } from './screens/OnboardingScreen'
-import { PurchaseDoneScreen } from './screens/PurchaseDoneScreen'
-import { PurchaseScreen } from './screens/PurchaseScreen'
-import { SearchScreen } from './screens/SearchScreen'
-import { SellDoneScreen } from './screens/SellDoneScreen'
-import { SellMenuScreen } from './screens/SellMenuScreen'
-import { SellPhotoScreen, SellVideoScreen } from './screens/SellPhotoScreen'
-import { TransactionScreen } from './screens/TransactionScreen'
-import { RelistScreen } from './screens/RelistScreen'
-import { WantedNewScreen } from './screens/WantedNewScreen'
+
+// 最初に見える画面（ご案内・ログイン・ホーム）以外は、開いたときに読み込む（最初の表示を速くするため）。
+// 読み込み方は lib/lazyScreen.ts に集めてある（下のタブの行き先の先読みもそこ）。
+const DmChatScreen = lazyScreen('DmChatScreen')
+const DmListScreen = lazyScreen('DmListScreen')
+const GenreScreen = lazyScreen('GenreScreen')
+const HotScreen = lazyScreen('HotScreen')
+const ItemDetailRoute = lazyScreen('ItemDetailRoute')
+const OffersScreen = lazyScreen('OffersScreen')
+const ItemEditScreen = lazyScreen('ItemEditScreen')
+const MyPageScreen = lazyScreen('MyPageScreen')
+const InsightItemScreen = lazyScreen('InsightItemScreen')
+const InsightsScreen = lazyScreen('InsightsScreen')
+const NotificationsScreen = lazyScreen('NotificationsScreen')
+const OnboardingScreen = lazyScreen('OnboardingScreen')
+const PurchaseDoneScreen = lazyScreen('PurchaseDoneScreen')
+const PurchaseScreen = lazyScreen('PurchaseScreen')
+const SearchScreen = lazyScreen('SearchScreen')
+const SellDoneScreen = lazyScreen('SellDoneScreen')
+const SellMenuScreen = lazyScreen('SellMenuScreen')
+const SellPhotoScreen = lazyScreen('SellPhotoScreen')
+const SellVideoScreen = lazyScreen('SellVideoScreen')
+const TransactionScreen = lazyScreen('TransactionScreen')
+const RelistScreen = lazyScreen('RelistScreen')
+const WantedNewScreen = lazyScreen('WantedNewScreen')
 
 export default function App() {
   const { state, reload, signOut } = useAuth()
@@ -56,7 +62,11 @@ export default function App() {
       return <LoginScreen />
     case 'needsRegistration':
     case 'needsOnboarding':
-      return <OnboardingScreen />
+      return (
+        <Suspense fallback={<LazyFallback />}>
+          <OnboardingScreen />
+        </Suspense>
+      )
     case 'ready':
       return <AppRoutes me={state.me} />
     case 'error':
