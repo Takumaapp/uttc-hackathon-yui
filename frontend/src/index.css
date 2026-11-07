@@ -6261,3 +6261,118 @@ body:has(.sticky-bar) .celebrate {
     opacity: 0.7;
   }
 }
+
+/* ---- 需要インデックス（ホームの一番上。白い地・紺の文字・緑は「需要」だけ。2026-11-07） ---- */
+.dix {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  box-shadow: var(--shadow);
+}
+.dix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dix-head .live-dot {
+  margin-left: 0;
+}
+.dix-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+.dix-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+}
+.dix-n {
+  font-family: var(--font-num);
+  font-size: 42px;
+  line-height: 1.1;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.dix-n.pulse-a,
+.dix-n.pulse-b {
+  display: inline-block;
+  transform-origin: left center;
+  border-radius: var(--r-pill);
+}
+.dix-n-wait {
+  font-size: 30px;
+  color: var(--ink-3);
+}
+.dix-unit {
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.dix-chip {
+  align-self: flex-start;
+  font-family: var(--font-num);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+}
+.dix-chip.up {
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+}
+.dix-chip.flat {
+  background: var(--line);
+  color: var(--ink-2);
+}
+.dix-spark {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 72px;
+  overflow: visible;
+}
+.dix-spark-area {
+  fill: var(--hot-soft);
+}
+.dix-spark-line {
+  fill: none;
+  stroke: var(--hot);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.dix-spark-halo {
+  fill: color-mix(in srgb, var(--hot) 28%, transparent);
+}
+.dix-spark-dot {
+  fill: var(--hot);
+}
+.dix-genres {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  text-decoration: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dix-genres-k {
+  color: var(--ink-3);
+}
+.dix-skel-n {
+  width: 60%;
+  height: 44px;
+  border-radius: 8px;
+}
+.dix-skel-spark {
+  height: 56px;
+  border-radius: 8px;
+}

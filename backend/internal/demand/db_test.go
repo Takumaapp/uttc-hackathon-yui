@@ -139,3 +139,43 @@ func TestSearchEventsRejectUnknownOrDuplicatedCodes(t *testing.T) {
 		}
 	}
 }
+
+// 需要インデックス：view は数えず、同じ人は 1 人、14 日ぶんの日ごとの行（0 の日も）が返る。
+func TestDemandIndexQueries(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	repo := NewRepository(pool)
+	baseP, baseV, err := repo.DemandIndexWeeks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := seedUsers(t, pool, 3)
+	for _, id := range ids {
+		for i := 0; i < 2; i++ { // 同じ人の 2 回は 1 人
+			if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type) VALUES ($1, 'filtered_search')`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type) VALUES ($1, 'view')`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	people, _, err := repo.DemandIndexWeeks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if people != baseP+3 {
+		t.Errorf("people = %d, want %d", people, baseP+3)
+	}
+	_ = baseV
+	daily, err := repo.DemandIndexDaily(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(daily) != 14 {
+		t.Fatalf("daily rows = %d, want 14", len(daily))
+	}
+	if daily[13].People < 3 {
+		t.Errorf("today = %d, want >= 3", daily[13].People)
+	}
+}

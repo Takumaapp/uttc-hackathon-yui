@@ -78,6 +78,9 @@ type Usecase struct {
 	// suggestSrc・suggestMemo は検索候補用（UseSuggest で渡す。suggest.go）
 	suggestSrc  SuggestSource
 	suggestMemo suggestCache
+	// indexSrc・indexMemo は需要インデックス用（UseDemandIndex で渡す。demand_index.go）
+	indexSrc  DemandIndexSource
+	indexMemo demandIndexCache
 }
 
 func NewUsecase(repo Repository, users Users) *Usecase {

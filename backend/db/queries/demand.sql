@@ -625,3 +625,35 @@ SELECT
        AND (i.category_code = c.code OR ic.parent_code = c.code))::integer AS item_count
 FROM categories c
 ORDER BY c.sort_order;
+
+-- =========================================================
+-- 需要インデックス（GET /api/demand/index。2026-11-07）
+-- 「いま探している人」の全体の数。新しいインデックスは作らない（search_events_created_idx (created_at) で過去 14 日を読む）。
+-- 数え方は「探している人」と同じ（見ただけの view は数えない・同じ人は 1 人）。
+-- 需要ログの共有をやめた人（demand_opt_out）の行動はそもそも search_events に残らない。
+-- =========================================================
+
+-- name: CountDemandIndexPeople :one
+-- 直近 7 日と、その前の 7 日に、需要ログを 1 回以上残した人の数（それぞれ別々の人を 1 人と数える）。
+SELECT
+    (count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '7 days'))::integer AS people,
+    (count(DISTINCT e.user_id) FILTER (WHERE e.created_at < now() - interval '7 days'))::integer AS prev_people
+FROM search_events e
+WHERE e.created_at >= now() - interval '14 days'
+  AND e.event_type <> 'view';
+
+-- name: ListDemandIndexDaily :many
+-- 直近 14 日（日本時間の日付）の、日ごとに需要ログを残した人の数。ログのない日も 0 で返す。
+SELECT
+    d.day::date AS day,
+    count(DISTINCT e.user_id)::integer AS people
+FROM generate_series(
+        (now() AT TIME ZONE 'Asia/Tokyo')::date - 13,
+        (now() AT TIME ZONE 'Asia/Tokyo')::date,
+        interval '1 day') AS d(day)
+LEFT JOIN search_events e
+       ON (e.created_at AT TIME ZONE 'Asia/Tokyo')::date = d.day::date
+      AND e.created_at >= now() - interval '15 days'
+      AND e.event_type <> 'view'
+GROUP BY d.day
+ORDER BY d.day;

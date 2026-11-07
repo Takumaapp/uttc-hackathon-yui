@@ -2,6 +2,7 @@
 // 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
 // 見出しの右（動画のときは左上）にお知らせのベル（components/NotificationBell）。
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { DemandIndex } from '../components/DemandIndex'
 import { HotCarousel } from '../components/HotCarousel'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
@@ -129,6 +130,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
         {toggle}
       </header>
 
+      <DemandIndex />
       <HotCarousel />
       <DemandHighlightCard />
       <SeekingTop3 />

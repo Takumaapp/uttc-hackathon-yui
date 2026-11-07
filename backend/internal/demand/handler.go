@@ -40,6 +40,17 @@ func (h *Handler) Rankings(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
+// Index は GET /api/demand/index（ホームの「需要インデックス」）。OptionalAuth の後ろで動く（ゲストも見られる）。
+// 全体の集計で、誰の行動かは出さない。
+func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
+	result, err := h.uc.DemandIndex(r.Context())
+	if err != nil {
+		httpx.WriteInternalError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
 // Suggest は GET /api/search/suggest?q=&limit=（さがすの検索候補）。OptionalAuth の後ろで動く（ゲストも使える）。
 // 候補を出すだけで需要ログは書かない。q が空なら「いま探されている」。
 func (h *Handler) Suggest(w http.ResponseWriter, r *http.Request) {

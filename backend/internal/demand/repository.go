@@ -266,3 +266,23 @@ func (r *PostgresRepository) SuggestCategories(ctx context.Context) ([]SuggestCa
 	}
 	return out, nil
 }
+
+func (r *PostgresRepository) DemandIndexWeeks(ctx context.Context) (int, int, error) {
+	row, err := r.q.CountDemandIndexPeople(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	return int(row.People), int(row.PrevPeople), nil
+}
+
+func (r *PostgresRepository) DemandIndexDaily(ctx context.Context) ([]DailyPeople, error) {
+	rows, err := r.q.ListDemandIndexDaily(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DailyPeople, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, DailyPeople{Date: row.Day.Time.Format("2006-01-02"), People: int(row.People)})
+	}
+	return out, nil
+}
