@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { LockIcon, SparkleIcon } from '../components/Icons'
+import { Wordmark } from '../components/Logo'
 import { api, ApiError } from '../lib/api'
 import type { Gender, NotificationFrequency, UserResponse } from '../lib/types'
 
@@ -148,8 +149,7 @@ export function OnboardingScreen() {
       <form className="screen onb" onSubmit={handleSubmit} noValidate>
         <div className="onb-body">
           <div className="onb-brand">
-            <img src="/icon.svg" alt="" width={34} height={34} />
-            <span>需要が見えるフリマ</span>
+            <Wordmark size={34} />
           </div>
           <h1 className="onb-title">はじめに、2つだけ教えてください</h1>
           <p className="onb-why">

@@ -2,6 +2,7 @@
 // 絵は CSS とアプリのアイコンだけで描く（画像・ライブラリは足さない）。
 import { useRef, useState, type ReactNode } from 'react'
 import { BoxIcon, ChatIcon, FlameIcon, PersonIcon, TagIcon } from '../components/Icons'
+import { Wordmark } from '../components/Logo'
 import { useGuestSignIn } from '../lib/guest'
 
 type Slide = { title: string; body: string; art: ReactNode }
@@ -92,6 +93,7 @@ export function IntroScreen({ onDone }: { onDone: () => void }) {
   return (
     <main className="screen intro">
       <div className="intro-top">
+        <Wordmark size={28} subtitle={false} />
         <button type="button" className="btn ghost intro-skip" onClick={onDone}>
           スキップ
         </button>

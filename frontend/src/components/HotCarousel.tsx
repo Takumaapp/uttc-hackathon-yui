@@ -188,7 +188,13 @@ function HotTrack({ genres, variant }: { genres: DemandGenre[]; variant: 'page' 
                   <span>{title}</span>
                 </span>
                 <span className="hotc-meta">
-                  {g.peopleLabel}が探しています{growth ? ` ・ ${growth}` : ''}
+                  <span className="hotc-n">{g.peopleLabel}</span>が探しています
+                  {growth && (
+                    <>
+                      {' ・ '}
+                      <span className="hotc-n">{growth}</span>
+                    </>
+                  )}
                 </span>
                 {g.budgetCenter != null && variant === 'page' && (
                   <span className="hotc-sub">予算の中心 {yen(g.budgetCenter)}</span>
