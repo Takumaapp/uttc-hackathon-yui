@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react'
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup } from 'firebase/auth'
 import { auth, googleProvider } from '../lib/firebase'
+import { Wordmark } from '../components/Logo'
 import { authErrorMessage } from '../lib/authErrors'
 import { useGuestSignIn } from '../lib/guest'
 
@@ -49,10 +50,9 @@ export function LoginScreen() {
   return (
     <main className="screen">
       <header className="brand">
-        <p className="brand-mark" aria-hidden="true">
-          需
-        </p>
-        <h1>需要が見えるフリマ</h1>
+        <h1>
+          <Wordmark size={56} stacked />
+        </h1>
         <p className="muted">探している人が見えるから、売れる物がわかる。</p>
       </header>
 

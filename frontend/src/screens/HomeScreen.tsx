@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HotCarousel } from '../components/HotCarousel'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
+import { Wordmark } from '../components/Logo'
 import { NotificationBell } from '../components/NotificationBell'
 import { LazyFallback } from '../components/LazyFallback'
 import { SkeletonGrid } from '../components/Skeleton'
@@ -120,7 +121,9 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
     <main className="screen tabbed home">
       <header className="page-head">
         <div className="head-row">
-          <h1>需要が見えるフリマ</h1>
+          <h1>
+            <Wordmark size={34} />
+          </h1>
           <NotificationBell />
         </div>
         {toggle}

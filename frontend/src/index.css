@@ -1,28 +1,31 @@
 /* 色・角の丸み・文字は docs/wireframe/index.html の試作にそろえる。
    スマホが基本（幅 430px まで）。パソコンでは真ん中に寄せる。ライト / ダークは端末の設定に合わせる。 */
 :root {
-  --bg: #e6e9f0;
-  --app: #f6f7fa;
+  /* WantLink「A-白1」：白い地・紺の文字とボタン。緑は「需要」だけに使う（数・▲・探している人・いまホット） */
+  --bg: #eef1f6;
+  --app: #ffffff;
   --surface: #ffffff;
-  --ink: #131826;
-  --ink-2: #444d62;
-  --ink-3: #626a7e;
-  --line: #dce0e9;
-  --accent: #2747d9;
+  --soft: #f5f7fb; /* 薄いカードの地 */
+  --ink: #13203f;
+  --ink-2: #3f4a66;
+  --ink-3: #56607a;
+  --line: #e3e7ef;
+  --accent: #13203f;
   --on-accent: #ffffff;
-  --accent-soft: #e7ecff;
-  --accent-ink: #1e3ab8;
-  --hot: #e4572e;
-  --hot-ink: #b0390f;
-  --hot-soft: #ffede4;
+  --accent-soft: #e8ecf5;
+  --accent-ink: #13203f;
+  --hot: #1fbf7a; /* 需要（図・点・棒） */
+  --hot-ink: #0a7a4f; /* 需要（白い地の上の文字） */
+  --hot-soft: #e3f8ee; /* 需要の札の地（文字は --hot-ink） */
   --danger: #c0262d;
   --danger-soft: #fdeceb;
   /* 押せないボタン（文字 4.5:1 以上。薄くせず、平らな灰色で「押せない」を伝える） */
-  --disabled-bg: #e3e6ee;
+  --disabled-bg: #e9ecf3;
   --disabled-ink: #4f576b;
-  --shadow: 0 1px 2px rgba(19, 24, 38, 0.06), 0 4px 14px rgba(19, 24, 38, 0.07);
+  --shadow: 0 1px 2px rgba(19, 32, 63, 0.05), 0 4px 14px rgba(19, 32, 63, 0.06);
   --font-display: 'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo',
     sans-serif;
+  --font-num: 'Space Grotesk', 'Noto Sans JP', system-ui, sans-serif; /* 数・価格・増え方 */
   --font-body: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', system-ui,
     sans-serif;
   --r-xs: 6px; /* 小さな札（AI・あなたに合う） */
@@ -48,7 +51,7 @@
   --sp-4: 16px;
   --sp-5: 24px;
 
-  --shadow-lg: 0 8px 28px rgba(19, 24, 38, 0.18);
+  --shadow-lg: 0 8px 28px rgba(19, 32, 63, 0.18);
   --tap: 44px; /* 指で押せる最小の大きさ */
 
   /* 動き（短く・控えめに。prefers-reduced-motion では止める） */
@@ -62,24 +65,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #06080d;
-    --app: #0e121b;
-    --surface: #171c28;
-    --ink: #eceff6;
-    --ink-2: #b8bfce;
-    --ink-3: #9098aa;
-    --line: #283041;
-    --accent: #8da3ff;
-    --on-accent: #0a1233;
-    --accent-soft: #1d2652;
-    --accent-ink: #aabaff;
-    --hot: #ff7a4d;
-    --hot-ink: #ff9e7a;
-    --hot-soft: #36190f;
+    --bg: #070e22;
+    --app: #0b1530;
+    --surface: #111f42;
+    --soft: #0f1b3a;
+    --ink: #eef2fb;
+    --ink-2: #c3cce0;
+    --ink-3: #9aa6c4;
+    --line: #24345f;
+    --accent: #eef2fb;
+    --on-accent: #0b1530;
+    --accent-soft: #1d2d5c;
+    --accent-ink: #c9d4ff;
+    --hot: #2ee59d;
+    --hot-ink: #3ddc97;
+    --hot-soft: rgba(46, 229, 157, 0.14);
     --danger: #ff8a8f;
     --danger-soft: #3a1518;
-    --disabled-bg: #2a3142;
-    --disabled-ink: #c3c9d8;
+    --disabled-bg: #1b2a52;
+    --disabled-ink: #b3bdd6;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
     --shadow-lg: 0 8px 28px rgba(0, 0, 0, 0.6);
   }
@@ -171,17 +175,48 @@ p {
   padding: 24px 0 8px;
 }
 
-.brand-mark {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: var(--hot);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 28px;
+/* WantLink のロゴ + ことば（components/Logo.tsx） */
+.wl-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.wl-mark.stacked {
+  flex-direction: column;
+  gap: 10px;
+}
+.wl-logo {
+  flex: none;
+  display: block;
+}
+.wl-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.wl-mark.stacked .wl-text {
+  align-items: center;
+  gap: 4px;
+}
+.wl-name {
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.wl-mark.stacked .wl-name {
+  font-size: 30px;
+}
+.wl-sub {
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: var(--fs-2xs);
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+}
+.wl-mark.stacked .wl-sub {
+  font-size: var(--fs-s);
 }
 
 .brand h1,
@@ -358,6 +393,7 @@ input[aria-invalid='true'] {
 .with-unit input {
   width: 120px;
   text-align: center;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .unit {
@@ -384,14 +420,14 @@ input[aria-invalid='true'] {
 
 /* ---------- 出品・商品一覧・商品詳細（docs/wireframe/index.html の形を簡単にしたもの） ---------- */
 :root {
-  --ph: #eceef3; /* 写真の下地 */
-  --good: #1f7a4d;
+  --ph: #eef1f6; /* 写真の下地 */
+  --good: #0a7a4f;
   --tabbar-h: 64px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ph: #222839;
-    --good: #6fd3a0;
+    --ph: #1a2850;
+    --good: #3ddc97;
   }
 }
 
@@ -564,6 +600,7 @@ textarea[aria-invalid='true'] {
   font-size: var(--fs-s);
   padding: 2px 9px;
   border-radius: var(--r-pill);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   box-shadow: var(--shadow);
 }
@@ -908,7 +945,7 @@ textarea[aria-invalid='true'] {
   flex-wrap: wrap;
 }
 .price {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: 28px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
@@ -1226,6 +1263,7 @@ textarea[aria-invalid='true'] {
 .mini-p {
   font-size: var(--fs-s);
   color: var(--ink-2);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .kv-list {
@@ -1324,9 +1362,9 @@ textarea[aria-invalid='true'] {
   color: var(--on-accent);
 }
 .tl li.now .dot {
-  border-color: var(--hot);
-  color: var(--hot-ink);
-  box-shadow: 0 0 0 4px var(--hot-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 .tl .t {
   display: block;
@@ -1464,10 +1502,11 @@ textarea[aria-invalid='true'] {
   padding: 0 6px;
   margin-left: 6px;
   border-radius: var(--r-pill);
-  background: var(--hot-ink);
-  color: var(--on-hot);
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: var(--fs-xs);
   font-weight: 700;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 /* 区切りの見出し：左に見出し（＋小さな説明）、右に「〜を見る ›」。どの画面も同じ形 */
@@ -1579,6 +1618,7 @@ textarea[aria-invalid='true'] {
 .msg-time {
   font-size: var(--fs-2xs);
   color: var(--ink-3);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .sys {
@@ -1646,11 +1686,12 @@ textarea[aria-invalid='true'] {
 
 /* ---------- 需要のフロント（さがす・ホット・いいね/保存。docs/wireframe/index.html と同じ見た目） ---------- */
 :root {
-  --on-hot: #ffffff;
+  --on-hot: #ffffff; /* --hot-ink の地の上の文字 */
+  --on-demand: #06281c; /* --hot（明るい緑）の地の上の文字 */
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --on-hot: #1a0a04;
+    --on-hot: #06281c;
   }
 }
 h3,
@@ -1688,6 +1729,7 @@ dl {
   font-size: var(--fs-s);
   font-weight: 700;
   cursor: pointer;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .react.like.on {
@@ -1721,6 +1763,7 @@ dl {
   padding: 1px 8px 1px 6px;
   color: var(--hot-ink);
   background: var(--hot-soft);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -1752,6 +1795,7 @@ dl {
 }
 .demand-n,
 .hot-n {
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   color: var(--hot-ink);
 }
@@ -1831,7 +1875,7 @@ dl {
   text-decoration: none;
 }
 .seek-row .rank-n {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: var(--fs-l);
   font-weight: 900;
   color: var(--hot-ink);
@@ -2434,7 +2478,7 @@ dl {
   background: var(--accent-soft);
 }
 .rank-no {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-weight: 900;
   font-size: 21px;
   text-align: center;
@@ -2481,6 +2525,7 @@ dl {
 .rank-meta {
   font-size: var(--fs-s);
   color: var(--ink-2);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .rank-meta b {
@@ -2491,6 +2536,7 @@ dl {
   color: var(--ink-3);
   line-height: 1.5;
   overflow-wrap: anywhere;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .you-chip {
@@ -2508,6 +2554,7 @@ dl {
 .trend {
   font-size: var(--fs-xs);
   font-weight: 700;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2560,7 +2607,7 @@ dl {
   gap: 20px;
 }
 .stat-n {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-weight: 900;
   font-size: var(--fs-xl);
   line-height: 1.1;
@@ -2591,6 +2638,7 @@ dl {
   gap: 8px;
   align-items: center;
   font-size: var(--fs-s);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .bar-row > span:last-child {
@@ -2695,6 +2743,7 @@ dl {
   margin: 0;
   font-size: var(--fs-l);
   font-weight: 800;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .price-sugg-price .arrow {
@@ -2728,6 +2777,7 @@ dl {
 .price-sugg-facts dd {
   margin: 0;
   font-weight: 600;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .price-sugg .btn-row {
@@ -3143,7 +3193,7 @@ dl {
   overflow-wrap: anywhere;
 }
 .reel-price {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: 28px;
   font-weight: 900;
   line-height: 1.15;
@@ -3168,6 +3218,7 @@ dl {
   background: rgba(255, 255, 255, 0.18);
   font-size: var(--fs-s);
   font-weight: 700;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   text-shadow: none;
 }
@@ -3438,7 +3489,7 @@ dl {
   cursor: pointer;
 }
 .cm-like[aria-pressed='true'] {
-  color: var(--hot);
+  color: var(--accent-ink);
 }
 .cm-like.mine {
   cursor: default;
@@ -3480,11 +3531,11 @@ dl {
 
 /* ---------- お知らせ（ベルと一覧。docs/wireframe/index.html の bellBtn・「お知らせ一覧」と同じ形） ---------- */
 :root {
-  --good-soft: #e3f4ea;
+  --good-soft: #e3f8ee;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --good-soft: #17352a;
+    --good-soft: rgba(46, 229, 157, 0.14);
   }
 }
 .head-row {
@@ -3520,12 +3571,13 @@ dl {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--hot-ink);
-  color: var(--on-hot);
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 18px;
   text-align: center;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .topbar h1 {
@@ -3641,7 +3693,7 @@ dl {
   height: 8px;
   margin-top: 8px;
   border-radius: 50%;
-  background: var(--hot);
+  background: var(--accent);
   flex: none;
 }
 .empty-state {
@@ -3819,6 +3871,7 @@ dl {
   font-size: var(--fs-2xs);
   font-weight: 700;
   color: var(--hot-ink);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .dmap-td {
@@ -3873,7 +3926,7 @@ dl {
   background: var(--hot);
 }
 .dmap-cell.lv4 {
-  color: var(--on-hot);
+  color: var(--on-demand);
 }
 .dmap-n {
   font-size: var(--fs-base);
@@ -3994,6 +4047,7 @@ dl {
 }
 .wanted-budget b {
   color: var(--ink);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .wanted-note {
@@ -4127,8 +4181,9 @@ dl {
   line-height: 1.5;
   border-radius: var(--r-pill);
   padding: 1px 8px;
-  color: var(--on-hot);
-  background: var(--hot-ink);
+  color: var(--on-accent);
+  background: var(--accent);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4164,6 +4219,7 @@ dl {
 .ref-panel .ref-big {
   font-size: var(--fs-l);
   font-weight: 700;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .ref-panel .ref-row {
@@ -4187,6 +4243,7 @@ dl {
 }
 .track-no {
   font-size: var(--fs-l);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
@@ -4388,7 +4445,7 @@ dl {
   color: var(--ink-2);
 }
 .ins-tile-n {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: var(--fs-num);
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -4599,6 +4656,7 @@ dl {
   color: var(--ink-2);
 }
 .ins-bar-v {
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-m);
 }
@@ -4711,7 +4769,7 @@ dl {
   color: var(--ink-3);
 }
 .offer-card-price {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: var(--fs-xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -4737,8 +4795,8 @@ dl {
   margin-left: 8px;
   padding: 0 7px;
   border-radius: var(--r-pill);
-  background: var(--hot);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: var(--fs-xs);
   font-weight: 700;
   vertical-align: middle;
@@ -4807,7 +4865,7 @@ dl {
   flex-wrap: wrap;
 }
 .offer-row-price b {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: var(--fs-xl);
   font-variant-numeric: tabular-nums;
 }
@@ -4853,7 +4911,7 @@ dl {
   font-weight: 700;
 }
 .deal-banner-main b {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: var(--fs-xl);
   color: var(--good);
   font-variant-numeric: tabular-nums;
@@ -4905,7 +4963,7 @@ dl {
   gap: 8px;
 }
 .seek-offer-price {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: var(--fs-l);
   font-variant-numeric: tabular-nums;
 }
@@ -4946,7 +5004,8 @@ dl {
 }
 .intro-top {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
 }
 .intro-skip {
   min-height: 40px;
@@ -5024,8 +5083,8 @@ dl {
   gap: 4px;
   padding: 3px 10px;
   border-radius: var(--r-pill);
-  background: var(--hot);
-  color: #fff;
+  background: var(--hot-ink);
+  color: var(--on-hot);
   font-size: var(--fs-xs);
   font-weight: 700;
   animation: intro-pop 1.6s ease-in-out infinite alternate;
@@ -5063,9 +5122,9 @@ dl {
 }
 .intro-bubble.hot {
   align-self: flex-start;
-  background: var(--hot);
-  border-color: var(--hot);
-  color: #fff;
+  background: var(--hot-ink);
+  border-color: var(--hot-ink);
+  color: var(--on-hot);
 }
 .intro-bubble.me {
   align-self: flex-end;
@@ -5130,7 +5189,7 @@ dl {
 }
 .intro-dot[aria-current='true']::before {
   width: 22px;
-  background: var(--hot);
+  background: var(--accent);
 }
 @keyframes intro-pop {
   to {
@@ -5408,13 +5467,13 @@ body:has(.sticky-bar) .toast {
 
 /* ---------- パソコン・プロジェクター：スマホ幅の枠を真ん中に（タブ・貼りつくバーも枠の中） ---------- */
 :root {
-  --desk: #d5d8df;
-  --bezel: #1b2030;
+  --desk: #eef1f6;
+  --bezel: #13203f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --desk: #020305;
-    --bezel: #3a4256;
+    --desk: #050a18;
+    --bezel: #2a3a66;
   }
 }
 @media (min-width: 601px) {
@@ -5470,7 +5529,7 @@ body:has(.sticky-bar) .celebrate {
   padding: 0 0 3px;
   border: 0;
   border-radius: 50%;
-  background: rgb(0 0 0 / 0.35);
+  background: rgb(0 0 0 / 0.45);
   color: #ffffff;
   font-size: 20px;
   line-height: 1;
@@ -5511,22 +5570,22 @@ body:has(.sticky-bar) .celebrate {
   transform: scale(0.98);
 }
 .hotc-card.c0 {
-  background: linear-gradient(135deg, #c2410c, #9a3412);
+  background: #13203f;
 }
 .hotc-card.c1 {
-  background: linear-gradient(135deg, #4338ca, #312e81);
+  background: linear-gradient(135deg, #1e3a8a, #13285f);
 }
 .hotc-card.c2 {
-  background: linear-gradient(135deg, #0f766e, #115e59);
+  background: linear-gradient(135deg, #0a5249, #094039);
 }
 .hotc-card.c3 {
-  background: linear-gradient(135deg, #be185d, #9d174d);
+  background: #24324f;
 }
 .hotc-card.c4 {
-  background: linear-gradient(135deg, #6d28d9, #5b21b6);
+  background: linear-gradient(135deg, #1b2f6b, #13203f);
 }
 .hotc-card.c5 {
-  background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
+  background: linear-gradient(135deg, #0f4c5c, #0b3a46);
 }
 .hotc-title {
   display: flex;
@@ -5544,6 +5603,25 @@ body:has(.sticky-bar) .celebrate {
 .hotc-meta {
   font-size: var(--fs-s);
   font-weight: 700;
+}
+/* ダークでは紺のカード・ロゴが地に溶けないよう、細い縁を足す */
+@media (prefers-color-scheme: dark) {
+  .hotc-card {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  .wl-logo {
+    border-radius: 27.5%;
+    box-shadow: 0 0 0 1px #2a3a66;
+  }
+}
+/* 人数と伸び：暗い地の上の需要の緑 */
+.hotc-n {
+  color: #3ddc97;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.hotc-title svg {
+  color: #3ddc97;
 }
 .hotc-sub {
   font-size: var(--fs-xs);
@@ -5942,7 +6020,7 @@ body:has(.sticky-bar) .celebrate {
   opacity: 0.5;
 }
 .hnum b {
-  font-family: var(--font-display);
+  font-family: var(--font-num);
   font-size: 48px;
   font-weight: 900;
   line-height: 1;
@@ -5966,6 +6044,7 @@ body:has(.sticky-bar) .celebrate {
   font-size: var(--fs-2xs);
   color: var(--ink-3);
   margin-top: -8px;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .onb-note {
