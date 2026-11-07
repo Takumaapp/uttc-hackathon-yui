@@ -96,6 +96,7 @@ func run() error {
 	demandUsecase.UseSeekers(demandRepo)
 	// さがすの検索候補（需要ランキング・3 人以上が入力した検索ワード・ブランド・カテゴリ。60 秒キャッシュ）
 	demandUsecase.UseSuggest(demandRepo)
+	demandUsecase.UseDemandIndex(demandRepo)
 	// 売りどきアラート（需要の集計の定期ジョブの中で、このアプリで買った服を探している人が増えたら持ち主に知らせる）
 	demandUsecase.UseSellTiming(notification.NewWriter(pool))
 	demandHandler := demand.NewHandler(demandUsecase)
@@ -251,6 +252,7 @@ func run() error {
 	mux.Handle("POST /api/ai/official-info", requireAuth(http.HandlerFunc(officialInfoHandler.Find)))
 	mux.Handle("POST /api/ai/reference-price", requireAuth(http.HandlerFunc(referencePriceHandler.Find)))
 	mux.Handle("GET /api/demand/rankings", optionalAuth(http.HandlerFunc(demandHandler.Rankings)))
+	mux.Handle("GET /api/demand/index", optionalAuth(http.HandlerFunc(demandHandler.Index)))
 	mux.Handle("GET /api/search/suggest", optionalAuth(http.HandlerFunc(demandHandler.Suggest)))
 	mux.Handle("GET /api/demand/map", optionalAuth(http.HandlerFunc(demandHandler.DemandMap)))
 	mux.Handle("GET /api/users/me/likely-items", requireAuth(http.HandlerFunc(demandHandler.LikelyItems)))

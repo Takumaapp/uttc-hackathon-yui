@@ -587,3 +587,14 @@ export type ItemInsights = {
   sellTiming: { rising: boolean; message: string }
   advice: InsightAdvice[]
 }
+
+/** GET /api/demand/index（ホームの「需要インデックス」）。people は 3 人未満なら null（collecting = true の「集計中」） */
+export type DemandIndexResponse = {
+  people: number | null
+  collecting: boolean
+  prevPeople: number | null
+  changeRate: number | null
+  series: { date: string; people: number }[]
+  topGenres: { label: string; peopleLabel: string }[]
+  asOf: string
+}
