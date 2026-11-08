@@ -4,6 +4,7 @@ import { lazy, type LazyExoticComponent } from 'react'
 
 // import() は同じ画面なら 2 回目以降は読み込み済みの結果を返すので、先読みしておけば lazy はすぐ表示できる
 const loaders = {
+  DemandCheckScreen: () => import('../screens/DemandCheckScreen').then((m) => ({ default: m.DemandCheckScreen })),
   DmChatScreen: () => import('../screens/DmChatScreen').then((m) => ({ default: m.DmChatScreen })),
   DmListScreen: () => import('../screens/DmListScreen').then((m) => ({ default: m.DmListScreen })),
   GenreScreen: () => import('../screens/GenreScreen').then((m) => ({ default: m.GenreScreen })),

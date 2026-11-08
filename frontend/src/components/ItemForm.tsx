@@ -92,6 +92,10 @@ export type ItemPrefill = {
   colorCode?: string
   genderTarget?: GenderTarget
   fitHeight?: { min: number; max: number }
+  /** 「撮るだけ需要チェック」から来たとき：アップロード済みの写真（もう一度送らない）。このフォームが持ち主になり、プレビュー URL は離れるときに片付ける */
+  photo?: { mediaId: string; previewUrl: string }
+  /** 同じく、チェックのときに作った AI の下書き（もう一度 AI を呼ばずに各項目に入れる） */
+  draft?: { draft: AIDraft; jobId: string }
 }
 
 let keySeq = 0
@@ -105,7 +109,9 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
       initial?.media
         .filter((m) => m.type === 'photo')
         .map((m) => ({ key: newKey(), previewUrl: m.url, mediaId: m.id, state: 'done', progress: 1, revoke: false })) ??
-      [],
+      (prefill?.photo
+        ? [{ key: newKey(), previewUrl: prefill.photo.previewUrl, mediaId: prefill.photo.mediaId, state: 'done', progress: 1, revoke: true }]
+        : []),
   )
   // 編集のときは元の動画を消さないように覚えておく（動画の入れかえは編集ではできない）
   const keptVideoIds = initial?.media.filter((m) => m.type === 'video').map((m) => m.id) ?? []
@@ -187,12 +193,28 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
 
   // 写真（動画のときは動画）が上がり、フォームがまだ空なら、1 回だけ自動で AI に下書きを頼む。
   // ボタンを押す手間を省くため。入力を始めたあと・2 回目以降は、ボタンを押したときだけ動く（勝手に書きかえない）。
+  // 需要チェックから来たときは、作ってある下書きを 1 回だけ入れる（写真は送り済み・AI も呼び済み）
+  useEffect(() => {
+    const d = prefill?.draft
+    if (!enableAIDraft || !d || autoRan.current) return
+    autoRan.current = true
+    fillFromCheckedDraft(d.draft, d.jobId)
+  })
+
   const aiReady = mode === 'video' ? videoMediaId != null && !uploading : donePhotoIds.length > 0 && !uploading
   useEffect(() => {
     if (!enableAIDraft || autoRan.current || !aiReady || !formEmpty) return
     autoRan.current = true
     void runAIDraft()
   })
+
+  /** 需要チェックで作ってあった下書きを入れる（AI は呼ばない） */
+  function fillFromCheckedDraft(d: AIDraft, jobId: string) {
+    applyDraft(d)
+    setAIJobId(jobId)
+    setAIDraft(d)
+    setAI({ status: 'done' })
+  }
 
   async function runAIDraft() {
     if (!aiReady || ai.status === 'running') return
