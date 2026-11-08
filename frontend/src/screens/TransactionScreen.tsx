@@ -7,6 +7,7 @@ import { ItemMini } from '../components/ItemMini'
 import { PageHeader } from '../components/PageHeader'
 import { ReminderBanner, ReminderButton } from '../components/ReceiveReminder'
 import { ShippingPanel, TrackingFields } from '../components/ShippingPanel'
+import { TxProgress } from '../components/TxProgress'
 import { api, ApiError } from '../lib/api'
 import { celebrateOnce } from '../lib/celebrate'
 import { threadsForItem } from '../lib/dm'
@@ -127,6 +128,10 @@ export function TransactionScreen() {
       <p className="muted small">
         {tx.myRole === 'buyer' ? '出品者' : '購入者'}：{partner.displayName}さん ／ 配送：{shippingLabels[tx.shippingMethod]} ／ 支払い：{paymentLabels[tx.paymentMethod]}
       </p>
+
+      <div className="tx-top">
+        <TxProgress status={tx.status} />
+      </div>
 
       <TxDmLink tx={tx} threads={threads} />
 
