@@ -6,3 +6,4 @@ dist/
 
 # 手元の開発で STORAGE_BACKEND=local のときにアップロードした写真・動画
 backend/.local-media/
+backend/db/seed/demo/photos/
