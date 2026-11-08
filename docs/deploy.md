@@ -57,6 +57,8 @@ cloud-sql-proxy --port 6543 project-9bad7b0d-7763-4f5a-b88:asia-northeast1:uttc-
 psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f backend/db/migrations/00X_....up.sql
 ```
 
+**Windows PowerShell 5.1 で docker の psql を使うとき**：SQL を `Get-Content … | docker run -i … psql` のようにパイプで渡すと、日本語が化ける（010・012・014・016 がこれで化け、019 で直した）。フォルダを `docker run -v "<フォルダ>:/sql:ro" … psql -f /sql/<ファイル>` で見せて、`-f` で読ませる。
+
 **「公式の情報をAIで調べる」を出すとき**：新しいサーバーを出す**前に**、本番の DB に `009_official_info.up.sql` を流す（`ai_jobs` に `official_info` の記録を入れられるようにする。流さずに出すと、この機能は 500 になる）。Google 検索は Vertex AI の Gemini の中で使うので、権限（`roles/aiplatform.user`）や環境変数を足す必要はない。
 
 **「動画で出品（しゃべるだけ出品）」を出すとき**：DB の変更（マイグレーション）はない（`ai_jobs` の `listing_draft_video` は 001 からある）。動画は Vertex AI の Gemini に `gs://uttc-media-9bad7b0d/...` の場所で渡し、Vertex AI がバケットから読む（バケットは読み取りが公開なので、権限の追加はいらないはず。もし Gemini が「読めない」と答えたら、Vertex AI のサービスエージェント `service-<プロジェクト番号>@gcp-sa-aiplatform.iam.gserviceaccount.com` にバケットの `roles/storage.objectViewer` を付ける）。動画の解析はリクエストの中で最大 120 秒かかるので、Cloud Run のリクエストの上限（既定 300 秒）は短くしないこと。ブラウザから動画を PUT するのは写真と同じ署名付き URL なので、写真のアップロードが本番で動いていれば、バケットの CORS は同じ設定（PUT と Content-Type ヘッダーを許可）のままで足りるはず（動画の再生・表紙の切り出しは手元のファイルと公開 URL の `<video>` なので CORS はいらない）。

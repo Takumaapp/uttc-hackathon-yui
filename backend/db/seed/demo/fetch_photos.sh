@@ -47,7 +47,10 @@ if [ -z "$BUCKET" ]; then
   exit 0
 fi
 
-if ! command -v gcloud >/dev/null 2>&1; then
+# Git Bash（Windows）では gcloud（bash 版）が Python を探して止まるので、gcloud.cmd があればそちらを使う
+GCLOUD=gcloud
+if command -v gcloud.cmd >/dev/null 2>&1; then GCLOUD=gcloud.cmd; fi
+if ! command -v "$GCLOUD" >/dev/null 2>&1; then
   echo "gcloud が見つかりません。Google Cloud SDK を入れてから、もう一度実行してください。" >&2
   exit 1
 fi
@@ -55,6 +58,6 @@ fi
 echo "gs://$BUCKET/demo/ にアップロードします（同じ名前は上書き）"
 for f in "$DIR"/*.jpg; do
   name="$(basename "$f")"
-  gcloud storage cp "$f" "gs://$BUCKET/demo/$name" --content-type=image/jpeg --cache-control="public, max-age=86400" --quiet
+  "$GCLOUD" storage cp "$f" "gs://$BUCKET/demo/$name" --content-type=image/jpeg --cache-control="public, max-age=86400" --quiet
 done
 echo "アップロード完了：$count 枚 → https://storage.googleapis.com/$BUCKET/demo/<ファイル名>"
