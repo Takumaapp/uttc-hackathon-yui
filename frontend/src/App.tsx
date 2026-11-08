@@ -13,6 +13,7 @@ import { LoginScreen } from './screens/LoginScreen'
 
 // 最初に見える画面（ご案内・ログイン・ホーム）以外は、開いたときに読み込む（最初の表示を速くするため）。
 // 読み込み方は lib/lazyScreen.ts に集めてある（下のタブの行き先の先読みもそこ）。
+const DemandCheckScreen = lazyScreen('DemandCheckScreen')
 const DmChatScreen = lazyScreen('DmChatScreen')
 const DmListScreen = lazyScreen('DmListScreen')
 const GenreScreen = lazyScreen('GenreScreen')
@@ -96,6 +97,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route index element={<HomeScreen />} />
         <Route path="search" element={<SearchScreen me={me} />} />
         <Route path="sell" element={<SellMenuScreen />} />
+        <Route path="check" element={<DemandCheckScreen />} />
         <Route path="sell/photo" element={<SellPhotoScreen />} />
         <Route path="sell/video" element={<SellVideoScreen />} />
         <Route path="sell/done/:itemId" element={<SellDoneScreen />} />

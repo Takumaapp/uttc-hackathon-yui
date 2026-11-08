@@ -98,6 +98,12 @@ export function MyReport({ insights, balance, sellerTx, likely, hideSales = fals
           </span>
         </Link>
       )}
+      <Link to="/check" className="rep-check">
+        <span>持っている服を撮って、探している人をチェック</span>
+        <span className="rep-go" aria-hidden="true">
+          撮る ›
+        </span>
+      </Link>
     </section>
   )
 }

@@ -1761,3 +1761,13 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | 409 | `SEEKER_OFFER_LIMIT_REACHED` | この商品へ 3 回送り済み |
 | 409 | `SEEKER_OFFER_NO_ROOM` | 前回の金額が下限で、これ以上下げられない |
 | 429 | `SEEKER_OFFER_COOLDOWN` | 前回から 24 時間たっていない（`fields.availableAt` と `Retry-After`）。同時に何回押しても、1 回目だけ 201 で残りはこれ |
+
+## 追記（2026-11-08）：撮るだけ需要チェック（新しい API なし・マイグレーションなし）
+
+画面 `/check`（requirements.md「撮るだけ需要チェック」）は、既存の API だけを使う。
+
+1. 写真のアップロード：`POST /media/upload-urls` → PUT → `POST /media/{id}/complete`（4.3。出品フォームと同じ）
+2. `POST /ai/listing-drafts/photos`（4.11）で、カテゴリ・色・対象・合う身長・ブランド・サイズなどを読み取る
+3. 読み取った条件（直したあとの条件）で `GET /demand/price-insight`（上の「出品フォームの価格の目安」）を呼ぶ。見出しの人数は `peopleCount` / `peopleLabel`、予算の中心は `budget.center`、売りどきは `outlook.trend`、似た出品は `rivals`。**3 人未満は `peopleCount: null`・`peopleLabel: "少数"`（0 人は `null`）のままを画面に出す**
+
+「この内容で出品する」では、1 で送った写真の `mediaId` と 2 の `jobId` をそのまま出品（`POST /items` の `mediaIds`・`aiJobId`）に使う。条件の確認だけで出品しなかった写真は、出品の途中でやめたときと同じ扱い。
