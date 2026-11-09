@@ -158,3 +158,14 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/pickup.sql
+    gen:
+      go:
+        package: pickupdb
+        out: internal/pickup/pickupdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true

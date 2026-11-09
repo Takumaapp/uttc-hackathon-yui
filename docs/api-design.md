@@ -1797,3 +1797,29 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | `POST /items/{itemId}/price-hint/dismiss` | 「このままにする」（204）。14 日はカードも通知も出ない。自分の商品でなければ 404 |
 
 きまりは requirements.md「見張りと値下げ提案の決定事項」。通知（`type = 'price_hint'`）：`linkPath = /items/{id}`、`payload = { itemId, people, price, suggestedPrice }`。ジョブは候補を 300 件まで読み（毎日ちがう順）、探している人が 3 人以上の商品を人数の多い順に 40 件だけ計算し、1 人 1 件にして入れる。下げるのは既存の `PATCH /items/{itemId}`（値下げ通知が届く）。
+
+## 追記（2026-11-09）：4.22 ホームのピックアップ・4.23 ピックアップに載せる（migration 021）
+
+### 4.22 ホームのピックアップ
+
+| メソッド・パス | 認証 | 説明 |
+| --- | --- | --- |
+| `GET /home/pickups` | △ | ホームの商品の行。ゲストも見られる。ログイン中は「あなたの好みに近いアイテム」が入り、自分の商品は外れる。人ごとに違うので `Cache-Control: private, max-age=60`（共有キャッシュには載せない）。行のもとになるテーマは 60 秒覚える |
+
+レスポンス：`{ rows: Row[], asOf }`。出せる行がなければ `rows` は `[]`（画面は何も出さない）。
+
+`Row`：`{ id, kind（hot / growth / budget / personal）, eyebrow, title, moreLink|null, items: Card[] }`。`moreLink` は「すべて見る」の行き先（`/search?category=…&color=…&gender=…&height=…`。個人の行は null）。
+
+`Card`：`{ id, title, price, brand|null, categoryName, thumbnailUrl|null, demandPeopleLabel|null, promoted }`。`demandPeopleLabel` は「12人」。**3 人未満は null**。`promoted = true` の商品に画面は「PR」を出す。
+
+行の作り方・PR の入れ方は requirements.md「ホームのピックアップと…」。1 行 3 件未満は出さない。
+
+### 4.23 ピックアップに載せる（出品者の PR 枠。無料・30 日）
+
+| メソッド・パス | 認証 | 説明 |
+| --- | --- | --- |
+| `GET /items/{itemId}/promotion` | ○ | 掲載の状態。自分の商品でなければ 404 |
+| `PUT /items/{itemId}/promotion` | ○ | 載せる（30 日）。掲載中なら何もせず今の状態を返す。出品中でなければ 409 `ITEM_NOT_LISTED`、掲載中が 3 件に達していれば 409 `PROMOTION_LIMIT_REACHED` |
+| `DELETE /items/{itemId}/promotion` | ○ | 掲載をやめる（載せていなくてもエラーにしない） |
+
+3 つとも `PromotionStatus` を返す：`{ active, startedAt|null, endsAt|null, daysLeft|null（切り捨て。0 は「あと 1 日未満」）, activeCount, limit（3）, durationDays（30）, canStart, reason（not_listed / limit_reached / null） }`。

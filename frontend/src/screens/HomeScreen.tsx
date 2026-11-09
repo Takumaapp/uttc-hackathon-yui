@@ -1,8 +1,10 @@
 // ホーム：上の切りかえで「写真で探す」（新着の商品を 2 列で並べる。GET /api/items）と
 // 「動画で探す」（出品動画を 1 本ずつ縦に流す。components/VideoFeed）を選べる。選んだほうはこのブラウザに覚えておく。
+// 写真のホームには、需要から作る「ピックアップ」の行（components/HomePickups。ZOZOTOWN のような横スクロールの棚）が入る。
 // 見出しの右（動画のときは左上）にお知らせのベル（components/NotificationBell）。
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { DemandIndex } from '../components/DemandIndex'
+import { HomePickups } from '../components/HomePickups'
 import { HotCarousel } from '../components/HotCarousel'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
@@ -134,6 +136,7 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
       <HotCarousel />
       <DemandHighlightCard />
       <SeekingTop3 />
+      <HomePickups />
       <FromMySearches />
 
       <section className="stack-s">

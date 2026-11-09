@@ -14,6 +14,7 @@ import { OfferStatusCard } from '../components/BuyerOffer'
 import { BuyerActionBar, SellerActionBar } from '../components/ItemActionBar'
 import { Disclosure } from '../components/Disclosure'
 import { Recommendations } from '../components/Recommendations'
+import { PickupPromoCard } from '../components/PickupPromoCard'
 import { PriceHintCard } from '../components/PriceHintCard'
 import { ReceivedOffers } from '../components/ReceivedOffers'
 import { SeekerOfferPanel } from '../components/SeekerOffers'
@@ -255,7 +256,8 @@ export function ItemDetailScreen() {
         <DmButton item={item} threads={threads} />
       </section>
 
-      {/* 出品者の道具（たたんでおく） */}
+      {/* 出品者の道具 */}
+      {item.isMine && item.status === 'listed' && <PickupPromoCard key={item.id} itemId={item.id} />}
       {item.isMine && item.status === 'listed' && item.price != null && (
         <Disclosure title="価格の見直し（AI）">
           <PriceSuggestionCard

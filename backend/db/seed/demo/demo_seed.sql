@@ -1,6 +1,6 @@
 -- demo_seed.sql
 -- デモ（発表）用のサンプルデータ。本番 DB に流しても安全で、何度流しても同じ状態になる（入れ直し）。
--- 中身：8 人の出品者・40 人の探している人・商品 38 件・写真 45 枚・需要ログ 163 件
+-- 中身：8 人の出品者・40 人の探している人・商品 38 件・写真 45 枚・需要ログ 163 件・ピックアップの掲載 3 件
 --
 -- 安全のための決まり
 --   * 触るのは「固定の ID を持つデモの行」だけ。本物のユーザー・商品・DM などは消さないし、書き換えない。
@@ -19,7 +19,7 @@
 --
 -- 使い方（本番は README.md を見ること）：
 --   psql -h 127.0.0.1 -p 6543 -U app -d fleamarket -v ON_ERROR_STOP=1 -f demo_seed.sql
--- 前提：001〜018 のマイグレーションを適用済み。
+-- 前提：001〜021 のマイグレーションを適用済み（021 はホームのピックアップの掲載 item_promotions）。
 
 BEGIN;
 
@@ -32,6 +32,7 @@ DELETE FROM likes         WHERE user_id::text LIKE 'de000000-0000-4000-8000-%';
 DELETE FROM item_saves    WHERE user_id::text LIKE 'de000000-0000-4000-8000-%';
 DELETE FROM item_views    WHERE user_id::text LIKE 'de000000-0000-4000-8000-%';
 DELETE FROM item_media    WHERE item_id::text LIKE 'de000000-0000-4000-9000-%';
+DELETE FROM item_promotions WHERE item_id::text LIKE 'de000000-0000-4000-9000-%';
 
 -- ---------------------------------------------------------
 -- 2. ユーザー（出品者 8 人・探している人 40 人）。firebase_uid はダミー（ログインには使えない）
@@ -534,5 +535,19 @@ $$ LANGUAGE sql;
 SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '7 days' + interval '777777 microseconds');
 SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '1 day'  + interval '777777 microseconds');
 SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '1 second' + interval '777777 microseconds');
+
+-- ---------------------------------------------------------
+-- 8. ピックアップの掲載（PR 枠）。デモの商品 3 件を「掲載中」にする（出品者 1 が 2 件・出品者 3 が 1 件。上限は 1 人 3 件）
+--    ホームの、カテゴリが合う行（ジャケット・ニット・スニーカー）に「PR」付きで混ざる。1 日前に始めた 30 日の掲載。
+--    固定の商品 ID だけを入れる（本物の商品には触らない）。流し直しは、冒頭で消してからここで入れ直す
+-- ---------------------------------------------------------
+INSERT INTO item_promotions (item_id, seller_id, started_at, ends_at)
+SELECT i.id, i.seller_id, now() - interval '1 day', now() + interval '29 days'
+FROM items i
+WHERE i.id IN ('de000000-0000-4000-9000-000000000001',   -- ブラックのレザーライダースジャケット
+               'de000000-0000-4000-9000-000000000019',   -- ブラックのVネックニット
+               'de000000-0000-4000-9000-000000000026')   -- NIKE エアフォース1 ホワイト
+  AND i.status = 'listed'
+ON CONFLICT (item_id) DO UPDATE SET started_at = EXCLUDED.started_at, ends_at = EXCLUDED.ends_at;
 
 COMMIT;

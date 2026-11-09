@@ -56,6 +56,7 @@ backend/
     ├── user/                # users、プロフィール、通知設定、公開プロフィール
     ├── item/                # items、item_media（写真・動画のアップロード）、likes、検索、出品・編集、マスタの API
     ├── demand/              # search_events、saved_searches、ランキング、持っていそうな物、集計ジョブ
+    ├── pickup/              # ホームのピックアップ（需要から作る商品の行）と、出品者の「ピックアップに載せる」（item_promotions）
     ├── transaction/         # transactions、reviews、購入〜取引完了
     ├── dm/                  # dm_threads、dm_messages
     ├── notification/        # notifications（他のモジュールから「通知を作って」と頼まれる）
