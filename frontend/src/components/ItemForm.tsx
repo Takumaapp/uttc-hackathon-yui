@@ -5,6 +5,7 @@
 // 送り終わったら AI（POST /ai/listing-drafts/video）が映像と話した内容から下書きを作る（数十秒。その間は「解析中」）。
 // ブランドを入れると「公式の情報をAIで調べる」（OfficialInfoPanel）が使え、チェックした情報だけを説明文に足せる（編集でも使える）。
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ApiError } from '../lib/api'
 import { requestPhotoDraft, requestVideoDraft } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
@@ -38,6 +39,25 @@ type Photo = {
 }
 
 type Errors = Record<string, string>
+
+/** 入力チェックの対象の項目。画面に並ぶ順（上から）。エラーのとき、いちばん上の項目まで動かす */
+const FIELD_ORDER: { name: string; label: string }[] = [
+  { name: 'video', label: '動画' },
+  { name: 'photos', label: '写真' },
+  { name: 'title', label: 'タイトル' },
+  { name: 'description', label: '商品の説明' },
+  { name: 'categoryCode', label: 'カテゴリ' },
+  { name: 'colorCode', label: '色' },
+  { name: 'materialCode', label: '素材' },
+  { name: 'brand', label: 'ブランド' },
+  { name: 'sizeLabel', label: 'サイズ' },
+  { name: 'condition', label: '商品の状態' },
+  { name: 'genderTarget', label: '対象' },
+  { name: 'fitHeight', label: '合う身長' },
+  { name: 'shippingMethod', label: '配送方法' },
+  { name: 'price', label: '価格' },
+  { name: 'priceNegotiationMin', label: '値下げの下限' },
+]
 
 /** AI が埋められる項目（API の下書きの項目名と同じ。価格だけは suggestedPrice → price） */
 type AIField =
@@ -439,6 +459,34 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
     })
   }
 
+  // 送信に失敗したら、エラーを出して、いちばん上のエラーの項目までなめらかに動かし、そこに入力カーソルを置く。
+  // 長いフォームの下で押しても、エラーが画面の外のままにならない。エラーの表示を先に画面へ反映させてから（flushSync）動かす
+  function showErrors(errs: Errors) {
+    flushSync(() => setErrors(errs))
+    const fields = FIELD_ORDER.filter((f) => errs[f.name])
+    const first = fields[0]
+    const box = first ? document.getElementById(`${first.name}-error`)?.parentElement : null
+    let suffix = ''
+    if (first && box) {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const top = box.getBoundingClientRect().top
+      if (top < 0) suffix = '（上に戻りました）'
+      else if (top > window.innerHeight) suffix = '（下へ移動しました）'
+      box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+      // 写真・動画は押せるものがたくさんあるので、枠そのものに置く
+      const target =
+        first.name === 'photos' || first.name === 'video'
+          ? box
+          : (box.querySelector<HTMLElement>('input:not([type=file]):not([type=hidden]), select, textarea') ?? box)
+      if (target === box) box.tabIndex = -1
+      target.focus({ preventScroll: true })
+    }
+    // どの項目か書く。いちばん上の項目の文に、ほかの項目の名前を足す
+    const msg = first ? errs[first.name].replace(/。$/, '') : '入力内容を確認してください'
+    const others = fields.slice(1).map((f) => f.label)
+    setFormError(`${msg}${suffix}${others.length > 0 ? `。ほかに確認してほしい項目：${others.join('、')}` : ''}`)
+  }
+
   function buildInput(status: 'listed' | 'standby'): { input: ItemInput; errs: Errors } {
     const errs: Errors = {}
     if (title.trim() === '') errs.title = 'タイトルを入れてください。'
@@ -494,12 +542,12 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
 
   async function submit(status: 'listed' | 'standby') {
     const { input, errs } = buildInput(status)
-    setErrors(errs)
     setFormError(null)
     if (Object.keys(errs).length > 0) {
-      setFormError('入力内容を確認してください。')
+      showErrors(errs)
       return
     }
+    setErrors(errs)
     setBusy(true)
     try {
       await onSubmit(input)
@@ -509,8 +557,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
         for (const [field, reason] of Object.entries(err.fields)) {
           next[field === 'mediaIds' ? 'photos' : field] = fieldErrorMessage(field, reason)
         }
-        setErrors(next)
-        setFormError('入力内容を確認してください。')
+        showErrors(next)
       } else {
         setFormError(err instanceof Error ? err.message : '保存できませんでした。')
       }

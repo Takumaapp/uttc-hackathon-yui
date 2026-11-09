@@ -1,8 +1,9 @@
-// 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」、他人の出品中の商品なら「購入手続きへ」。動画があれば「動画で見る」で再生できる。
+// 商品詳細（GET /api/items/{itemId}）。自分の商品なら「編集」「出品を取り下げる」（押すと確認のシートが出る）、他人の出品中の商品なら「購入手続きへ」。動画があれば「動画で見る」で再生できる。
 // 取引の当事者（買い手・出品者）には「取引画面へ」も出す。
 // DM：他人の商品なら「出品者にメッセージ」（すでに始めていればそのスレッドへ）。自分の商品なら、届いたメッセージがあれば「メッセージ（N）」。
 // 公開の「質問・コメント」（CommentPanel）。値下げのお願いは公開のコメントでは止まり、相談できる商品なら出品者へのメッセージ（DM）へ案内する。
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { CommentPanel } from '../components/CommentPanel'
 import { DealTag } from '../components/DealTag'
@@ -23,6 +24,8 @@ import { api, ApiError } from '../lib/api'
 import { celebrateOnce } from '../lib/celebrate'
 import { threadsForItem } from '../lib/dm'
 import { fetchMyOffer, usableOffer, type Offer } from '../lib/offers'
+import { fetchPromotion } from '../lib/pickups'
+import { showToast } from '../lib/toast'
 import { referenceSourceLabel } from '../lib/referencePrice'
 import { conditionLabels, genderTargetLabels, shippingLabels, statusLabels, yen } from '../lib/labels'
 import type { DmThread, ItemDetail, ItemResponse } from '../lib/types'
@@ -48,6 +51,7 @@ export function ItemDetailScreen() {
   const [commentCount, setCommentCount] = useState<number | null>(null)
   const [seekerOpen, setSeekerOpen] = useState(false)
   const [myOffer, setMyOffer] = useState<Offer | null>(null) // 値下げ交渉：買い手の自分の提案
+  const [withdraw, setWithdraw] = useState<{ pickup: boolean } | null>(null) // 取り下げの確認シート（pickup：ピックアップ掲載中か）
 
   useEffect(() => {
     let alive = true
@@ -106,6 +110,7 @@ export function ItemDetailScreen() {
     try {
       const r = await api<ItemResponse>('PATCH', `/items/${item.id}`, { status })
       setItem(r.item)
+      if (status === 'standby') showToast('出品を取り下げました（非公開にしました）')
     } catch (err) {
       if (err instanceof ApiError && err.fields.mediaIds) {
         setError('出品するには写真が1枚以上必要です。「編集する」から写真を入れてください。')
@@ -117,6 +122,18 @@ export function ItemDetailScreen() {
     } finally {
       setBusy(false)
     }
+  }
+
+  // 取り下げる前に確認する。ピックアップに載せているなら、それも終わることを伝える（読めなかったときは載せていない扱い）
+  async function askWithdraw() {
+    if (!item) return
+    setBusy(true)
+    const pickup = await fetchPromotion(item.id).then(
+      (p) => p.active,
+      () => false,
+    )
+    setBusy(false)
+    setWithdraw({ pickup })
   }
 
   if (!item) {
@@ -257,7 +274,7 @@ export function ItemDetailScreen() {
       </section>
 
       {/* 出品者の道具 */}
-      {item.isMine && item.status === 'listed' && <PickupPromoCard key={item.id} itemId={item.id} />}
+      {item.isMine && item.status === 'listed' && <PickupPromoCard key={`promo-${item.id}`} itemId={item.id} />}
       {item.isMine && item.status === 'listed' && item.price != null && (
         <Disclosure title="価格の見直し（AI）">
           <PriceSuggestionCard
@@ -293,13 +310,22 @@ export function ItemDetailScreen() {
       )}
 
       {item.isMine && item.status === 'listed' && (
-        <button type="button" className="btn ghost block" disabled={busy} onClick={() => void changeStatus('standby')}>
+        <button type="button" className="btn ghost block" disabled={busy} onClick={() => void askWithdraw()}>
           出品を取り下げる（非公開にする）
         </button>
       )}
 
+      {withdraw && (
+        <WithdrawSheet
+          pickup={withdraw.pickup}
+          busy={busy}
+          onClose={() => setWithdraw(null)}
+          onOk={() => void changeStatus('standby').then(() => setWithdraw(null))}
+        />
+      )}
+
       {/* 5. おすすめ */}
-      <Recommendations key={item.id} itemId={item.id} />
+      <Recommendations key={`reco-${item.id}`} itemId={item.id} />
 
       {item.isMine ? (
         <SellerActionBar
@@ -317,6 +343,52 @@ export function ItemDetailScreen() {
         )
       )}
     </main>
+  )
+}
+
+// 出品を取り下げる前の確認シート（PickupPromoCard の確認シートと同じ作り）。ピックアップ掲載中なら、それも終わることを書く。
+function WithdrawSheet({ pickup, busy, onClose, onOk }: { pickup: boolean; busy: boolean; onClose: () => void; onOk: () => void }) {
+  const sheetRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    sheetRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [onClose])
+
+  return createPortal(
+    <div className="sheet-wrap">
+      <button type="button" className="sheet-backdrop" aria-label="閉じる" onClick={onClose} />
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="withdraw-sheet-title" tabIndex={-1} ref={sheetRef}>
+        <div className="sheet-head">
+          <h2 id="withdraw-sheet-title">出品を取り下げますか？</h2>
+          <button type="button" className="icon-btn" aria-label="閉じる" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <div className="sheet-body stack">
+          <ul className="promo-points">
+            <li>商品は非公開になり、ほかの人には見えなくなります。</li>
+            {pickup && <li>ホームのピックアップへの掲載も終わります。</li>}
+            <li>あとから「出品する」を押せば、もう一度出品できます。</li>
+          </ul>
+          <button type="button" className="btn primary block" disabled={busy} onClick={onOk}>
+            {busy ? '取り下げています…' : '取り下げる'}
+          </button>
+          <button type="button" className="btn ghost block" disabled={busy} onClick={onClose}>
+            やめておく
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 
