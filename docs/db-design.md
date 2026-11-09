@@ -1177,3 +1177,9 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - **price_hint_dismissals**：`item_id`（PK, FK items, CASCADE）、`dismissed_at`。「このままにする」を押した商品（14 日は提案を出さない・知らせない）。
 - **notifications.type** に `closet_watch`（見張りの売りどき）・`price_hint`（値下げ提案）を足す。1 日 1 件（日本時間）と 14 日 1 回の確認のため、`notifications_demand_alert_idx (user_id, created_at DESC) WHERE type IN ('sell_timing','closet_watch','price_hint')` を足す。
 - 売りどきアラート（`ListSellTimingCandidates`）の「1 日 1 件」は、売りどき・見張り・値下げ提案をまとめて数えるように変えた（14 日に 1 回は売りどき自身だけ）。
+
+## 021 ピックアップの掲載（2026-11-09）
+
+- **item_promotions**（持ち主は pickup）：`item_id`（PK, FK items, CASCADE）、`seller_id`（FK users, CASCADE。出品者ごとの上限を数えやすくするため。items.seller_id と同じ値）、`started_at`、`ends_at`（`> started_at`）。1 商品に 1 行。**`ends_at` が今より先で、商品が出品中・非表示でないものが「掲載中」**。やめるときは行を消す。期限が切れた行は「載せる」で同じ行を作り直す（`ON CONFLICT … DO UPDATE … WHERE ends_at <= now()`）。売れた・非表示は読むときに items の状態で外す（行は残る）。履歴・表示回数・料金の列は持たない（無料。表示回数は記録しない）。
+- 上限（出品者ごとに掲載中 3 件）は、載せる SQL の中で数える（数えてから入れる間に同時のリクエストが入ると、まれに超える。デモの規模では許す）。
+- 他の表（items・item_media・categories・likes・item_saves・item_views）は**読み取り専用の JOIN の例外**で読むだけ（architecture.md）。新しい索引は `item_promotions_seller_idx (seller_id, ends_at DESC)`・`item_promotions_ends_idx (ends_at DESC)`。

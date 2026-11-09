@@ -7257,3 +7257,204 @@ body:has(.sticky-bar) .celebrate {
   flex-direction: column;
   gap: 6px;
 }
+
+/* ホームの「ピックアップ」（components/HomePickups）：見出し ＋ 白い角丸の箱の中を、商品が横にスクロールする。
+   写真は 4:5 でふち・カードの間をあけずにくっつける。緑は「探している人」だけ。 */
+.pk-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+.pk-skel {
+  height: 300px;
+  border-radius: var(--r-l);
+  background: var(--soft);
+}
+.pk-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.pk-eyebrow {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.pk-title {
+  line-height: 1.35;
+}
+.pk-box {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  overflow: hidden;
+}
+.pk-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.pk-track::-webkit-scrollbar {
+  display: none;
+}
+.pk-card {
+  flex: 0 0 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--sp-3);
+  scroll-snap-align: start;
+  color: var(--ink);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pk-card:active {
+  background: var(--soft);
+}
+.pk-ph {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  margin-bottom: var(--sp-2);
+  background: var(--ph);
+  overflow: hidden;
+}
+.pk-ph img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pk-brand,
+.pk-cat,
+.pk-price,
+.pk-demand {
+  padding-inline: var(--sp-2);
+}
+.pk-brand {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-cat {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-price {
+  margin-top: 2px;
+  font-family: var(--font-num);
+  font-size: var(--fs-l);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.pk-demand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  color: var(--hot-ink);
+  line-height: 1.4;
+}
+.pk-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hot);
+}
+/* 広告の「PR」：写真の左上。広告だとはっきりわかる、小さな黒い札（ステルスマーケティングにしない） */
+.pk-pr {
+  position: absolute;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  padding: 1px 7px;
+  border-radius: var(--r-xs);
+  background: rgb(19 32 63 / 0.82);
+  color: #ffffff;
+  font-family: var(--font-num);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+/* 右端の丸い › ボタン（マウスのパソコンで横スクロールしやすいように。指で触る端末には出さない） */
+.pk-next {
+  display: none;
+  position: absolute;
+  top: 36%;
+  right: var(--sp-2);
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pk-next {
+    display: grid;
+  }
+}
+
+/* 出品者の「ピックアップに載せる」カード（components/PickupPromoCard） */
+.promo-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.promo-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.promo-left {
+  font-family: var(--font-num);
+  font-weight: 700;
+}
+.promo-lead {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+.promo-points {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  line-height: 1.6;
+}

@@ -23,6 +23,7 @@ import (
 	"github.com/uttc-hackathon/backend/internal/item"
 	"github.com/uttc-hackathon/backend/internal/notification"
 	"github.com/uttc-hackathon/backend/internal/offer"
+	"github.com/uttc-hackathon/backend/internal/pickup"
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/config"
 	"github.com/uttc-hackathon/backend/internal/platform/database"
@@ -164,6 +165,10 @@ func run() error {
 	itemUsecase.UseWanted(wantedUsecase)
 	wantedHandler := wanted.NewHandler(wantedUsecase)
 
+	// ホームの「ピックアップ」（需要から作る商品の行）と、出品者の「ピックアップに載せる」（PR 枠。デモのため無料）。
+	// 需要の集計は demand の Rankings、探している人の数は CountSeekersForItems（依存の向きは pickup → demand）
+	pickupHandler := pickup.NewHandler(pickup.NewUsecase(pickup.NewRepository(pool), demandUsecase, demandRepo, userUsecase, store))
+
 	// 需要のリアルタイム表示：NOTIFY（demand の InsertEvent）を LISTEN して、購読中の画面にだけ「探している人」の言葉を送る。
 	// 出品者の購読（seller:me）は、自分の出品中の商品（insight の一覧と同じ）を数える
 	hub := realtime.NewHub(realtime.Config{
@@ -274,6 +279,10 @@ func run() error {
 	mux.Handle("POST /api/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.Create)))
 	mux.Handle("POST /api/wanted-posts/{postId}/close", requireAuth(http.HandlerFunc(wantedHandler.Close)))
 	mux.Handle("GET /api/users/me/wanted-posts", requireAuth(http.HandlerFunc(wantedHandler.ListMine)))
+	mux.Handle("GET /api/home/pickups", optionalAuth(http.HandlerFunc(pickupHandler.Pickups)))
+	mux.Handle("GET /api/items/{itemId}/promotion", requireAuth(http.HandlerFunc(pickupHandler.GetPromotion)))
+	mux.Handle("PUT /api/items/{itemId}/promotion", requireAuth(http.HandlerFunc(pickupHandler.StartPromotion)))
+	mux.Handle("DELETE /api/items/{itemId}/promotion", requireAuth(http.HandlerFunc(pickupHandler.StopPromotion)))
 	mux.Handle("GET /api/users/me/purchased-items", requireAuth(http.HandlerFunc(itemHandler.ListPurchased)))
 	mux.Handle("POST /api/items/{itemId}/relist", requireAuth(http.HandlerFunc(itemHandler.Relist)))
 	// 需要のリアルタイム表示（WebSocket。認証は最初のメッセージのトークン。ゲストはトークンなしでも item 系の購読ができる）
