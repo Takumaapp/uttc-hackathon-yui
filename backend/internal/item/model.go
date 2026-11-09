@@ -91,6 +91,9 @@ type SearchResult struct {
 	// Normalized はキーワード（q）をどう読み取ったか。キーワードがなければ null。
 	// 画面は applied が空でなければ「AIが表記をそろえて検索しました」などを出し、チップで外せるようにする
 	Normalized *Normalization `json:"normalized"`
+	// DemandRecorded はこの検索を「探している需要」として記録したか（1 ページ目だけ true になりうる）。
+	// 0 件の画面は、true のときだけ「売り手に届けました」と言う（でたらめな言葉・未ログインは記録しないので）
+	DemandRecorded bool `json:"demandRecorded"`
 }
 
 // Normalization はキーワードの正規化の結果（GET /api/items の normalized、POST /api/ai/normalize-search）。

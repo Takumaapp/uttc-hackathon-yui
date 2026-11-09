@@ -167,8 +167,9 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 
 	// 需要ログ（api-design.md 3 章）：ログイン中・何か条件がある・1 ページ目（cursor なし）のときだけ。
 	// 検索を遅くしないよう、応答のあとに記録する（失敗してもログに出すだけ）
+	recorded := false
 	if viewerID != nil && hasCondition && p.Cursor == nil {
-		u.recordSearch(ctx, searchEventOf(*viewerID, p, total))
+		recorded = u.recordSearch(ctx, searchEventOf(*viewerID, p, total))
 	}
 
 	for i := range items {
@@ -178,7 +179,7 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 	if items == nil {
 		items = []Summary{} // JSON で null ではなく [] を返すため
 	}
-	return SearchResult{Items: items, NextCursor: nextCursor, TotalApprox: total, Normalized: normalized}, nil
+	return SearchResult{Items: items, NextCursor: nextCursor, TotalApprox: total, Normalized: normalized, DemandRecorded: recorded}, nil
 }
 
 // publicURL は保存場所を表示用の URL にする。空なら nil（写真がない）。

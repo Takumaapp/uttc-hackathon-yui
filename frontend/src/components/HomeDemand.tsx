@@ -85,15 +85,6 @@ function phraseOf(message: string | undefined, g: DemandGenre): string {
   return m ? m[1] : g.label
 }
 
-function arrow(g: DemandGenre): { cls: string; text: string; aria: string } | null {
-  const t = growthText(g)
-  if (!t) return null
-  if (t.cls === 'up') return { ...t, text: `↑ ${t.text}` }
-  if (t.cls === 'down') return { ...t, text: `↓ ${t.text}` }
-  if (t.cls === 'new') return { ...t, text: '↑ NEW' }
-  return { ...t, text: `→ ${t.text}` }
-}
-
 export function SeekingTop3() {
   const data = useLoad<RankingsResponse>('/demand/rankings?limit=3&growthBase=7d')
   if (!data || data.items.length === 0) return null
@@ -107,7 +98,7 @@ export function SeekingTop3() {
       </div>
       <ol className="seek-list">
         {data.items.map((g) => {
-          const a = arrow(g)
+          const a = growthText(g) // ホット・ホームで同じ形（+216% / 横ばい / NEW）
           return (
             <li key={g.label}>
               <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="seek-row">

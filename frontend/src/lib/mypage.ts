@@ -1,6 +1,7 @@
 // マイページ「あなたの需要レポート」と「取引中」で使う小さな道具。
 import { api } from './api'
 import { yen } from './labels'
+import { trendMark } from './trend'
 import type { InsightSeekers, LikelyItemsResponse, NextAction, Page, Transaction, TransactionRole, TransactionStatus } from './types'
 
 /** 取引の 4 つの段階（支払い → 発送 → 受け取り → 評価/完了） */
@@ -90,14 +91,13 @@ export async function fetchAllTransactions(role: TransactionRole): Promise<Trans
 /** 探している人の増減：両方の人数が分かれば % 、なければ向きだけ。出せなければ null */
 export function seekersChange(s: InsightSeekers): { cls: 'up' | 'down' | 'flat'; text: string } | null {
   if (!s.trend) return null
-  const prev = s.previousLabel?.match(/^(\d+)人$/)
-  if (s.count != null && prev && Number(prev[1]) > 0) {
+  // 増えた・減ったの判定はサーバーの trend に従う（% から判定し直さない。+5% なのに ▲ と出ないように）。% は増減のときだけ添える
+  const prev = s.previousLabel?.match(/^(d+)人$/)
+  if (s.trend !== 'flat' && s.count != null && prev && Number(prev[1]) > 0) {
     const pct = Math.round(((s.count - Number(prev[1])) / Number(prev[1])) * 100)
-    if (pct > 0) return { cls: 'up', text: `▲ ${pct}%` }
-    if (pct < 0) return { cls: 'down', text: `▼ ${-pct}%` }
-    return { cls: 'flat', text: '± 0%' }
+    return { cls: s.trend, text: `${s.trend === 'up' ? '▲' : '▼'} ${Math.abs(pct)}%` }
   }
-  return s.trend === 'up' ? { cls: 'up', text: '▲ 増えています' } : s.trend === 'down' ? { cls: 'down', text: '▼ 減っています' } : { cls: 'flat', text: '先週と同じくらい' }
+  return { cls: s.trend, text: trendMark[s.trend] }
 }
 
 /** クローゼットの推定価値（目安）＝「持っていそうな物」のジャンルの予算の中心の合計。分からなければ null */

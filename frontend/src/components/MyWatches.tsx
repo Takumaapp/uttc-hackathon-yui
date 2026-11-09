@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fetchWatches, removeWatch, type Watch } from '../lib/watch'
 import { showToast } from '../lib/toast'
+import { trendMark } from '../lib/trend'
 import { FlameIcon } from './Icons'
 
-const trendMark = { up: '▲ 増えています', flat: '→ 横ばい', down: '▼ 落ち着きました' } as const
 
 export function MyWatches() {
   const [items, setItems] = useState<Watch[] | null>(null)
@@ -60,6 +60,7 @@ export function MyWatches() {
                 <FlameIcon size={14} />
                 <span>いま探している人</span>
                 <b className={`watch-n${w.peopleLabel === '少数' || !w.peopleLabel ? ' few' : ''}`}>{w.peopleLabel ?? 'まだいません'}</b>
+                {w.justStarted && <span className="watch-trend flat">見張り始めたばかり</span>}
                 {w.trend && <span className={`watch-trend ${w.trend}`}>{trendMark[w.trend]}</span>}
               </p>
               <div className="watch-actions">

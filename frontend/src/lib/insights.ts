@@ -1,5 +1,6 @@
 // 出品の分析の小さな道具（変化の言葉・探している人の増減の言葉）。
 import type { InsightChange, InsightSeekers } from './types'
+import { trendMark } from './trend'
 
 export type ChangeView = { cls: 'up' | 'down' | 'flat'; text: string; aria: string }
 
@@ -21,16 +22,9 @@ export function changeView(c: InsightChange, unit = '回'): ChangeView {
 
 /** 探している人の増減（両方 3 人未満なら出さない） */
 export function seekerTrendView(s: InsightSeekers): ChangeView | null {
-  switch (s.trend) {
-    case 'up':
-      return { cls: 'up', text: '▲ 増えています', aria: '先週より増えています' }
-    case 'down':
-      return { cls: 'down', text: '▼ 減っています', aria: '先週より減っています' }
-    case 'flat':
-      return { cls: 'flat', text: '先週と同じくらい', aria: '先週と同じくらいです' }
-    default:
-      return null
-  }
+  if (!s.trend) return null
+  const aria = { up: '先週より増えています', flat: '先週と同じくらいです', down: '先週より減っています' }[s.trend]
+  return { cls: s.trend, text: trendMark[s.trend], aria }
 }
 
 /** 「10/20」 */

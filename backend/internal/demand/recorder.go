@@ -56,6 +56,12 @@ type SearchEvent struct {
 	RawKeyword    *string
 }
 
+// HasMeaning は、この検索が「何を探しているか」として意味を持つか。カテゴリ・色・素材のどれかに読み取れていること
+// （「zzzqqq」のようなでたらめな言葉は、どれにも読み取れないので需要として数えない。身長・対象・価格だけの条件も、服が決まらないので数えない）。
+func (e SearchEvent) HasMeaning() bool {
+	return e.CategoryCode != nil || len(e.ColorCodes) > 0 || len(e.MaterialCodes) > 0
+}
+
 // ItemEvent は商品へのいいね・保存・閲覧を需要ログにするための中身（商品のジャンル）。
 type ItemEvent struct {
 	UserID       uuid.UUID
@@ -123,6 +129,9 @@ func NewRecorder(repo RecorderRepository, users Users) *Recorder {
 
 // RecordSearch は検索を 1 行記録する。記録したら true（オプトアウトの人・いない人は false）。
 func (r *Recorder) RecordSearch(ctx context.Context, ev SearchEvent) (bool, error) {
+	if !ev.HasMeaning() {
+		return false, nil // 意味のある条件に読み取れない検索は、需要として記録しない
+	}
 	me, ok, err := r.activeUser(ctx, ev.UserID)
 	if err != nil || !ok {
 		return false, err

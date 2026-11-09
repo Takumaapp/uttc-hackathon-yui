@@ -144,7 +144,7 @@ export function SearchSuggest({ value, onChange, onSearchText, onPick, children 
           onFocus={show}
           onClick={() => !open && show()}
           onKeyDown={onKeyDown}
-          placeholder="例：黒 ジャケット 170cm"
+          placeholder="例：黒 ジャケット"
           aria-label="キーワード"
           enterKeyHint="search"
           autoComplete="off"

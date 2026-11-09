@@ -1,5 +1,6 @@
 // 需要（ホット）の画面で使う小さな道具。
 import type { DemandGenre } from './types'
+import { trendPercent } from './trend'
 
 /** ジャンルを URL のクエリにする（ジャンルの詳細の URL と、「この条件で出品する」で使う） */
 export function genreQuery(g: DemandGenre): URLSearchParams {
@@ -44,22 +45,20 @@ export function materialLine(g: DemandGenre): string | null {
   return `素材：${parts.join('・')}`
 }
 
-/** 前回の順位からの動き */
-export function rankMove(g: DemandGenre): { cls: 'up' | 'down' | 'flat' | 'new'; text: string; aria: string } {
-  if (g.previousRank == null) return { cls: 'new', text: 'NEW', aria: '前回はランク外' }
+/** 前回の順位からの動き（順位の数字の下に ▲5 / ▼2 / →。前回がランク外の NEW は伸びのバッジと重なるので出さない） */
+export function rankMove(g: DemandGenre): { cls: 'up' | 'down' | 'flat'; text: string; aria: string } | null {
+  if (g.previousRank == null) return null
   const d = g.previousRank - g.rank
   if (d > 0) return { cls: 'up', text: `▲${d}`, aria: `前回の${g.previousRank}位から${d}つ上がりました` }
   if (d < 0) return { cls: 'down', text: `▼${-d}`, aria: `前回の${g.previousRank}位から${-d}つ下がりました` }
   return { cls: 'flat', text: '→', aria: '前回と同じ順位' }
 }
 
-/** 人数の伸び（+60% / NEW）。3 人未満で隠しているときは null（何も出さない） */
+/** 人数の伸びのバッジ（+216% / -12% / 横ばい / NEW。どの画面も同じ形）。3 人未満で隠しているときは null（何も出さない） */
 export function growthText(g: DemandGenre): { cls: 'up' | 'down' | 'flat' | 'new'; text: string; aria: string } | null {
   if (!g.growth) return null
   if (g.growth.isNew) return { cls: 'new', text: 'NEW', aria: '前の回は少数か、ありませんでした' }
   const p = g.growth.percent
-  if (p == null) return null
-  if (p > 0) return { cls: 'up', text: `+${p}%`, aria: `人数が${p}%増えました` }
-  if (p < 0) return { cls: 'down', text: `${p}%`, aria: `人数が${-p}%減りました` }
-  return { cls: 'flat', text: '±0%', aria: '人数は変わりません' }
+  if (p == null || g.growth.trend == null) return null
+  return { cls: g.growth.trend, ...trendPercent(g.growth.trend, p) }
 }

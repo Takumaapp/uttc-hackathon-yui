@@ -20,6 +20,8 @@ export type Watch = {
   peopleAtSaveLabel: string | null
   /** 7 日前と比べた動き。言えないときは null */
   trend: 'up' | 'flat' | 'down' | null
+  /** 見張りを始めて 1 日たっていない（比べる材料がまだない。trend は null） */
+  justStarted: boolean
   createdAt: string
 }
 

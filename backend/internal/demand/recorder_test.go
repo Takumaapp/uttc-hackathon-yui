@@ -101,7 +101,7 @@ func TestRecordSearchPrefersFilterValues(t *testing.T) {
 func TestRecordSearchWithoutGenderPreferenceLeavesTargetEmpty(t *testing.T) {
 	yui := newUser("yui", nil, user.GenderOther, false)
 	repo := &fakeRecorderRepo{}
-	if _, err := NewRecorder(repo, fakeUsers{yui.ID: yui}).RecordSearch(context.Background(), SearchEvent{UserID: yui.ID, ResultCount: 1}); err != nil {
+	if _, err := NewRecorder(repo, fakeUsers{yui.ID: yui}).RecordSearch(context.Background(), SearchEvent{UserID: yui.ID, ResultCount: 1, CategoryCode: ptr("jacket")}); err != nil {
 		t.Fatal(err)
 	}
 	if row := repo.rows[0]; row.GenderTarget != nil || row.HeightBucket != nil || row.HeightSource != nil {
@@ -215,5 +215,33 @@ func TestRecordWantedPost(t *testing.T) {
 	}
 	if ok, _ := r.RecordWantedPost(context.Background(), WantedEvent{UserID: hana.ID, CategoryCode: "skirt"}); ok || len(repo.rows) != 1 {
 		t.Errorf("opt-out user was recorded")
+	}
+}
+
+// 「zzzqqq」のような、カテゴリ・色・素材のどれにも読み取れない検索は、需要として記録しない
+func TestRecordSearchSkipsMeaninglessSearch(t *testing.T) {
+	taro := newUser("taro", ptr(170), user.GenderMale, false)
+	repo := &fakeRecorderRepo{}
+	r := NewRecorder(repo, fakeUsers{taro.ID: taro})
+	for _, ev := range []SearchEvent{
+		{UserID: taro.ID, ResultCount: 0, RawKeyword: ptr("zzzqqq")},
+		{UserID: taro.ID, ResultCount: 0, HeightCm: ptr(170), GenderTarget: ptr("mens"), PriceMax: ptr(5000)},
+	} {
+		ok, err := r.RecordSearch(context.Background(), ev)
+		if err != nil || ok {
+			t.Errorf("ok=%v err=%v for %+v", ok, err, ev)
+		}
+	}
+	if len(repo.rows) != 0 {
+		t.Errorf("nothing should be recorded, got %d rows", len(repo.rows))
+	}
+	// 色だけ・素材だけでも意味はある
+	for _, ev := range []SearchEvent{
+		{UserID: taro.ID, ColorCodes: []string{"black"}},
+		{UserID: taro.ID, MaterialCodes: []string{"wool"}},
+	} {
+		if ok, err := r.RecordSearch(context.Background(), ev); err != nil || !ok {
+			t.Errorf("ok=%v err=%v for %+v", ok, err, ev)
+		}
 	}
 }
