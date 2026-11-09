@@ -1,4 +1,4 @@
-// 見張り（「売りどきが来たら知らせて」）と、値下げ提案の小さな道具（api-design.md 4.20 / 4.21）。
+// 見張り（「この服を見張る」）と、値下げ提案の小さな道具（api-design.md 4.20 / 4.21）。
 import { api } from './api'
 import type { CheckCondition } from './demandCheck'
 import { yen } from './labels'

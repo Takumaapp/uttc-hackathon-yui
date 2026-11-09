@@ -112,7 +112,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "見つかりません", nil)
 	case errors.Is(err, ErrWatchLimit):
-		httpx.WriteError(w, http.StatusConflict, "WATCH_LIMIT_REACHED", "見張りは20件までです。使わないものをやめてから追加してください", nil)
+		httpx.WriteError(w, http.StatusConflict, "WATCH_LIMIT_REACHED", "見張っている服は20件までです。使わないものは見張りをやめてから追加してください", nil)
 	default:
 		httpx.WriteInternalError(w, r, err)
 	}
