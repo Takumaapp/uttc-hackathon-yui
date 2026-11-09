@@ -99,11 +99,20 @@ func (h *Handler) RefreshSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	var ve *WatchValidationError
+	if errors.As(err, &ve) {
+		httpx.WriteValidationError(w, ve.Fields)
+		return
+	}
 	switch {
 	case errors.Is(err, ErrLoginRequired):
 		httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "ログインしてください", nil)
 	case errors.Is(err, ErrNotRegistered):
 		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
+	case errors.Is(err, ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "見つかりません", nil)
+	case errors.Is(err, ErrWatchLimit):
+		httpx.WriteError(w, http.StatusConflict, "WATCH_LIMIT_REACHED", "見張りは20件までです。使わないものをやめてから追加してください", nil)
 	default:
 		httpx.WriteInternalError(w, r, err)
 	}
@@ -239,4 +248,101 @@ func (h *Handler) DemandMap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+// ---- 見張り・値下げ提案（2026-11-08。api-design.md 4.20 / 4.21）。すべて RequireAuth の後ろで動く ----
+
+func (h *Handler) uid(w http.ResponseWriter, r *http.Request) (string, bool) {
+	uid, ok := auth.UID(r.Context())
+	if !ok {
+		writeError(w, r, ErrLoginRequired)
+	}
+	return uid, ok
+}
+
+// SaveWatch は POST /api/users/me/watches（201。同じ写真で保存し直すと条件を更新して 200）。
+func (h *Handler) SaveWatch(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.uid(w, r)
+	if !ok {
+		return
+	}
+	var in WatchInput
+	if errs := httpx.ReadJSON(w, r, &in); errs != nil {
+		httpx.WriteValidationError(w, errs)
+		return
+	}
+	res, err := h.uc.SaveWatch(r.Context(), uid, in)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+// ListWatches は GET /api/users/me/watches。
+func (h *Handler) ListWatches(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.uid(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.uc.ListWatches(r.Context(), uid)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// GetWatch は GET /api/users/me/watches/{watchId}。
+func (h *Handler) GetWatch(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.uid(w, r)
+	if !ok {
+		return
+	}
+	res, err := h.uc.GetWatch(r.Context(), uid, r.PathValue("watchId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+// DeleteWatch は DELETE /api/users/me/watches/{watchId}（204）。
+func (h *Handler) DeleteWatch(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.uid(w, r)
+	if !ok {
+		return
+	}
+	if err := h.uc.DeleteWatch(r.Context(), uid, r.PathValue("watchId")); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// PriceHint は GET /api/items/{itemId}/price-hint（出品者本人だけ。出せないときは {"hint": null}）。
+func (h *Handler) PriceHint(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.uid(w, r)
+	if !ok {
+		return
+	}
+	hint, err := h.uc.PriceHint(r.Context(), uid, r.PathValue("itemId"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"hint": hint})
+}
+
+// DismissPriceHint は POST /api/items/{itemId}/price-hint/dismiss（204。「このままにする」）。
+func (h *Handler) DismissPriceHint(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.uid(w, r)
+	if !ok {
+		return
+	}
+	if err := h.uc.DismissPriceHint(r.Context(), uid, r.PathValue("itemId")); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -75,6 +75,8 @@ type Usecase struct {
 	maps mapReader
 	// sellNotifier は売りどきアラートを入れる（UseSellTiming で渡す。nil なら送らない）
 	sellNotifier SellTimingNotifier
+	// media は見張りのサムネイルの URL を作る（UseMedia で渡す。nil なら写真の URL なし）
+	media MediaURLs
 	// suggestSrc・suggestMemo は検索候補用（UseSuggest で渡す。suggest.go）
 	suggestSrc  SuggestSource
 	suggestMemo suggestCache
@@ -372,9 +374,12 @@ func (u *Usecase) RefreshSnapshot(ctx context.Context) (RefreshResult, error) {
 
 	// 売りどきアラート：このアプリで買った服を探している人がはっきり増えたら、持ち主に知らせる（sell_timing.go）
 	alerts := u.sendSellTimingAlerts(ctx, at)
+	// 見張り・値下げ提案（1 人 1 日 1 件を売りどきと分け合うので、この順に送る）
+	watchAlerts := u.sendWatchAlerts(ctx, at)
+	priceHints := u.sendPriceHints(ctx, at)
 
 	// TODO(通知): ランクインした人（on_rank_in）への通知、スタンバイ品への通知をここに足す（api-design.md 4.12）
-	return RefreshResult{OK: true, SnapshotAt: at, Rows: rows, DeletedRows: deleted, SellTimingAlerts: alerts}, nil
+	return RefreshResult{OK: true, SnapshotAt: at, Rows: rows, DeletedRows: deleted, SellTimingAlerts: alerts, ClosetWatchAlerts: watchAlerts, PriceHints: priceHints}, nil
 }
 
 // PeopleLabel は探している人数を画面に出す言葉にする（3 人未満は「少数」。正確な人数は出さない）。

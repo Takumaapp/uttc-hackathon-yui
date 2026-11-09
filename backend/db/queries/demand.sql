@@ -574,10 +574,11 @@ FROM (
       AND NOT EXISTS (SELECT 1 FROM items r
                       WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id
                         AND r.status IN ('listed', 'sold') AND r.hidden_at IS NULL)
+      -- 1 人 1 日 1 件は、売りどき・見張り・値下げ提案の 3 種類をまとめて数える（020）。14 日に 1 回は売りどき自身の通知だけを見る
       AND NOT EXISTS (SELECT 1 FROM notifications n
-                      WHERE n.user_id = t.buyer_id AND n.type = 'sell_timing'
-                        AND (n.created_at >= sqlc.arg(day_start)::timestamptz
-                             OR (n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')))
+                      WHERE n.user_id = t.buyer_id
+                        AND ((n.type IN ('sell_timing', 'closet_watch', 'price_hint') AND n.created_at >= sqlc.arg(day_start)::timestamptz)
+                             OR (n.type = 'sell_timing' AND n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')))
     ORDER BY t.completed_at DESC
     LIMIT sqlc.arg(row_limit)
 ) o;
@@ -657,3 +658,154 @@ LEFT JOIN search_events e
       AND e.event_type <> 'view'
 GROUP BY d.day
 ORDER BY d.day;
+
+-- =========================================================
+-- 見張り（「売りどきが来たら知らせて」。2026-11-08）と、値下げ提案（需要はあるのに売れていない出品へ）
+-- closet_watches・price_hint_dismissals の持ち主は demand。items・item_media・categories・colors・users・notifications は
+-- ほかのモジュールの表なので、読み取り専用の JOIN の例外（architecture.md）。
+-- 数え方は CountSeekersForItems / CountSeekersForCondition と同じ（見ただけは数えない・本人の行動は数えない・過去 30 日）。
+-- =========================================================
+
+-- name: GetOwnedUploadedPhoto :one
+-- 見張りに使う写真は「自分の・アップロード済みの・写真」だけ（商品に紐づく前の pending でも、紐づいたあとでもよい）。
+SELECT id FROM item_media
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND media_type = 'photo' AND upload_status = 'uploaded';
+
+-- name: UpsertClosetWatch :one
+-- 見張りを 1 件入れる。1 人 max_watches 件まで（超えるときは 0 行 → usecase が 409 にする）。
+-- 同じ写真（media_id）でもう一度保存したら、条件だけ新しくする（画面で条件を直して保存し直したとき）。
+INSERT INTO closet_watches (user_id, category_code, color_code, gender_target, fit_height_min, fit_height_max, media_id, title, people_at_save)
+SELECT sqlc.arg(user_id)::uuid, sqlc.arg(category_code)::text, sqlc.narg(color_code)::text, sqlc.arg(gender_target)::text,
+       sqlc.narg(fit_height_min)::smallint, sqlc.narg(fit_height_max)::smallint, sqlc.narg(media_id)::uuid, sqlc.narg(title)::text,
+       sqlc.arg(people_at_save)::integer
+WHERE (SELECT count(*) FROM closet_watches w WHERE w.user_id = sqlc.arg(user_id)::uuid) < sqlc.arg(max_watches)::integer
+   OR EXISTS (SELECT 1 FROM closet_watches w WHERE w.user_id = sqlc.arg(user_id)::uuid AND w.media_id = sqlc.narg(media_id)::uuid)
+ON CONFLICT (user_id, media_id) WHERE media_id IS NOT NULL DO UPDATE
+SET category_code = EXCLUDED.category_code, color_code = EXCLUDED.color_code, gender_target = EXCLUDED.gender_target,
+    fit_height_min = EXCLUDED.fit_height_min, fit_height_max = EXCLUDED.fit_height_max,
+    title = COALESCE(EXCLUDED.title, closet_watches.title), people_at_save = EXCLUDED.people_at_save,
+    last_alerted_at = NULL
+RETURNING id;
+
+-- name: ListClosetWatches :many
+-- 自分の見張り（新しい順）。写真は media の保存先（URL は usecase が作る）。
+SELECT w.id, w.title, w.category_code, c.name_ja AS category_name, w.color_code, col.name_ja AS color_name,
+       w.gender_target, w.fit_height_min, w.fit_height_max, w.media_id, m.storage_path,
+       w.people_at_save, w.created_at
+FROM closet_watches w
+JOIN categories c ON c.code = w.category_code
+LEFT JOIN colors col ON col.code = w.color_code
+LEFT JOIN item_media m ON m.id = w.media_id
+WHERE w.user_id = sqlc.arg(user_id)
+ORDER BY w.created_at DESC, w.id
+LIMIT sqlc.arg(row_limit);
+
+-- name: GetClosetWatch :one
+SELECT w.id, w.title, w.category_code, c.name_ja AS category_name, w.color_code, col.name_ja AS color_name,
+       w.gender_target, w.fit_height_min, w.fit_height_max, w.media_id, m.storage_path,
+       w.people_at_save, w.created_at
+FROM closet_watches w
+JOIN categories c ON c.code = w.category_code
+LEFT JOIN colors col ON col.code = w.color_code
+LEFT JOIN item_media m ON m.id = w.media_id
+WHERE w.id = sqlc.arg(id) AND w.user_id = sqlc.arg(user_id);
+
+-- name: DeleteClosetWatch :execrows
+DELETE FROM closet_watches WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- name: ListWatchSeekerCounts :many
+-- 見張りごとの「探している人」。いま（過去 30 日）と 7 日前（その日から遡った 30 日間）。見張りの持ち主は数えない。
+-- 色・対象・身長の当てはめは CountSeekersForCondition（出品フォーム・需要チェックの数え方）と同じ。
+SELECT
+    w.id AS watch_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (w.category_code, c.parent_code)
+       AND e.user_id <> w.user_id
+       AND (cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR w.gender_target = 'unisex'
+            OR e.gender_target = w.gender_target)
+       AND (e.height_bucket IS NULL OR w.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN w.fit_height_min - 2 AND w.fit_height_max + 2)
+    )::integer AS people_now,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '37 days'
+       AND e.created_at < now() - interval '7 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (w.category_code, c.parent_code)
+       AND e.user_id <> w.user_id
+       AND (cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR w.gender_target = 'unisex'
+            OR e.gender_target = w.gender_target)
+       AND (e.height_bucket IS NULL OR w.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN w.fit_height_min - 2 AND w.fit_height_max + 2)
+    )::integer AS people_before
+FROM closet_watches w
+JOIN categories c ON c.code = w.category_code
+WHERE w.id = ANY (sqlc.arg(watch_ids)::uuid[]);
+
+-- name: ListWatchAlertCandidates :many
+-- 15 分ごとのジョブが見る見張り（人数の増えは ListWatchSeekerCounts で別に数える）。
+-- お知らせをオフにした人・14 日以内に知らせた見張り・きょう（日本時間）すでに売りどき / 見張り / 値下げ提案が届いた人は除く。
+-- 知らせた時刻の古い（まだ知らせていない）見張りから、row_limit 件まで。
+SELECT w.id, w.user_id, w.category_code, c.name_ja AS category_name, w.color_code, col.name_ja AS color_name
+FROM closet_watches w
+JOIN users u ON u.id = w.user_id
+JOIN categories c ON c.code = w.category_code
+LEFT JOIN colors col ON col.code = w.color_code
+WHERE u.notification_frequency <> 'off'
+  AND (w.last_alerted_at IS NULL OR w.last_alerted_at < now() - interval '14 days')
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+                  WHERE n.user_id = w.user_id AND n.type IN ('sell_timing', 'closet_watch', 'price_hint')
+                    AND n.created_at >= sqlc.arg(day_start)::timestamptz)
+ORDER BY w.last_alerted_at NULLS FIRST, w.created_at
+LIMIT sqlc.arg(row_limit);
+
+-- name: MarkWatchesAlerted :exec
+UPDATE closet_watches SET last_alerted_at = now() WHERE id = ANY (sqlc.arg(watch_ids)::uuid[]);
+
+-- name: ListPriceHintCandidates :many
+-- 値下げ提案の候補（出品中・出品して 5 日以上・価格あり）。「探している人が 3 人以上」などは Go で決める。
+-- 除くもの：お知らせをオフにした出品者、14 日以内に「このままにする」を押した商品、14 日以内に同じ商品へ値下げ提案を送った商品、
+-- きょう（日本時間）すでに売りどき / 見張り / 値下げ提案が届いた出品者。
+-- 1 回に row_limit 件まで。毎日ちがう順（md5）で選ぶので、候補が多くても同じ商品ばかりにならない。
+SELECT i.id, i.seller_id, i.title, i.price, i.price_negotiation_min,
+       i.category_code, c.name_ja AS category_name, i.color_code, i.gender_target, i.fit_height_min, i.fit_height_max
+FROM items i
+JOIN categories c ON c.code = i.category_code
+JOIN users u ON u.id = i.seller_id
+WHERE i.status = 'listed' AND i.hidden_at IS NULL AND i.price IS NOT NULL
+  AND i.listed_at <= now() - interval '5 days'
+  AND u.notification_frequency <> 'off'
+  AND NOT EXISTS (SELECT 1 FROM price_hint_dismissals d
+                  WHERE d.item_id = i.id AND d.dismissed_at >= now() - interval '14 days')
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+                  WHERE n.user_id = i.seller_id AND n.type = 'price_hint'
+                    AND n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+                  WHERE n.user_id = i.seller_id AND n.type IN ('sell_timing', 'closet_watch', 'price_hint')
+                    AND n.created_at >= sqlc.arg(day_start)::timestamptz)
+ORDER BY md5(i.id::text || sqlc.arg(day_key)::text)
+LIMIT sqlc.arg(row_limit);
+
+-- name: GetOwnPriceHintItem :one
+-- 出品者本人が商品ページを開いたとき、カードを出せる商品か（出品中・5 日以上・14 日以内に「このままにする」を押していない）。
+-- 値下げ提案の通知の頻度（14 日 1 回・1 日 1 件）はここでは見ない（カードは通知がなくても出す）。
+SELECT i.id, i.seller_id, i.title, i.price, i.price_negotiation_min,
+       i.category_code, c.name_ja AS category_name, i.color_code, i.gender_target, i.fit_height_min, i.fit_height_max
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = sqlc.arg(item_id) AND i.seller_id = sqlc.arg(seller_id)
+  AND i.status = 'listed' AND i.hidden_at IS NULL AND i.price IS NOT NULL
+  AND i.listed_at <= now() - interval '5 days'
+  AND NOT EXISTS (SELECT 1 FROM price_hint_dismissals d
+                  WHERE d.item_id = i.id AND d.dismissed_at >= now() - interval '14 days');
+
+-- name: DismissPriceHint :execrows
+-- 「このままにする」：自分の商品だけ。14 日は提案を出さない・知らせない。
+INSERT INTO price_hint_dismissals (item_id)
+SELECT i.id FROM items i WHERE i.id = sqlc.arg(item_id) AND i.seller_id = sqlc.arg(seller_id)
+ON CONFLICT (item_id) DO UPDATE SET dismissed_at = now();

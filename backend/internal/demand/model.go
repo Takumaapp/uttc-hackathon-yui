@@ -87,6 +87,9 @@ type RefreshResult struct {
 	DeletedRows int64     `json:"deletedRows"`
 	// SellTimingAlerts はこの回に入れた売りどきアラートの数（012）
 	SellTimingAlerts int `json:"sellTimingAlerts"`
+	// ClosetWatchAlerts・PriceHints はこの回に入れた見張りの売りどき・値下げ提案の数（020）
+	ClosetWatchAlerts int `json:"closetWatchAlerts"`
+	PriceHints        int `json:"priceHints"`
 }
 
 // 並び順（GET /api/demand/rankings の sort）。

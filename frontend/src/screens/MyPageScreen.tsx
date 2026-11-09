@@ -12,6 +12,7 @@ import { MyInProgress } from '../components/MyInProgress'
 import { MyReport } from '../components/MyReport'
 import { MySettings, ProfileEditor } from '../components/MySettings'
 import { MyTiles } from '../components/MyTiles'
+import { MyWatches } from '../components/MyWatches'
 import { PageHeader } from '../components/PageHeader'
 import { ReceivedOffers } from '../components/ReceivedOffers'
 import { api } from '../lib/api'
@@ -59,6 +60,9 @@ export function MyPageScreen({ me }: { me: Me }) {
 
       {/* 値下げ交渉：届いたら出す（なければ何も出さない） */}
       <ReceivedOffers limit={3} hideWhenEmpty heading="届いた交渉" moreTo="/offers" />
+
+      {/* 見張っている服（需要チェックの「売りどきが来たら知らせて」。なければ出さない） */}
+      <MyWatches />
 
       <MyTiles dealsCount={dealsCount} />
 

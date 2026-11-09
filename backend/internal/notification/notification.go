@@ -40,6 +40,10 @@ const (
 	TypeReceiveReminder = "receive_reminder"
 	// TypeSeekerOffer は探している人へ：出品者から値下げのオファーが届いた（出品者の名前は入れない。018）
 	TypeSeekerOffer = "seeker_offer"
+	// TypeClosetWatch は見張りの売りどき：撮っておいた服を探す人が増えた（020）
+	TypeClosetWatch = "closet_watch"
+	// TypePriceHint は出品者へ：探している人はいるのに売れていない。値下げの提案（020）
+	TypePriceHint = "price_hint"
 )
 
 // New は入れる通知 1 件。

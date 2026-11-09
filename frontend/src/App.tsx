@@ -98,6 +98,7 @@ function AppRoutes({ me }: { me: Me }) {
         <Route path="search" element={<SearchScreen me={me} />} />
         <Route path="sell" element={<SellMenuScreen />} />
         <Route path="check" element={<DemandCheckScreen />} />
+        <Route path="check/watch/:id" element={<DemandCheckScreen />} />
         <Route path="sell/photo" element={<SellPhotoScreen />} />
         <Route path="sell/video" element={<SellVideoScreen />} />
         <Route path="sell/done/:itemId" element={<SellDoneScreen />} />

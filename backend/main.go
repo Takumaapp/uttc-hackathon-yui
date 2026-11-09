@@ -99,6 +99,8 @@ func run() error {
 	demandUsecase.UseDemandIndex(demandRepo)
 	// 売りどきアラート（需要の集計の定期ジョブの中で、このアプリで買った服を探している人が増えたら持ち主に知らせる）
 	demandUsecase.UseSellTiming(notification.NewWriter(pool))
+	// 見張りのサムネイル（写真の URL）
+	demandUsecase.UseMedia(store)
 	demandHandler := demand.NewHandler(demandUsecase)
 	// 出品者の分析（自分の商品の閲覧・いいね・保存の日ごとの数と、ひとことアドバイス。探している人・価格のグラフは demand のきまりを使う）
 	insightRepo := insight.NewRepository(pool)
@@ -259,6 +261,12 @@ func run() error {
 	mux.Handle("GET /api/users/me/demand-highlight", requireAuth(http.HandlerFunc(demandHandler.Highlight)))
 	mux.Handle("GET /api/demand/seekers", requireAuth(http.HandlerFunc(demandHandler.Seekers)))
 	mux.Handle("GET /api/demand/price-insight", requireAuth(http.HandlerFunc(demandHandler.PriceInsight)))
+	mux.Handle("POST /api/users/me/watches", requireAuth(http.HandlerFunc(demandHandler.SaveWatch)))
+	mux.Handle("GET /api/users/me/watches", requireAuth(http.HandlerFunc(demandHandler.ListWatches)))
+	mux.Handle("GET /api/users/me/watches/{watchId}", requireAuth(http.HandlerFunc(demandHandler.GetWatch)))
+	mux.Handle("DELETE /api/users/me/watches/{watchId}", requireAuth(http.HandlerFunc(demandHandler.DeleteWatch)))
+	mux.Handle("GET /api/items/{itemId}/price-hint", requireAuth(http.HandlerFunc(demandHandler.PriceHint)))
+	mux.Handle("POST /api/items/{itemId}/price-hint/dismiss", requireAuth(http.HandlerFunc(demandHandler.DismissPriceHint)))
 	mux.Handle("GET /api/feed/from-my-searches", requireAuth(http.HandlerFunc(itemHandler.FromMySearches)))
 	mux.Handle("POST /api/ai/normalize-search", requireAuth(http.HandlerFunc(normalizeHandler.Normalize)))
 	mux.Handle("POST /api/ai/voice-search", requireAuth(http.HandlerFunc(voiceHandler.Search)))
