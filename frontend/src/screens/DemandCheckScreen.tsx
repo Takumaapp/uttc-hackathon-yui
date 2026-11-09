@@ -4,7 +4,7 @@
 // 条件は札（チップ）で直せて、直すと数え直す。3 人未満は「少数」「まだいません」（出品フォームの SeekersLine と同じ。この画面でも正確な少人数は出さない）。
 // 「この内容で出品する」は、送り済みの写真と AI の下書きをそのまま出品フォーム（/sell/photo）に渡す（もう一度送らない・AI を呼び直さない）。
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
@@ -23,13 +23,16 @@ import {
 import { genderTargetLabels, swatch, yen } from '../lib/labels'
 import { useMasters, type Masters } from '../lib/masters'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
+import { fetchWatch, removeWatch, saveWatch } from '../lib/watch'
+import { showToast } from '../lib/toast'
 import type { AIDraft, GenderTarget, PriceInsight } from '../lib/types'
 
 type Phase =
   | { s: 'idle' }
   | { s: 'working'; previewUrl: string; step: 'upload' | 'ai' }
   | { s: 'error'; message: string }
-  | { s: 'result'; previewUrl: string; mediaId: string; jobId: string; draft: AIDraft }
+  // draft は、見張りの通知から開いたときは null（写真と条件だけ。出品フォームで AI がもう一度下書きを作る）
+  | { s: 'result'; previewUrl: string; mediaId: string; jobId: string; draft: AIDraft | null }
 
 const DEBOUNCE_MS = 400
 const GENDERS: GenderTarget[] = ['mens', 'womens', 'unisex']
@@ -40,6 +43,10 @@ export function DemandCheckScreen() {
   const [phase, setPhase] = useState<Phase>({ s: 'idle' })
   const [cond, setCond] = useState<CheckCondition>({ category: '', color: '', gender: 'unisex', height: null })
   const fileInput = useRef<HTMLInputElement>(null)
+  // 「売りどきが来たら知らせて」：保存した見張りの id（なければ null）。条件を直したら null に戻す（もう一度押すと条件を更新して保存し直す）
+  const { id: watchRouteId } = useParams()
+  const [watchedId, setWatchedId] = useState<string | null>(null)
+  const [watchBusy, setWatchBusy] = useState(false)
   // 見せている写真のプレビュー URL。出品フォームに渡したあとは、フォームが片付ける
   const preview = useRef<string | null>(null)
   const handedOver = useRef(false)
@@ -50,10 +57,59 @@ export function DemandCheckScreen() {
     [],
   )
 
+
+  // 見張りの通知（/check/watch/:id）から開いたとき：保存した写真と条件で結果を出す（AI は呼ばない）
+  useEffect(() => {
+    if (!watchRouteId) return
+    let alive = true
+    fetchWatch(watchRouteId).then(
+      (w) => {
+        if (!alive) return
+        if (!w.mediaId || !w.photoUrl) {
+          setPhase({ s: 'error', message: 'この見張りの写真が見つかりません。もう一度、服を撮ってチェックしてください。' })
+          return
+        }
+        setCond({ category: w.category.code, color: w.color?.code ?? '', gender: w.genderTarget, height: w.heightCenter })
+        setWatchedId(w.id)
+        setPhase({ s: 'result', previewUrl: w.photoUrl, mediaId: w.mediaId, jobId: '', draft: null })
+      },
+      () => alive && setPhase({ s: 'error', message: 'この見張りは見つかりませんでした。' }),
+    )
+    return () => {
+      alive = false
+    }
+  }, [watchRouteId])
+
+  function changeCond(c: CheckCondition) {
+    setCond(c)
+    setWatchedId(null)
+  }
+
+  async function toggleWatch() {
+    if (phase.s !== 'result') return
+    setWatchBusy(true)
+    try {
+      if (watchedId) {
+        await removeWatch(watchedId)
+        setWatchedId(null)
+        showToast('見張りをやめました')
+      } else {
+        const w = await saveWatch({ mediaId: phase.mediaId, cond, title: phase.draft?.title })
+        setWatchedId(w.id)
+        showToast('見張りを始めました。売りどきが来たら知らせます')
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'うまくいきませんでした。')
+    } finally {
+      setWatchBusy(false)
+    }
+  }
   function reset() {
     if (preview.current) URL.revokeObjectURL(preview.current)
     preview.current = null
     setPhase({ s: 'idle' })
+    setWatchedId(null)
+    if (watchRouteId) navigate('/check', { replace: true })
   }
 
   async function pick(file: File | undefined) {
@@ -99,7 +155,8 @@ export function DemandCheckScreen() {
           e.target.value = '' // 同じ写真をもう一度選べるように
         }}
       />
-      {phase.s === 'idle' && <Intro onPick={() => fileInput.current?.click()} />}
+      {phase.s === 'idle' && watchRouteId && <p className="muted dc-loading">読み込み中…</p>}
+      {phase.s === 'idle' && !watchRouteId && <Intro onPick={() => fileInput.current?.click()} />}
       {phase.s === 'working' && <Working previewUrl={phase.previewUrl} step={phase.step} />}
       {phase.s === 'error' && (
         <section className="dc-intro">
@@ -116,7 +173,10 @@ export function DemandCheckScreen() {
           phase={phase}
           masters={masters}
           cond={cond}
-          onCond={setCond}
+          onCond={changeCond}
+          watched={watchedId != null}
+          watchBusy={watchBusy}
+          onWatch={() => void toggleWatch()}
           onSell={() => {
             handedOver.current = true
             navigate('/sell/photo', {
@@ -124,7 +184,7 @@ export function DemandCheckScreen() {
                 demandCheck: {
                   ...prefillOf(cond),
                   photo: { mediaId: phase.mediaId, previewUrl: phase.previewUrl },
-                  draft: { draft: phase.draft, jobId: phase.jobId },
+                  ...(phase.draft ? { draft: { draft: phase.draft, jobId: phase.jobId } } : {}),
                 },
               },
             })
@@ -177,11 +237,14 @@ type ResultProps = {
   masters: Masters
   cond: CheckCondition
   onCond: (c: CheckCondition) => void
+  watched: boolean
+  watchBusy: boolean
+  onWatch: () => void
   onSell: () => void
   onAgain: () => void
 }
 
-function Result({ phase, masters, cond, onCond, onSell, onAgain }: ResultProps) {
+function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
   const { draft } = phase
   // 条件を直すたびに少し待って（0.4 秒）数え直す。前の答えは次の答えが来るまで薄くして残す
   const key = insightQuery(cond)
@@ -215,7 +278,7 @@ function Result({ phase, masters, cond, onCond, onSell, onAgain }: ResultProps) 
   // 少数・0 人のときは、人数のわかる数字（予算・見通し）は出さない（サーバーも出さない）
   const budget = head?.kind === 'count' ? data!.budget.center : null
   const rivalPrice = data?.rivals.priceMedian ?? null
-  const marketPrice = rivalPrice ?? draft.suggestedPrice
+  const marketPrice = rivalPrice ?? draft?.suggestedPrice ?? null
   const marketLabel = rivalPrice != null ? '似た出品の中央値' : 'AIが写真から推定'
   const showFacts = head != null && (trend != null || (marketPrice != null && marketPrice > 0) || (data?.rivals.count ?? 0) > 0)
 
@@ -348,19 +411,28 @@ function Result({ phase, masters, cond, onCond, onSell, onAgain }: ResultProps) 
               ))}
             </span>
           </div>
-          {draft.brand && (
+          {draft?.brand && (
             <span className="dc-chip ro">
               <span className="dc-chip-k">ブランド</span>
               <span className="dc-chip-v">{draft.brand}</span>
             </span>
           )}
-          {draft.sizeLabel && (
+          {draft?.sizeLabel && (
             <span className="dc-chip ro">
               <span className="dc-chip-k">サイズ</span>
               <span className="dc-chip-v">{draft.sizeLabel}</span>
             </span>
           )}
         </div>
+      </section>
+
+      <section className={`dc-watch${watched ? ' on' : ''}`} aria-label="見張り">
+        <button type="button" className="btn secondary block" aria-pressed={watched} disabled={watchBusy || !cond.category} onClick={onWatch}>
+          {watched ? '見張り中 ✓' : '売りどきが来たら知らせて'}
+        </button>
+        <p className="hint">
+          {watched ? '探している人が増えたら、お知らせします。やめるときは、もう一度押します。' : '探している人が増えたら、お知らせします（1日1件まで）。'}
+        </p>
       </section>
 
       <p className="dc-note">

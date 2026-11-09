@@ -1771,3 +1771,29 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 3. 読み取った条件（直したあとの条件）で `GET /demand/price-insight`（上の「出品フォームの価格の目安」）を呼ぶ。見出しの人数は `peopleCount` / `peopleLabel`、予算の中心は `budget.center`、売りどきは `outlook.trend`、似た出品は `rivals`。**3 人未満は `peopleCount: null`・`peopleLabel: "少数"`（0 人は `null`）のままを画面に出す**
 
 「この内容で出品する」では、1 で送った写真の `mediaId` と 2 の `jobId` をそのまま出品（`POST /items` の `mediaIds`・`aiJobId`）に使う。条件の確認だけで出品しなかった写真は、出品の途中でやめたときと同じ扱い。
+
+## 追記（2026-11-08）：4.20 見張り・4.21 値下げ提案（migration 020）
+
+すべて `requireAuth`。持ち主は demand モジュール。
+
+### 4.20 見張り（「売りどきが来たら知らせて」）
+
+| メソッド・パス | 説明 |
+| --- | --- |
+| `POST /users/me/watches` | 見張りを保存する。入力 `{ mediaId, category, color?, gender, heightCenter?, title? }`（`mediaId` は自分のアップロード済みの写真。`heightCenter` は 105〜225 で ±5cm の幅にする）。同じ写真で保存し直すと条件を更新して `last_alerted_at` を戻す。200 で `Watch`。400 `VALIDATION_ERROR`（`mediaId` / `category` / `color` / `gender` / `heightCenter`）、409 `WATCH_LIMIT_REACHED`（20 件） |
+| `GET /users/me/watches` | 自分の見張り（新しい順、20 件まで）`{ items: Watch[] }` |
+| `GET /users/me/watches/{watchId}` | 1 件（通知から開く `/check/watch/{id}` 用）。自分のでなければ 404 |
+| `DELETE /users/me/watches/{watchId}` | やめる（204）。自分のでなければ 404 |
+
+`Watch`：`id, title, mediaId, photoUrl, category{code,nameJa}, color{code,nameJa}|null, genderTarget, heightCenter|null, conditionLabel, peopleLabel（"14人"/"少数"/null）, peopleAtSaveLabel, trend（up/flat/down|null。いま 3 人未満なら null、7 日前が 3 人未満なら 5 人以上のときだけ up）, createdAt`。正確な 1〜2 人は出さない。
+
+通知（`type = 'closet_watch'`）：15 分ごとのジョブ（`POST /internal/jobs/refresh-demand`）の中で同期的に入れる。`linkPath = /check/watch/{id}`、`payload = { watchId, people }`、`dedupe_key = day:YYYY-MM-DD`。ジョブの応答に `closetWatchAlerts`・`priceHints`（入れた件数）が足される。1 回に読む見張りは 300 件まで（知らせた時刻の古いものから）。
+
+### 4.21 値下げ提案
+
+| メソッド・パス | 説明 |
+| --- | --- |
+| `GET /items/{itemId}/price-hint` | 自分の商品の提案カード。出せないときは `{ "hint": null }`（出品中でない・5 日未満・探している人が 3 人未満・価格が高くない・14 日以内に「このままにする」）。`hint = { currentPrice, suggestedPrice, peopleCount, budgetCenter|null, marketMedian|null }`（`budgetCenter`・`marketMedian` は、いまの価格が 10% 以上高い基準だけ入る）。自分の商品でなければ 404 |
+| `POST /items/{itemId}/price-hint/dismiss` | 「このままにする」（204）。14 日はカードも通知も出ない。自分の商品でなければ 404 |
+
+きまりは requirements.md「見張りと値下げ提案の決定事項」。通知（`type = 'price_hint'`）：`linkPath = /items/{id}`、`payload = { itemId, people, price, suggestedPrice }`。ジョブは候補を 300 件まで読み（毎日ちがう順）、探している人が 3 人以上の商品を人数の多い順に 40 件だけ計算し、1 人 1 件にして入れる。下げるのは既存の `PATCH /items/{itemId}`（値下げ通知が届く）。

@@ -268,6 +268,23 @@ func (q *Queries) CountSeekersForOwnedItems(ctx context.Context, arg CountSeeker
 	return items, nil
 }
 
+const deleteClosetWatch = `-- name: DeleteClosetWatch :execrows
+DELETE FROM closet_watches WHERE id = $1 AND user_id = $2
+`
+
+type DeleteClosetWatchParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteClosetWatch(ctx context.Context, arg DeleteClosetWatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteClosetWatch, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSnapshotsBefore = `-- name: DeleteSnapshotsBefore :execrows
 DELETE FROM demand_snapshots
 WHERE snapshot_at < $1::timestamptz
@@ -484,6 +501,156 @@ func (q *Queries) DemandMapSupply(ctx context.Context, arg DemandMapSupplyParams
 	return items, nil
 }
 
+const dismissPriceHint = `-- name: DismissPriceHint :execrows
+INSERT INTO price_hint_dismissals (item_id)
+SELECT i.id FROM items i WHERE i.id = $1 AND i.seller_id = $2
+ON CONFLICT (item_id) DO UPDATE SET dismissed_at = now()
+`
+
+type DismissPriceHintParams struct {
+	ItemID   uuid.UUID
+	SellerID uuid.UUID
+}
+
+// 「このままにする」：自分の商品だけ。14 日は提案を出さない・知らせない。
+func (q *Queries) DismissPriceHint(ctx context.Context, arg DismissPriceHintParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dismissPriceHint, arg.ItemID, arg.SellerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getClosetWatch = `-- name: GetClosetWatch :one
+SELECT w.id, w.title, w.category_code, c.name_ja AS category_name, w.color_code, col.name_ja AS color_name,
+       w.gender_target, w.fit_height_min, w.fit_height_max, w.media_id, m.storage_path,
+       w.people_at_save, w.created_at
+FROM closet_watches w
+JOIN categories c ON c.code = w.category_code
+LEFT JOIN colors col ON col.code = w.color_code
+LEFT JOIN item_media m ON m.id = w.media_id
+WHERE w.id = $1 AND w.user_id = $2
+`
+
+type GetClosetWatchParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetClosetWatchRow struct {
+	ID           uuid.UUID
+	Title        *string
+	CategoryCode string
+	CategoryName string
+	ColorCode    *string
+	ColorName    *string
+	GenderTarget string
+	FitHeightMin *int16
+	FitHeightMax *int16
+	MediaID      *uuid.UUID
+	StoragePath  *string
+	PeopleAtSave int32
+	CreatedAt    time.Time
+}
+
+func (q *Queries) GetClosetWatch(ctx context.Context, arg GetClosetWatchParams) (GetClosetWatchRow, error) {
+	row := q.db.QueryRow(ctx, getClosetWatch, arg.ID, arg.UserID)
+	var i GetClosetWatchRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.CategoryCode,
+		&i.CategoryName,
+		&i.ColorCode,
+		&i.ColorName,
+		&i.GenderTarget,
+		&i.FitHeightMin,
+		&i.FitHeightMax,
+		&i.MediaID,
+		&i.StoragePath,
+		&i.PeopleAtSave,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getOwnPriceHintItem = `-- name: GetOwnPriceHintItem :one
+SELECT i.id, i.seller_id, i.title, i.price, i.price_negotiation_min,
+       i.category_code, c.name_ja AS category_name, i.color_code, i.gender_target, i.fit_height_min, i.fit_height_max
+FROM items i
+JOIN categories c ON c.code = i.category_code
+WHERE i.id = $1 AND i.seller_id = $2
+  AND i.status = 'listed' AND i.hidden_at IS NULL AND i.price IS NOT NULL
+  AND i.listed_at <= now() - interval '5 days'
+  AND NOT EXISTS (SELECT 1 FROM price_hint_dismissals d
+                  WHERE d.item_id = i.id AND d.dismissed_at >= now() - interval '14 days')
+`
+
+type GetOwnPriceHintItemParams struct {
+	ItemID   uuid.UUID
+	SellerID uuid.UUID
+}
+
+type GetOwnPriceHintItemRow struct {
+	ID                  uuid.UUID
+	SellerID            uuid.UUID
+	Title               string
+	Price               *int32
+	PriceNegotiationMin *int32
+	CategoryCode        string
+	CategoryName        string
+	ColorCode           *string
+	GenderTarget        string
+	FitHeightMin        *int16
+	FitHeightMax        *int16
+}
+
+// 出品者本人が商品ページを開いたとき、カードを出せる商品か（出品中・5 日以上・14 日以内に「このままにする」を押していない）。
+// 値下げ提案の通知の頻度（14 日 1 回・1 日 1 件）はここでは見ない（カードは通知がなくても出す）。
+func (q *Queries) GetOwnPriceHintItem(ctx context.Context, arg GetOwnPriceHintItemParams) (GetOwnPriceHintItemRow, error) {
+	row := q.db.QueryRow(ctx, getOwnPriceHintItem, arg.ItemID, arg.SellerID)
+	var i GetOwnPriceHintItemRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Title,
+		&i.Price,
+		&i.PriceNegotiationMin,
+		&i.CategoryCode,
+		&i.CategoryName,
+		&i.ColorCode,
+		&i.GenderTarget,
+		&i.FitHeightMin,
+		&i.FitHeightMax,
+	)
+	return i, err
+}
+
+const getOwnedUploadedPhoto = `-- name: GetOwnedUploadedPhoto :one
+
+SELECT id FROM item_media
+WHERE id = $1 AND owner_id = $2 AND media_type = 'photo' AND upload_status = 'uploaded'
+`
+
+type GetOwnedUploadedPhotoParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+// =========================================================
+// 見張り（「売りどきが来たら知らせて」。2026-11-08）と、値下げ提案（需要はあるのに売れていない出品へ）
+// closet_watches・price_hint_dismissals の持ち主は demand。items・item_media・categories・colors・users・notifications は
+// ほかのモジュールの表なので、読み取り専用の JOIN の例外（architecture.md）。
+// 数え方は CountSeekersForItems / CountSeekersForCondition と同じ（見ただけは数えない・本人の行動は数えない・過去 30 日）。
+// =========================================================
+// 見張りに使う写真は「自分の・アップロード済みの・写真」だけ（商品に紐づく前の pending でも、紐づいたあとでもよい）。
+func (q *Queries) GetOwnedUploadedPhoto(ctx context.Context, arg GetOwnedUploadedPhotoParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getOwnedUploadedPhoto, arg.ID, arg.OwnerID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const hasGenreAffinity = `-- name: HasGenreAffinity :one
 SELECT (
     EXISTS (SELECT 1 FROM likes l JOIN items i ON i.id = l.item_id
@@ -599,6 +766,75 @@ func (q *Queries) LatestSnapshotAt(ctx context.Context) (time.Time, error) {
 	var snapshot_at time.Time
 	err := row.Scan(&snapshot_at)
 	return snapshot_at, err
+}
+
+const listClosetWatches = `-- name: ListClosetWatches :many
+SELECT w.id, w.title, w.category_code, c.name_ja AS category_name, w.color_code, col.name_ja AS color_name,
+       w.gender_target, w.fit_height_min, w.fit_height_max, w.media_id, m.storage_path,
+       w.people_at_save, w.created_at
+FROM closet_watches w
+JOIN categories c ON c.code = w.category_code
+LEFT JOIN colors col ON col.code = w.color_code
+LEFT JOIN item_media m ON m.id = w.media_id
+WHERE w.user_id = $1
+ORDER BY w.created_at DESC, w.id
+LIMIT $2
+`
+
+type ListClosetWatchesParams struct {
+	UserID   uuid.UUID
+	RowLimit int32
+}
+
+type ListClosetWatchesRow struct {
+	ID           uuid.UUID
+	Title        *string
+	CategoryCode string
+	CategoryName string
+	ColorCode    *string
+	ColorName    *string
+	GenderTarget string
+	FitHeightMin *int16
+	FitHeightMax *int16
+	MediaID      *uuid.UUID
+	StoragePath  *string
+	PeopleAtSave int32
+	CreatedAt    time.Time
+}
+
+// 自分の見張り（新しい順）。写真は media の保存先（URL は usecase が作る）。
+func (q *Queries) ListClosetWatches(ctx context.Context, arg ListClosetWatchesParams) ([]ListClosetWatchesRow, error) {
+	rows, err := q.db.Query(ctx, listClosetWatches, arg.UserID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListClosetWatchesRow
+	for rows.Next() {
+		var i ListClosetWatchesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.CategoryCode,
+			&i.CategoryName,
+			&i.ColorCode,
+			&i.ColorName,
+			&i.GenderTarget,
+			&i.FitHeightMin,
+			&i.FitHeightMax,
+			&i.MediaID,
+			&i.StoragePath,
+			&i.PeopleAtSave,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDemandIndexDaily = `-- name: ListDemandIndexDaily :many
@@ -809,6 +1045,83 @@ func (q *Queries) ListMyGenreHints(ctx context.Context, userID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listPriceHintCandidates = `-- name: ListPriceHintCandidates :many
+SELECT i.id, i.seller_id, i.title, i.price, i.price_negotiation_min,
+       i.category_code, c.name_ja AS category_name, i.color_code, i.gender_target, i.fit_height_min, i.fit_height_max
+FROM items i
+JOIN categories c ON c.code = i.category_code
+JOIN users u ON u.id = i.seller_id
+WHERE i.status = 'listed' AND i.hidden_at IS NULL AND i.price IS NOT NULL
+  AND i.listed_at <= now() - interval '5 days'
+  AND u.notification_frequency <> 'off'
+  AND NOT EXISTS (SELECT 1 FROM price_hint_dismissals d
+                  WHERE d.item_id = i.id AND d.dismissed_at >= now() - interval '14 days')
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+                  WHERE n.user_id = i.seller_id AND n.type = 'price_hint'
+                    AND n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+                  WHERE n.user_id = i.seller_id AND n.type IN ('sell_timing', 'closet_watch', 'price_hint')
+                    AND n.created_at >= $1::timestamptz)
+ORDER BY md5(i.id::text || $2::text)
+LIMIT $3
+`
+
+type ListPriceHintCandidatesParams struct {
+	DayStart time.Time
+	DayKey   string
+	RowLimit int32
+}
+
+type ListPriceHintCandidatesRow struct {
+	ID                  uuid.UUID
+	SellerID            uuid.UUID
+	Title               string
+	Price               *int32
+	PriceNegotiationMin *int32
+	CategoryCode        string
+	CategoryName        string
+	ColorCode           *string
+	GenderTarget        string
+	FitHeightMin        *int16
+	FitHeightMax        *int16
+}
+
+// 値下げ提案の候補（出品中・出品して 5 日以上・価格あり）。「探している人が 3 人以上」などは Go で決める。
+// 除くもの：お知らせをオフにした出品者、14 日以内に「このままにする」を押した商品、14 日以内に同じ商品へ値下げ提案を送った商品、
+// きょう（日本時間）すでに売りどき / 見張り / 値下げ提案が届いた出品者。
+// 1 回に row_limit 件まで。毎日ちがう順（md5）で選ぶので、候補が多くても同じ商品ばかりにならない。
+func (q *Queries) ListPriceHintCandidates(ctx context.Context, arg ListPriceHintCandidatesParams) ([]ListPriceHintCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPriceHintCandidates, arg.DayStart, arg.DayKey, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPriceHintCandidatesRow
+	for rows.Next() {
+		var i ListPriceHintCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SellerID,
+			&i.Title,
+			&i.Price,
+			&i.PriceNegotiationMin,
+			&i.CategoryCode,
+			&i.CategoryName,
+			&i.ColorCode,
+			&i.GenderTarget,
+			&i.FitHeightMin,
+			&i.FitHeightMax,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSeekerIDsForItem = `-- name: ListSeekerIDsForItem :many
 SELECT DISTINCT e.user_id
 FROM items i
@@ -893,10 +1206,11 @@ FROM (
       AND NOT EXISTS (SELECT 1 FROM items r
                       WHERE r.relisted_from_item_id = i.id AND r.seller_id = t.buyer_id
                         AND r.status IN ('listed', 'sold') AND r.hidden_at IS NULL)
+      -- 1 人 1 日 1 件は、売りどき・見張り・値下げ提案の 3 種類をまとめて数える（020）。14 日に 1 回は売りどき自身の通知だけを見る
       AND NOT EXISTS (SELECT 1 FROM notifications n
-                      WHERE n.user_id = t.buyer_id AND n.type = 'sell_timing'
-                        AND (n.created_at >= $1::timestamptz
-                             OR (n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')))
+                      WHERE n.user_id = t.buyer_id
+                        AND ((n.type IN ('sell_timing', 'closet_watch', 'price_hint') AND n.created_at >= $1::timestamptz)
+                             OR (n.type = 'sell_timing' AND n.payload->>'itemId' = i.id::text AND n.created_at >= now() - interval '14 days')))
     ORDER BY t.completed_at DESC
     LIMIT $2
 ) o
@@ -1226,6 +1540,135 @@ func (q *Queries) ListSuggestQueries(ctx context.Context) ([]ListSuggestQueriesR
 	return items, nil
 }
 
+const listWatchAlertCandidates = `-- name: ListWatchAlertCandidates :many
+SELECT w.id, w.user_id, w.category_code, c.name_ja AS category_name, w.color_code, col.name_ja AS color_name
+FROM closet_watches w
+JOIN users u ON u.id = w.user_id
+JOIN categories c ON c.code = w.category_code
+LEFT JOIN colors col ON col.code = w.color_code
+WHERE u.notification_frequency <> 'off'
+  AND (w.last_alerted_at IS NULL OR w.last_alerted_at < now() - interval '14 days')
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+                  WHERE n.user_id = w.user_id AND n.type IN ('sell_timing', 'closet_watch', 'price_hint')
+                    AND n.created_at >= $1::timestamptz)
+ORDER BY w.last_alerted_at NULLS FIRST, w.created_at
+LIMIT $2
+`
+
+type ListWatchAlertCandidatesParams struct {
+	DayStart time.Time
+	RowLimit int32
+}
+
+type ListWatchAlertCandidatesRow struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	CategoryCode string
+	CategoryName string
+	ColorCode    *string
+	ColorName    *string
+}
+
+// 15 分ごとのジョブが見る見張り（人数の増えは ListWatchSeekerCounts で別に数える）。
+// お知らせをオフにした人・14 日以内に知らせた見張り・きょう（日本時間）すでに売りどき / 見張り / 値下げ提案が届いた人は除く。
+// 知らせた時刻の古い（まだ知らせていない）見張りから、row_limit 件まで。
+func (q *Queries) ListWatchAlertCandidates(ctx context.Context, arg ListWatchAlertCandidatesParams) ([]ListWatchAlertCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listWatchAlertCandidates, arg.DayStart, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWatchAlertCandidatesRow
+	for rows.Next() {
+		var i ListWatchAlertCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CategoryCode,
+			&i.CategoryName,
+			&i.ColorCode,
+			&i.ColorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWatchSeekerCounts = `-- name: ListWatchSeekerCounts :many
+SELECT
+    w.id AS watch_id,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '30 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (w.category_code, c.parent_code)
+       AND e.user_id <> w.user_id
+       AND (cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR w.gender_target = 'unisex'
+            OR e.gender_target = w.gender_target)
+       AND (e.height_bucket IS NULL OR w.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN w.fit_height_min - 2 AND w.fit_height_max + 2)
+    )::integer AS people_now,
+    (SELECT count(DISTINCT e.user_id)
+     FROM search_events e
+     WHERE e.created_at >= now() - interval '37 days'
+       AND e.created_at < now() - interval '7 days'
+       AND e.event_type <> 'view'
+       AND e.category_code IN (w.category_code, c.parent_code)
+       AND e.user_id <> w.user_id
+       AND (cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
+       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR w.gender_target = 'unisex'
+            OR e.gender_target = w.gender_target)
+       AND (e.height_bucket IS NULL OR w.fit_height_min IS NULL
+            OR e.height_bucket BETWEEN w.fit_height_min - 2 AND w.fit_height_max + 2)
+    )::integer AS people_before
+FROM closet_watches w
+JOIN categories c ON c.code = w.category_code
+WHERE w.id = ANY ($1::uuid[])
+`
+
+type ListWatchSeekerCountsRow struct {
+	WatchID      uuid.UUID
+	PeopleNow    int32
+	PeopleBefore int32
+}
+
+// 見張りごとの「探している人」。いま（過去 30 日）と 7 日前（その日から遡った 30 日間）。見張りの持ち主は数えない。
+// 色・対象・身長の当てはめは CountSeekersForCondition（出品フォーム・需要チェックの数え方）と同じ。
+func (q *Queries) ListWatchSeekerCounts(ctx context.Context, watchIds []uuid.UUID) ([]ListWatchSeekerCountsRow, error) {
+	rows, err := q.db.Query(ctx, listWatchSeekerCounts, watchIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWatchSeekerCountsRow
+	for rows.Next() {
+		var i ListWatchSeekerCountsRow
+		if err := rows.Scan(&i.WatchID, &i.PeopleNow, &i.PeopleBefore); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markWatchesAlerted = `-- name: MarkWatchesAlerted :exec
+UPDATE closet_watches SET last_alerted_at = now() WHERE id = ANY ($1::uuid[])
+`
+
+func (q *Queries) MarkWatchesAlerted(ctx context.Context, watchIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markWatchesAlerted, watchIds)
+	return err
+}
+
 const priceInsightBudgets = `-- name: PriceInsightBudgets :one
 
 WITH per_user AS (
@@ -1460,4 +1903,52 @@ func (q *Queries) SnapshotNear(ctx context.Context, arg SnapshotNearParams) (tim
 	var snapshot_at time.Time
 	err := row.Scan(&snapshot_at)
 	return snapshot_at, err
+}
+
+const upsertClosetWatch = `-- name: UpsertClosetWatch :one
+INSERT INTO closet_watches (user_id, category_code, color_code, gender_target, fit_height_min, fit_height_max, media_id, title, people_at_save)
+SELECT $1::uuid, $2::text, $3::text, $4::text,
+       $5::smallint, $6::smallint, $7::uuid, $8::text,
+       $9::integer
+WHERE (SELECT count(*) FROM closet_watches w WHERE w.user_id = $1::uuid) < $10::integer
+   OR EXISTS (SELECT 1 FROM closet_watches w WHERE w.user_id = $1::uuid AND w.media_id = $7::uuid)
+ON CONFLICT (user_id, media_id) WHERE media_id IS NOT NULL DO UPDATE
+SET category_code = EXCLUDED.category_code, color_code = EXCLUDED.color_code, gender_target = EXCLUDED.gender_target,
+    fit_height_min = EXCLUDED.fit_height_min, fit_height_max = EXCLUDED.fit_height_max,
+    title = COALESCE(EXCLUDED.title, closet_watches.title), people_at_save = EXCLUDED.people_at_save,
+    last_alerted_at = NULL
+RETURNING id
+`
+
+type UpsertClosetWatchParams struct {
+	UserID       uuid.UUID
+	CategoryCode string
+	ColorCode    *string
+	GenderTarget string
+	FitHeightMin *int16
+	FitHeightMax *int16
+	MediaID      *uuid.UUID
+	Title        *string
+	PeopleAtSave int32
+	MaxWatches   int32
+}
+
+// 見張りを 1 件入れる。1 人 max_watches 件まで（超えるときは 0 行 → usecase が 409 にする）。
+// 同じ写真（media_id）でもう一度保存したら、条件だけ新しくする（画面で条件を直して保存し直したとき）。
+func (q *Queries) UpsertClosetWatch(ctx context.Context, arg UpsertClosetWatchParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertClosetWatch,
+		arg.UserID,
+		arg.CategoryCode,
+		arg.ColorCode,
+		arg.GenderTarget,
+		arg.FitHeightMin,
+		arg.FitHeightMax,
+		arg.MediaID,
+		arg.Title,
+		arg.PeopleAtSave,
+		arg.MaxWatches,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }

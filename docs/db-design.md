@@ -1170,3 +1170,10 @@ DB の変更は 2 つの PR（探してます投稿 → 売りどきアラート
 - NOTIFY は DB のコミットのあとに届く。受けた側は約 1 秒まとめてから数え直す
 - LISTEN は直接つなぐ接続が必要（PgBouncer のトランザクションモードでは使えない。本番の Cloud SQL への接続（`--add-cloudsql-instances`）は直接つなぐのでそのまま使える）
 - つなぎ直したあと・最初の接続のときは、取りこぼしを埋めるために必ず 1 回数え直す
+
+## 020 見張りと値下げ提案（2026-11-08）
+
+- **closet_watches**（持ち主は demand）：`id`、`user_id`（FK users, CASCADE）、`category_code`（FK）、`color_code`（FK, NULL＝色の指定なし）、`gender_target`（mens/womens/unisex）、`fit_height_min/max`（合う身長の幅。両方 NULL か両方あり）、`media_id`（FK item_media, ON DELETE SET NULL。チェックで上げた写真。pending のまま使う。**掃除のジョブはこの表が指すメディアを消さない**）、`title`（100 文字まで）、`people_at_save`、`created_at`、`last_alerted_at`（見張りの売りどきを最後に知らせた時刻。14 日に 1 回）。`UNIQUE (user_id, media_id) WHERE media_id IS NOT NULL`（同じ写真で 2 回保存しない）。1 人 20 件までは usecase（保存の SQL の中で数える）で止める。
+- **price_hint_dismissals**：`item_id`（PK, FK items, CASCADE）、`dismissed_at`。「このままにする」を押した商品（14 日は提案を出さない・知らせない）。
+- **notifications.type** に `closet_watch`（見張りの売りどき）・`price_hint`（値下げ提案）を足す。1 日 1 件（日本時間）と 14 日 1 回の確認のため、`notifications_demand_alert_idx (user_id, created_at DESC) WHERE type IN ('sell_timing','closet_watch','price_hint')` を足す。
+- 売りどきアラート（`ListSellTimingCandidates`）の「1 日 1 件」は、売りどき・見張り・値下げ提案をまとめて数えるように変えた（14 日に 1 回は売りどき自身だけ）。

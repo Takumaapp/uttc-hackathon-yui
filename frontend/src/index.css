@@ -7131,3 +7131,129 @@ body:has(.sticky-bar) .celebrate {
   flex: 1;
   border: 1px solid var(--line);
 }
+
+/* ---- 見張り（需要チェックの「売りどきが来たら知らせて」・マイページの「見張っている服」）と値下げ提案のカード（2026-11-08） ---- */
+.dc-watch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dc-watch .btn.secondary[aria-pressed='true'] {
+  border-color: var(--hot);
+  color: var(--hot-ink);
+  background: var(--hot-soft);
+  font-weight: 700;
+}
+.dc-watch .hint {
+  margin: 0;
+  text-align: center;
+}
+.dc-loading {
+  padding: var(--sp-4);
+  text-align: center;
+}
+.watch-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 4px 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--hot-ink);
+}
+.watch-n {
+  font-family: var(--font-num);
+  font-size: var(--fs-m);
+  font-weight: 800;
+  color: var(--hot-ink);
+}
+.watch-n.few {
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+}
+.watch-trend {
+  font-weight: 700;
+}
+.watch-trend.up {
+  color: var(--hot-ink);
+}
+.watch-trend.flat,
+.watch-trend.down {
+  color: var(--ink-2);
+}
+.watch-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hint-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.hint-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--accent);
+}
+.hint-lead {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.hint-change {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-num);
+  font-weight: 800;
+}
+.hint-old {
+  font-size: var(--fs-m);
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.hint-arrow {
+  color: var(--ink-3);
+}
+.hint-new {
+  font-size: 28px;
+  color: var(--ink);
+}
+.hint-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hint-reasons li {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+}
+.hint-audience {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+.hint-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

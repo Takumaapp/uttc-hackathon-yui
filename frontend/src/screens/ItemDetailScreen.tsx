@@ -14,6 +14,7 @@ import { OfferStatusCard } from '../components/BuyerOffer'
 import { BuyerActionBar, SellerActionBar } from '../components/ItemActionBar'
 import { Disclosure } from '../components/Disclosure'
 import { Recommendations } from '../components/Recommendations'
+import { PriceHintCard } from '../components/PriceHintCard'
 import { ReceivedOffers } from '../components/ReceivedOffers'
 import { SeekerOfferPanel } from '../components/SeekerOffers'
 import { ReactionButtons } from '../components/ReactionButtons'
@@ -190,6 +191,15 @@ export function ItemDetailScreen() {
 
       {/* 値下げ交渉：出品者には届いた交渉（承認・お断り）、買い手には自分の提案の状態 */}
       {item.isMine && item.status === 'listed' && <ReceivedOffers itemId={item.id} hideWhenEmpty heading="届いた交渉" />}
+      {/* 値下げの提案：探している人はいるのに売れていないとき（5 日以上・3 人以上・価格が高め）。通知がなくても出す */}
+      {item.isMine && item.status === 'listed' && item.price != null && (
+        <PriceHintCard
+          key={`${item.id}-${item.price}`}
+          itemId={item.id}
+          audienceLabel={item.priceDropAudienceLabel}
+          onPriceChanged={(price) => setItem((prev) => (prev ? { ...prev, price } : prev))}
+        />
+      )}
       {!item.isMine && item.status === 'listed' && <OfferStatusCard offer={myOffer} />}
 
       {/* 2. 説明 */}

@@ -21,6 +21,8 @@ export type NotificationType =
   | 'offer_answered'
   | 'receive_reminder'
   | 'seeker_offer'
+  | 'closet_watch'
+  | 'price_hint'
 
 export type AppNotification = {
   id: string
@@ -169,6 +171,15 @@ export function notificationText(n: AppNotification): { main: string; sub: strin
     case 'sell_timing':
       // 見出しはサーバーが作る（「前に買った『…』、いま ○人が探しています。売りどきかも」。3 人以上のときだけ届く）
       return { main: n.title, sub: n.body }
+    case 'closet_watch':
+      // 見出しはサーバーが作る（「撮っておいたブラックのジャケット、探す人が先週の1.5倍（14人）。いまが売りどきです」）
+      return { main: n.title, sub: n.body }
+    case 'price_hint': {
+      // 見出しはサーバーが作る（「『…』を探している人は14人。予算の中心は¥12,000です。¥12,800にすると届きやすくなります」）
+      const { price, suggestedPrice } = n.payload
+      const change = typeof price === 'number' && typeof suggestedPrice === 'number' ? `${yen(price)} → ${yen(suggestedPrice)} に下げられます。` : ''
+      return { main: n.title, sub: `${change}タップして、ワンタップで値下げ` }
+    }
     case 'wanted_match': {
       const price = typeof n.payload.price === 'number' ? yen(n.payload.price) : ''
       return { main: '探していた条件の服が出品されました', sub: q ? `${q} ${price}` : n.body }
