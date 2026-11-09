@@ -369,6 +369,22 @@ WHERE e.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') - inte
 GROUP BY 1
 ORDER BY 1;
 
+-- name: PriceInsightPeopleBefore :one
+-- 7 日前の時点の探している人（その日から遡った 30 日間）。「増えているか」を、見張り・出品の分析と同じ窓で比べるため。
+SELECT count(DISTINCT e.user_id)::integer AS people
+FROM search_events e
+WHERE e.created_at >= now() - interval '37 days'
+  AND e.created_at < now() - interval '7 days'
+  AND e.event_type <> 'view'
+  AND e.category_code IN (sqlc.arg(category_code)::text,
+                          (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
+  AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+  AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
+       OR e.gender_target = sqlc.arg(gender_target)::text)
+  AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
+       OR e.height_bucket BETWEEN sqlc.narg(fit_min)::integer - 2 AND sqlc.narg(fit_max)::integer + 2);
+
 -- name: PriceInsightRivals :one
 -- いま出品中の似た商品（ライバル）の数と価格の中央値。カテゴリ・色が同じ（色の指定がなければ色は問わない）、
 -- 対象が合う、合う身長の幅が重なる（±2cm。どちらかに幅がなければ重なるとみなす）。自分の出品は数えない。

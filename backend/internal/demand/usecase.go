@@ -254,7 +254,7 @@ func growthOf(now, before int) (*Growth, float64) {
 		return &Growth{IsNew: true}, ratio
 	}
 	p := (now - before) * 100 / before
-	return &Growth{Percent: &p}, ratio
+	return &Growth{Percent: &p, Trend: WeekTrend(now, before)}, ratio
 }
 
 // viewer はログイン中の人の身長のまとまりと好み（対象）を返す。未ログイン・未登録なら nil。

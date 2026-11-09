@@ -75,13 +75,13 @@ WHERE i.id = sqlc.arg(id);
 
 -- name: GetGenreDemandTrend :one
 -- このジャンル（同じ子カテゴリ。色はその色か「色の指定なし」、対象は合うもの）を探した人の数
--- （この 7 日と、その前の 7 日）。出品者本人は数えない。
+-- （いま＝過去 30 日と、7 日前の時点の 30 日間。見張り・出品の分析と同じ窓）。出品者本人は数えない。
 SELECT
-    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '7 days')::integer AS people_now,
-    count(DISTINCT e.user_id) FILTER (WHERE e.created_at <  now() - interval '7 days')::integer AS people_prev
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '30 days')::integer AS people_now,
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '37 days' AND e.created_at < now() - interval '7 days')::integer AS people_prev
 FROM search_events e
 WHERE e.category_code = sqlc.arg(category_code)
-  AND e.created_at >= now() - interval '14 days'
+  AND e.created_at >= now() - interval '37 days'
   AND e.user_id <> sqlc.arg(seller_id)
   AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
   AND (e.gender_target IS NULL OR sqlc.arg(gender_target)::text = 'unisex' OR e.gender_target IN (sqlc.arg(gender_target)::text, 'unisex'));

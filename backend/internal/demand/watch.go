@@ -66,8 +66,10 @@ type Watch struct {
 	// PeopleAtSaveLabel は保存したときの人数の言葉
 	PeopleAtSaveLabel *string `json:"peopleAtSaveLabel"`
 	// Trend は 7 日前と比べた動き：up / flat / down。いまが 3 人未満など、言えないときは null
-	Trend     *string   `json:"trend"`
-	CreatedAt time.Time `json:"createdAt"`
+	Trend *string `json:"trend"`
+	// JustStarted は見張りを始めて 1 日たっていない（比べる材料がまだない）。このあいだ Trend は null で、画面は「見張り始めたばかり」と出す
+	JustStarted bool      `json:"justStarted"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // WatchRecord は DB から読んだ見張り。
@@ -114,27 +116,11 @@ type MediaURLs interface{ PublicURL(key string) string }
 // UseMedia は見張りのサムネイルの URL を作る部品を渡す（main.go）。
 func (u *Usecase) UseMedia(m MediaURLs) { u.media = m }
 
-// watchTrend は 7 日前と比べた動き。いまが 3 人未満なら null。7 日前が 3 人未満なら、5 人以上で up・それ以外は null
-// （少数の人数から推測されないように、両方 3 人以上のときだけ比べる）。
-func watchTrend(now, before int) *string {
-	t := ""
-	switch {
-	case now < minPeopleToShow:
-		return nil
-	case before < minPeopleToShow:
-		if now < sellTimingFromFewPeople {
-			return nil
-		}
-		t = "up"
-	case now*10 >= before*11:
-		t = "up"
-	case now*10 <= before*9:
-		t = "down"
-	default:
-		t = "flat"
-	}
-	return &t
-}
+// watchTrend は 7 日前と比べた動き（きまりは trend.go の WeekTrend。見張りを作った直後など、比べる前がまだない間は画面側で「見張り始めたばかり」と出す）。
+func watchTrend(now, before int) *string { return WeekTrend(now, before) }
+
+// watchBaselineAge は、見張りを始めてからこの時間たつまで増減を言わない（始めた直後に「増えています」と出ないように）。
+const watchBaselineAge = 24 * time.Hour
 
 func (u *Usecase) toWatch(r WatchRecord, c WatchCounts) Watch {
 	w := Watch{
@@ -143,6 +129,9 @@ func (u *Usecase) toWatch(r WatchRecord, c WatchCounts) Watch {
 		PeopleLabel:       SeekerLabel(c.Now),
 		PeopleAtSaveLabel: SeekerLabel(r.PeopleAtSave),
 		Trend:             watchTrend(c.Now, c.Before),
+	}
+	if u.now().Sub(r.CreatedAt) < watchBaselineAge {
+		w.Trend, w.JustStarted = nil, true
 	}
 	colorName := ""
 	if r.ColorCode != nil && r.ColorName != nil {

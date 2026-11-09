@@ -23,23 +23,20 @@ func TestLinearForecast(t *testing.T) {
 	if !near(slope, 1) || !near(mean, 6.5) || !near(fc[0], 14) || !near(fc[6], 20) {
 		t.Errorf("rising: slope %v mean %v fc %v", slope, mean, fc)
 	}
-	if trendOf(slope, mean) != "up" {
-		t.Errorf("rising trend: %s", trendOf(slope, mean))
-	}
 	// 減っていく線は 0 より下にしない
 	down := []float64{10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0}
-	fc, slope, mean = linearForecast(down, 7)
+	fc, slope, _ = linearForecast(down, 7)
 	for i, v := range fc {
 		if v < 0 {
 			t.Errorf("negative forecast day %d: %v", i, v)
 		}
 	}
-	if fc[6] != 0 || slope >= 0 || trendOf(slope, mean) != "down" {
+	if fc[6] != 0 || slope >= 0 {
 		t.Errorf("falling: slope %v fc %v", slope, fc)
 	}
 	// 平らなら横ばい。空なら 0
-	fc, slope, mean = linearForecast([]float64{4, 4, 4, 4}, 2)
-	if !near(slope, 0) || !near(fc[0], 4) || trendOf(slope, mean) != "flat" {
+	fc, slope, _ = linearForecast([]float64{4, 4, 4, 4}, 2)
+	if !near(slope, 0) || !near(fc[0], 4) {
 		t.Errorf("flat: %v %v", slope, fc)
 	}
 	if fc, _, _ := linearForecast(nil, 3); len(fc) != 3 || fc[0] != 0 {
@@ -229,5 +226,19 @@ func TestPriceInsightOnDB(t *testing.T) {
 	today := time.Now().In(jst).Format(time.DateOnly)
 	if after.Daily[today]-before.Daily[today] != 2 {
 		t.Errorf("daily today: before %d after %d", before.Daily[today], after.Daily[today])
+	}
+}
+
+// 需要チェックの「売りどき」の増減は、見張り・出品の分析と同じきまり（WeekTrend）になる
+func TestOutlookTrendUsesWeekTrend(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, jst)
+	for _, c := range []struct {
+		people, before int
+		want           string
+	}{{19, 13, "up"}, {19, 18, "flat"}, {10, 20, "down"}, {4, 1, ""}} {
+		o := buildOutlook(PriceInsightRaw{People: c.people, PeopleBefore: c.before, Daily: map[string]int{}}, now)
+		if o.Trend != c.want {
+			t.Errorf("outlook trend(%d,%d) = %q, want %q", c.people, c.before, o.Trend, c.want)
+		}
 	}
 }

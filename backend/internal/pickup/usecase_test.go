@@ -32,7 +32,8 @@ func TestBuildThemesTitlesAndMix(t *testing.T) {
 	}
 	byPeople[1].BudgetCenter = ip(5000)
 	byGrowth := []demand.DemandGenre{genre("knit", "ニット・セーター", sp("black"), sp("ブラック"), nil, nil, ip(9))}
-	byGrowth[0].Growth = &demand.Growth{Percent: ip(71)}
+	up := "up"
+	byGrowth[0].Growth = &demand.Growth{Percent: ip(71), Trend: &up}
 
 	got := BuildThemes(byPeople, byGrowth)
 	// hot[0]=jacket, growth[0]=knit, budget[0]=knit（同じカテゴリなので捨てる）, hot[1]=knit（捨てる）, hot[2]=coat

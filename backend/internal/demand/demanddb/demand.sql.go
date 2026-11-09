@@ -1795,6 +1795,46 @@ func (q *Queries) PriceInsightDaily(ctx context.Context, arg PriceInsightDailyPa
 	return items, nil
 }
 
+const priceInsightPeopleBefore = `-- name: PriceInsightPeopleBefore :one
+SELECT count(DISTINCT e.user_id)::integer AS people
+FROM search_events e
+WHERE e.created_at >= now() - interval '37 days'
+  AND e.created_at < now() - interval '7 days'
+  AND e.event_type <> 'view'
+  AND e.category_code IN ($1::text,
+                          (SELECT c.parent_code FROM categories c WHERE c.code = $1::text))
+  AND e.user_id <> $2::uuid
+  AND (cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $4::text = 'unisex'
+       OR e.gender_target = $4::text)
+  AND (e.height_bucket IS NULL OR $5::integer IS NULL OR $6::integer IS NULL
+       OR e.height_bucket BETWEEN $5::integer - 2 AND $6::integer + 2);
+`
+
+type PriceInsightPeopleBeforeParams struct {
+	CategoryCode  string
+	ExcludeUserID uuid.UUID
+	ColorCode     *string
+	GenderTarget  string
+	FitMin        *int32
+	FitMax        *int32
+}
+
+// 7 日前の時点の探している人（その日から遡った 30 日間）。「増えているか」を、見張り・出品の分析と同じ窓で比べるため。
+func (q *Queries) PriceInsightPeopleBefore(ctx context.Context, arg PriceInsightPeopleBeforeParams) (int32, error) {
+	row := q.db.QueryRow(ctx, priceInsightPeopleBefore,
+		arg.CategoryCode,
+		arg.ExcludeUserID,
+		arg.ColorCode,
+		arg.GenderTarget,
+		arg.FitMin,
+		arg.FitMax,
+	)
+	var people int32
+	err := row.Scan(&people)
+	return people, err
+}
+
 const priceInsightRivals = `-- name: PriceInsightRivals :one
 SELECT
     count(*)::integer AS items,

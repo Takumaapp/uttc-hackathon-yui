@@ -113,8 +113,9 @@ type Viewer struct {
 
 // Growth は急上昇の情報。人数そのものが推測されないよう、伸び率は「今も前も 3 人以上」のときだけ出す。
 type Growth struct {
-	Percent *int `json:"percent"` // 前の回からの人数の伸び（%）。前の回が 3 人未満・なかったときは null
-	IsNew   bool `json:"isNew"`   // 前の回は 3 人未満（またはなかった）が、今は 3 人以上になった（新しく入ってきた）
+	Percent *int    `json:"percent"` // 前の回からの人数の伸び（%）。前の回が 3 人未満・なかったときは null
+	Trend   *string `json:"trend"`   // up / flat / down（きまりは trend.go の WeekTrend。画面の矢印・「横ばい」はこれに従う）
+	IsNew   bool    `json:"isNew"`   // 前の回は 3 人未満（またはなかった）が、今は 3 人以上になった（新しく入ってきた）
 }
 
 // StandbyItem は「持っていそうな物」に添える自分のスタンバイ品。
