@@ -257,7 +257,7 @@ func (r *PostgresRepository) CountSeekersForItemsBefore(ctx context.Context, ids
 	return out, nil
 }
 
-// SellTimingRise は「探している人がはっきり増えたか」（売りどきアラートと同じきまり）。分析画面でも同じ言葉を使うために公開している。
+// SellTimingRise は売りどきアラート（通知）を出すか。画面の増減の言葉は WeekTrend（trend.go）で決める。
 func SellTimingRise(now, before int) bool { return sellTimingRise(now, before) }
 
 func (r *PostgresRepository) MyGenreHints(ctx context.Context, userID uuid.UUID) ([]GenreHint, error) {

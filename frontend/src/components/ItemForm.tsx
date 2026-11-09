@@ -375,8 +375,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
       setFitSource('ai')
       filled.add('fitHeight')
     }
-    put('price', price === '', d.suggestedPrice != null ? String(d.suggestedPrice) : null, setPrice)
-    if (d.suggestedPrice != null) setAIPrice(d.suggestedPrice) // 価格の目安のデータが足りないときの代わりにも使う
+    // 価格欄には AI の値を入れない（下の「価格の目安」＝探している人の予算と食い違うため）。データが足りないときの代わりの案としてだけ持っておく
+    if (d.suggestedPrice != null) setAIPrice(d.suggestedPrice)
 
     setAIFilled(filled)
     // 目立たせるのは、AI が入れた項目と、AI が埋められなかった必須の項目（タイトル・カテゴリ・状態）だけ

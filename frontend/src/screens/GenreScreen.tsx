@@ -68,7 +68,7 @@ export function GenreScreen() {
           </div>
           <div>
             <span className="stat-n">{g.rank}位</span>
-            <span className="lbl-s">いまの順位（{move.cls === 'new' ? '初登場' : move.text}）</span>
+            <span className="lbl-s">いまの順位（{move ? move.text : '初登場'}）</span>
           </div>
         </div>
       </section>

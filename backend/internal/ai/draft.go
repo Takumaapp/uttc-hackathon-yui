@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -13,7 +14,7 @@ import (
 )
 
 // promptVersion はプロンプトの版（ai_jobs.prompt_version）。プロンプト・スキーマを変えたら上げて、前後を比べられるようにする。
-const promptVersion = "listing_draft_photo_v2"
+const promptVersion = "listing_draft_photo_v3"
 
 // unknownCode は「わからない」を表す選択肢。Gemini の enum に null を混ぜると不安定なので、この文字で答えてもらい、サーバーで null にする。
 const unknownCode = "unknown"
@@ -94,7 +95,7 @@ func draftSchema(m item.Masters) map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"title":               str("商品名。40文字以内"),
-			"description":         str("商品の説明。【商品の特徴】【サイズ・素材】【実寸】【状態】【おすすめの着こなし】の順。300〜700文字が目安、1000文字以内"),
+			"description":         str("商品の説明。【商品の特徴】【サイズ・素材】【状態】【おすすめの着こなし】の順（数字のない空欄は書かない）。300〜700文字が目安、1000文字以内"),
 			"categoryCode":        enum(categories, "カテゴリのコード"),
 			"colorCode":           enum(append(slices.Clone(colors), unknownCode), "メインの色のコード"),
 			"containedColorCodes": map[string]any{"type": "array", "items": enum(singleColors, ""), "description": "colorCode が multi のときだけ、含まれている色。それ以外は空"},
@@ -134,13 +135,14 @@ const systemPrompt = `あなたは日本のフリマアプリ（メルカリの�
 - 説明は、次の見出しの順に、買い手が知りたいことを具体的に書く（全体で 300〜700 文字が目安）。見出しは【】で囲み、見出しのあとは改行する。
   【商品の特徴】2〜3 文。服の種類と、写真で見えるデザインの特徴を具体的に書く（襟・ボタンの数・ポケット・フード・裏地・ステッチ・ロゴの位置・シルエット・丈の長さなど）。色は「落ち着いた濃紺」「やや黄みのあるベージュ」のように見たままを言葉にする。
   【サイズ・素材】「・」で始まる行。タグで読めたサイズ表記・素材の品質表示（例：ウール 80%）は「（タグより）」と付けて書く。読めないものは行ごと書かない。合う身長の目安を推定したら「・サイズ感の目安：身長 165〜175cm くらい（写真からの推定）」と書く。
-  【実寸】出品者が測って書き込めるよう、服の種類に合った項目を空欄で並べる。トップス・アウター・ワンピースは「着丈：　cm／身幅：　cm／肩幅：　cm／袖丈：　cm」、ボトムスは「ウエスト：　cm／股下：　cm／総丈：　cm」、靴は「アウトソールの長さ：　cm」。数字は入れない。
+  【実寸】写真からは測れないので、この見出しも項目も書かない。「着丈：　cm」のように数字のない空欄は、そのまま出品されてしまうので絶対に書かない。
   【状態】まず状態のランク名を書き、次に写真で確かめた点を「・」の行で書く。気になる点は場所と程度を具体的に（例：「右の袖口に小さな擦れ」「全体に軽い毛玉」）。見えた範囲で問題がなければ「写真で見る限り、目立つ傷や汚れは見当たりません」とする。
   【おすすめの着こなし】1〜2 文。合う季節やシーン、合わせやすいアイテムを、服の種類と見た目から一般的に提案する（例：「秋冬のきれいめスタイルに。白シャツやデニムとも合わせやすいです」）。
   最後に「写真で状態をご確認ください。」で締める。
   写真でわからないこと（購入時期・着用回数・保管環境・ペットや喫煙の有無など）は書かない。「不明」とも書かない。誇張した宣伝文句（「激レア」「大人気」など）は使わない。
 - 合う身長の目安は、服の種類・サイズ表記・見た目の丈から大まかに推定する（例：メンズの M なら 165〜175cm）。靴や推定できない物は 0。サイズ表記も見た目の根拠もなく当てずっぽうになるときは、無理に推定せず 0 にして自信を low にする。
 - どちら向けか（genderTarget）は、デザイン・サイズ表記・タグなど根拠が読み取れるときだけ mens / womens にする。根拠がなければ推測せず unisex にし、自信を low にする。
+- 説明文・着こなしの提案は、上で決めた項目（genderTarget・materialCode・色・カテゴリ）と食い違わないようにする。メンズなら女性向けの着こなし（ワンピースなど）を、レディースなら男性向けを提案しない。unisex のときは性別を決めつけない。素材が見た目だけで確かでない（自信が low）ときは、素材タグと説明文の両方で同じ言い方にそろえ、「レザー」と言い切らず「レザー調（素材は写真では断定できません）」のように書く。素材タグがレザー系なら、説明文で「フェイクレザー」と書かない。
 - 価格の目安は、日本の中古フリマでの相場を大まかに。わからなければ 0。
 - 自信（confidence）は正直に。推測で決めた項目は low にする。`
 
@@ -193,7 +195,7 @@ func validateDraft(out aiOutput, m item.Masters) Draft {
 
 	d := Draft{
 		Title:               cleanText(out.Title, maxTitleLength, false),
-		Description:         cleanText(out.Description, maxDescriptionLength, true),
+		Description:         stripEmptyMeasurements(cleanText(out.Description, maxDescriptionLength, true)),
 		ConditionReason:     cleanText(out.ConditionReason, 200, false),
 		ContainedColorCodes: []string{},
 		Confidence:          map[string]string{},
@@ -312,4 +314,54 @@ func cleanText(s string, max int, multiline bool) string {
 		s = strings.TrimSpace(string([]rune(s)[:max]))
 	}
 	return s
+}
+
+// emptyMeasure は「着丈：　cm」のように、ラベルだけで数字のない実寸の欄。
+var emptyMeasure = regexp.MustCompile(`^[\s\x{3000}・]*[^\d０-９：:／/]{1,12}[：:][\s\x{3000}]*(?:cm|CM|㎝|センチ)?[\s\x{3000}]*$`)
+
+// stripEmptyMeasurements は説明文から、数字のない実寸の空欄（「着丈：　cm／身幅：　cm」など）を取り除く。
+// 出品者が埋める前提の空欄が、そのまま公開されないようにするため（プロンプトでも書かせないが、守られなくても必ずここで消す）。
+// 空欄だけの行は消し、中身がなくなった【実寸】の見出しも消す。数字の入った実寸はそのまま残す。
+func stripEmptyMeasurements(desc string) string {
+	lines := strings.Split(desc, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		segs := strings.FieldsFunc(line, func(r rune) bool { return r == '／' || r == '/' })
+		var left []string
+		dropped := false
+		for _, seg := range segs {
+			if emptyMeasure.MatchString(seg) {
+				dropped = true
+				continue
+			}
+			left = append(left, seg)
+		}
+		switch {
+		case !dropped:
+			kept = append(kept, line)
+		case len(left) > 0:
+			kept = append(kept, strings.Join(left, "／"))
+		}
+	}
+	// 中身のなくなった【実寸】の見出し（次の見出しまで、または末尾まで、空行しかない）を消す
+	var out []string
+	for i, line := range kept {
+		if strings.TrimSpace(line) == "【実寸】" {
+			empty := true
+			for _, next := range kept[i+1:] {
+				if strings.HasPrefix(strings.TrimSpace(next), "【") {
+					break
+				}
+				if strings.TrimSpace(next) != "" {
+					empty = false
+					break
+				}
+			}
+			if empty {
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }

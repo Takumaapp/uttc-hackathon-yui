@@ -167,14 +167,18 @@ func (u *Usecase) record(ctx context.Context, what string, f func(ctx context.Co
 	}
 }
 
-func (u *Usecase) recordSearch(ctx context.Context, ev demand.SearchEvent) {
+// recordSearch は検索を需要ログに書き、需要として数えたら true（意味を読み取れない検索・オプトアウト・失敗は false）。
+func (u *Usecase) recordSearch(ctx context.Context, ev demand.SearchEvent) bool {
 	if u.demand.Recorder == nil {
-		return
+		return false
 	}
+	recorded := false
 	u.record(ctx, "search", func(c context.Context) error {
-		_, err := u.demand.Recorder.RecordSearch(c, ev)
+		var err error
+		recorded, err = u.demand.Recorder.RecordSearch(c, ev)
 		return err
 	})
+	return recorded
 }
 
 // recordView は閲覧数を数え（同じ人は 1 回）、その日はじめて見たなら需要ログに view を書く。

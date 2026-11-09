@@ -106,7 +106,7 @@ func TestWatchTrendAndNotices(t *testing.T) {
 	for _, c := range []struct {
 		now, before int
 		want        string
-	}{{2, 9, "nil"}, {4, 1, "nil"}, {5, 1, "up"}, {12, 10, "up"}, {10, 10, "flat"}, {8, 10, "down"}} {
+	}{{2, 9, "down"}, {4, 1, "nil"}, {5, 1, "up"}, {12, 10, "up"}, {10, 10, "flat"}, {8, 10, "down"}} {
 		if got := str(watchTrend(c.now, c.before)); got != c.want {
 			t.Errorf("trend(%d,%d) = %s, want %s", c.now, c.before, got, c.want)
 		}

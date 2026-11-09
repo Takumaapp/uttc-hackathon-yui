@@ -32,11 +32,12 @@ const (
 
 // PriceInsightRaw は DB から読んだ正確な値（外に出す前に toPriceInsight を通す）。
 type PriceInsightRaw struct {
-	People      int            // 探している人（過去 30 日）
-	Budgets     []int          // 1 人ごとの予算（予算を入れていた人だけ。小さい順）
-	Daily       map[string]int // 日本時間の日付（2006-01-02）→ その日に探した人の数。いない日は入らない
-	Rivals      int            // 出品中の似た商品の数
-	RivalMedian int            // その価格の中央値（Rivals が 0 なら 0）
+	People       int            // 探している人（過去 30 日）
+	Budgets      []int          // 1 人ごとの予算（予算を入れていた人だけ。小さい順）
+	PeopleBefore int            // 7 日前の時点の探している人（増減を言うきまり WeekTrend 用）
+	Daily        map[string]int // 日本時間の日付（2006-01-02）→ その日に探した人の数。いない日は入らない
+	Rivals       int            // 出品中の似た商品の数
+	RivalMedian  int            // その価格の中央値（Rivals が 0 なら 0）
 }
 
 // priceInsightReader は価格のグラフ用の DB の頼みごと（PostgresRepository が満たす）。
@@ -200,7 +201,7 @@ func buildOutlook(raw PriceInsightRaw, now time.Time) Outlook {
 		people, label := kCount(n)
 		o.Days = append(o.Days, DayPoint{Date: d, People: people, Label: label})
 	}
-	fc, slope, mean := linearForecast(ys, forecastDays)
+	fc, _, _ := linearForecast(ys, forecastDays)
 	sum := 0.0
 	for i, y := range fc {
 		d := today.AddDate(0, 0, i+1).Format(time.DateOnly)
@@ -210,34 +211,17 @@ func buildOutlook(raw PriceInsightRaw, now time.Time) Outlook {
 		sum += y
 	}
 	o.Available = true
-	o.Trend = trendOf(slope, mean)
+	// 増減は、見張り・出品の分析と同じきまり（trend.go の WeekTrend：いまと 7 日前の人数）。直線の傾きは見通しの線にだけ使う
+	if t := WeekTrend(raw.People, raw.PeopleBefore); t != nil {
+		o.Trend = *t
+	}
 	avg := int(math.Round(sum / float64(len(fc))))
 	if avg >= minPeopleToShow {
-		o.Summary = fmt.Sprintf("次の7日は、1日あたり 約%d人が探しそうです（%s）", avg, trendWords[o.Trend])
+		o.Summary = fmt.Sprintf("次の7日は、1日あたり 約%d人が探しそうです", avg)
 	} else {
-		o.Summary = fmt.Sprintf("次の7日は、1日あたり 3人未満の見通しです（%s）", trendWords[o.Trend])
+		o.Summary = fmt.Sprintf("次の7日は、1日あたり 3人未満の見通しです")
 	}
 	return o
-}
-
-var trendWords = map[string]string{"up": "増えそう", "flat": "横ばい", "down": "減りそう"}
-
-// trendOf は直線の傾きから、増えそう・横ばい・減りそう を決める。1 週間で平均の 15% より大きく動くなら up / down。
-func trendOf(slope, mean float64) string {
-	if mean <= 0 {
-		if slope > 0 {
-			return "up"
-		}
-		return "flat"
-	}
-	r := slope * 7 / mean
-	switch {
-	case r > 0.15:
-		return "up"
-	case r < -0.15:
-		return "down"
-	}
-	return "flat"
 }
 
 // linearForecast は ys（x = 0, 1, …, n-1）にふつうの最小二乗法で直線 y = a + b·x を引き、
@@ -411,6 +395,14 @@ func (r *PostgresRepository) PriceInsightData(ctx context.Context, c SeekerCondi
 	for _, v := range b.Budgets {
 		raw.Budgets = append(raw.Budgets, int(v))
 	}
+	before, err := r.q.PriceInsightPeopleBefore(ctx, demanddb.PriceInsightPeopleBeforeParams{
+		CategoryCode: c.CategoryCode, ExcludeUserID: exclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
+		FitMin: toInt32(c.FitHeightMin), FitMax: toInt32(c.FitHeightMax),
+	})
+	if err != nil {
+		return PriceInsightRaw{}, fmt.Errorf("people before: %w", err)
+	}
+	raw.PeopleBefore = int(before)
 	if raw.People > 0 { // 誰もいなければ日ごとは数えなくてよい
 		days, err := r.q.PriceInsightDaily(ctx, demanddb.PriceInsightDailyParams{
 			CategoryCode: c.CategoryCode, ExcludeUserID: exclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,

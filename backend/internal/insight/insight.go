@@ -237,18 +237,7 @@ func seekerChange(now, before int) SeekerChange {
 		n := now
 		out.Count = &n
 	}
-	if now >= 3 || before >= 3 {
-		var t string
-		switch {
-		case demand.SellTimingRise(now, before) || before < 3:
-			t = "up"
-		case before >= 3 && now*3 <= before*2: // 3 分の 2 以下
-			t = "down"
-		default:
-			t = "flat"
-		}
-		out.Trend = &t
-	}
+	out.Trend = demand.WeekTrend(now, before) // 見張り・ランキング・需要チェックと同じきまり（demand/trend.go）
 	return out
 }
 
@@ -388,10 +377,17 @@ func (u *Usecase) Item(ctx context.Context, uid, itemID string) (ItemInsight, er
 		p := int(math.Round(float64(it.Price) / float64(*r) * 100))
 		pc.VsReferencePct = &p
 	}
-	rising := demand.SellTimingRise(now[id], before[id])
-	st := SellTiming{Rising: rising, Message: "探している人は、先週から大きくは変わっていません"}
-	if rising {
-		st.Message = "探している人が先週よりはっきり増えています。売りどきかもしれません"
+	// 売りどきの文も、上の「探している人」の増減と同じきまり（WeekTrend）で決める。画面どうしで言葉が食い違わないように
+	trend := demand.WeekTrend(now[id], before[id])
+	st := SellTiming{Rising: trend != nil && *trend == "up", Message: "探している人の増減は、人数が少ないためまだ言えません"}
+	switch {
+	case trend == nil:
+	case *trend == "up":
+		st.Message = "探している人が先週より増えています。売りどきかもしれません"
+	case *trend == "down":
+		st.Message = "探している人は、先週より減っています"
+	default:
+		st.Message = "探している人は、先週と同じくらいです"
 	}
 
 	adv := Advise(AdviceInput{

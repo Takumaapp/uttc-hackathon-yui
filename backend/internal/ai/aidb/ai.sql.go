@@ -219,11 +219,11 @@ func (q *Queries) GetGenreCompetitors(ctx context.Context, arg GetGenreCompetito
 
 const getGenreDemandTrend = `-- name: GetGenreDemandTrend :one
 SELECT
-    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '7 days')::integer AS people_now,
-    count(DISTINCT e.user_id) FILTER (WHERE e.created_at <  now() - interval '7 days')::integer AS people_prev
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '30 days')::integer AS people_now,
+    count(DISTINCT e.user_id) FILTER (WHERE e.created_at >= now() - interval '37 days' AND e.created_at < now() - interval '7 days')::integer AS people_prev
 FROM search_events e
 WHERE e.category_code = $1
-  AND e.created_at >= now() - interval '14 days'
+  AND e.created_at >= now() - interval '37 days'
   AND e.user_id <> $2
   AND ($3::text IS NULL OR cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
   AND (e.gender_target IS NULL OR $4::text = 'unisex' OR e.gender_target IN ($4::text, 'unisex'))
@@ -242,7 +242,7 @@ type GetGenreDemandTrendRow struct {
 }
 
 // このジャンル（同じ子カテゴリ。色はその色か「色の指定なし」、対象は合うもの）を探した人の数
-// （この 7 日と、その前の 7 日）。出品者本人は数えない。
+// （いま＝過去 30 日と、7 日前の時点の 30 日間。見張り・出品の分析と同じ窓）。出品者本人は数えない。
 func (q *Queries) GetGenreDemandTrend(ctx context.Context, arg GetGenreDemandTrendParams) (GetGenreDemandTrendRow, error) {
 	row := q.db.QueryRow(ctx, getGenreDemandTrend,
 		arg.CategoryCode,

@@ -336,7 +336,7 @@ export type Normalized = {
   applied: string[]
 }
 
-export type SearchResponse = Page<ItemSummary> & { totalApprox: number; normalized: Normalized | null }
+export type SearchResponse = Page<ItemSummary> & { totalApprox: number; normalized: Normalized | null; demandRecorded: boolean }
 
 // ---------- いいね・保存（api-design.md 4.5） ----------
 
@@ -362,7 +362,7 @@ export type DemandGenre = {
   conditionMin: number | null
   materialBreakdown: MaterialCount[]
   matchesMe?: boolean
-  growth: { percent: number | null; isNew: boolean } | null
+  growth: { percent: number | null; trend: 'up' | 'flat' | 'down' | null; isNew: boolean } | null
   growthRank?: number
 }
 

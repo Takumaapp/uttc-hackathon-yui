@@ -55,7 +55,7 @@ func BuildThemes(byPeople, byGrowth []demand.DemandGenre) []Theme {
 			continue
 		}
 		switch {
-		case g.Growth.Percent != nil && *g.Growth.Percent > 0:
+		case g.Growth.Percent != nil && g.Growth.Trend != nil && *g.Growth.Trend == "up": // 「増えています」は WeekTrend が up のときだけ
 			growth = append(growth, newTheme(KindGrowth, fmt.Sprintf("探す人が増えています ▲%d%%", *g.Growth.Percent), plainTitle(g), g))
 		case g.Growth.IsNew:
 			growth = append(growth, newTheme(KindGrowth, "新しく探され始めています", plainTitle(g), g))

@@ -182,3 +182,22 @@ func TestPromptAndSchemaUseOnlyMasterCodes(t *testing.T) {
 		t.Errorf("contained colors must not include multi: %v", contained)
 	}
 }
+
+func TestStripEmptyMeasurements(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"空欄の実寸の行と見出しを消す",
+			"【商品の特徴】\n黒のジャケット。\n\n【実寸】\n着丈：　cm／身幅：　cm／肩幅：　cm／袖丈：　cm\n\n【状態】\n良好",
+			"【商品の特徴】\n黒のジャケット。\n\n\n【状態】\n良好"},
+		{"末尾の実寸も消す", "【状態】\n良好\n\n【実寸】\nウエスト：　cm／股下：　cm", "【状態】\n良好"},
+		{"数字のある実寸は残す", "【実寸】\n着丈：68cm／身幅：52cm", "【実寸】\n着丈：68cm／身幅：52cm"},
+		{"空欄だけ消して数字のある項目は残す", "【実寸】\n着丈：68cm／身幅：　cm", "【実寸】\n着丈：68cm"},
+		{"普通の文は変えない", "【サイズ・素材】\n・サイズ：M（タグより）", "【サイズ・素材】\n・サイズ：M（タグより）"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := stripEmptyMeasurements(tt.in); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

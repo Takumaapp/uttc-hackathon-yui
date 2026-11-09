@@ -169,7 +169,7 @@ function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boo
           {no}
           <small>位</small>
         </span>
-        {!growthMode && (
+        {!growthMode && move && (
           <span className={`rank-move ${move.cls}`} aria-label={move.aria}>
             {move.text}
           </span>

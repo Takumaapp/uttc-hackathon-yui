@@ -31,7 +31,7 @@ import type { DemandGenre, ItemSummary, Me, Normalized, RankingsResponse, Search
 
 const PAGE_SIZE = 20
 
-type Results = { key: string; items: ItemSummary[]; cursor: string | null; normalized: Normalized | null; total: number }
+type Results = { key: string; items: ItemSummary[]; cursor: string | null; normalized: Normalized | null; total: number; recorded: boolean }
 
 export function SearchScreen({ me }: { me: Me }) {
   const [sp, setSp] = useSearchParams()
@@ -60,7 +60,7 @@ export function SearchScreen({ me }: { me: Me }) {
     api<SearchResponse>('GET', `/items?${apiKey}`).then(
       (r) => {
         if (alive)
-          setResults({ key: apiKey, items: r.items, cursor: r.nextCursor, normalized: r.normalized, total: r.totalApprox })
+          setResults({ key: apiKey, items: r.items, cursor: r.nextCursor, normalized: r.normalized, total: r.totalApprox, recorded: r.demandRecorded })
       },
       (err: unknown) => {
         if (alive) setLoadError({ key: apiKey, message: err instanceof Error ? err.message : '読み込めませんでした。' })
@@ -162,7 +162,7 @@ export function SearchScreen({ me }: { me: Me }) {
 
       {zero && searching ? (
         <>
-          <ZeroResult state={state} masters={masters} normalized={current?.normalized ?? null} onClear={() => go({ q: '', sort: state.sort, filters: emptyFilters })} />
+          <ZeroResult state={state} masters={masters} normalized={current?.normalized ?? null} recorded={current?.recorded ?? false} onClear={() => go({ q: '', sort: state.sort, filters: emptyFilters })} />
           {/* 0 件のときは、条件を少しゆるめた似た商品を下に出す（見つからなければ何も出ない） */}
           <RelaxedSimilar state={state} masters={masters} normalized={current?.normalized ?? null} />
         </>
@@ -288,6 +288,7 @@ function appliedNames(nz: Normalized, masters: Masters): string[] {
 function AINote({ normalized: nz, masters, q }: { normalized: Normalized; masters: Masters; q: string }) {
   if (nz.from === 'none' || nz.applied.length === 0) return null
   const used = appliedNames(nz, masters)
+  if (used.join('／') === q.trim()) return null // 表記が変わっていないときは出さない（「ジャケット」→「ジャケット」）
   return (
     <p className="ai-note">
       <span aria-hidden="true">✦</span>
@@ -304,11 +305,14 @@ function ZeroResult({
   state,
   masters,
   normalized,
+  recorded,
   onClear,
 }: {
   state: SearchState
   masters: Masters | null
   normalized: Normalized | null
+  /** サーバーが「探している需要」として記録したか（読み取れない言葉・未ログインは false） */
+  recorded: boolean
   onClear: () => void
 }) {
   const tags: string[] = []
@@ -334,9 +338,9 @@ function ZeroResult({
       <p className="zero-main">
         見つかりませんでした。
         <br />
-        この条件を探している需要として、売り手に届けました。
+        {recorded ? 'この条件を探している需要として、売り手に届けました。' : '言葉や条件を変えて、もう一度探してみてください。'}
       </p>
-      {tags.length > 0 && (
+      {recorded && tags.length > 0 && (
         <div className="sent">
           <span className="sent-h">売り手に届く内容</span>
           <div className="chips">

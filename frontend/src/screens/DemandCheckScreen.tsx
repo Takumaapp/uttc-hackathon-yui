@@ -323,8 +323,10 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, watched, watchB
   // 少数・0 人のときは、人数のわかる数字（予算・見通し）は出さない（サーバーも出さない）
   const budget = head?.kind === 'count' ? data!.budget.center : null
   const rivalPrice = data?.rivals.priceMedian ?? null
-  const marketPrice = rivalPrice ?? draft?.suggestedPrice ?? null
-  const marketLabel = rivalPrice != null ? '似た出品の中央値' : 'AIが写真から推定'
+  // 価格の目安は 1 つだけ出す。似た出品の中央値があればそれ、なければ上の「予算の中心」に任せて出さない。
+  // 市場のデータが何もないときだけ、AI が写真から推定した値を「推定」と断って出す
+  const marketPrice = rivalPrice ?? (budget == null ? draft?.suggestedPrice ?? null : null)
+  const marketLabel = rivalPrice != null ? '似た出品の中央値' : 'AIが写真から推定（相場データなし）'
   const showFacts = head != null && (trend != null || (marketPrice != null && marketPrice > 0) || (data?.rivals.count ?? 0) > 0)
 
   return (

@@ -34,8 +34,7 @@ const (
 
 // ルールのしきい値（README・PR に書いたものと同じ。変えたらテストも直す）。
 const (
-	minPeopleForTrend   = 5    // 「探している人が増えている」と言うのに必要な、この 7 日の人数
-	risingRatio         = 1.3  // この 7 日の人数が、その前の 7 日の 1.3 倍以上なら「増えている」
+	minPeopleForTrend   = 5    // 「探している人が増えている」と言うのに必要な、いま（過去 30 日）の人数
 	minPeopleForBudget  = 3    // 予算の中心を使うのに必要な人数（3 人未満は出さない：demand.PeopleLabel と同じ考え）
 	minCompetitors      = 3    // 同じジャンルの価格の中央値を使うのに必要な件数
 	minDaysForLower     = 7    // 値下げをすすめるのは、出品から 7 日たってから
@@ -119,7 +118,9 @@ func decidePrice(f PriceFacts, now time.Time) decision {
 	d := decision{Action: ActionKeep, Suggested: f.Price, Reasons: reasonsOf(f, days), Confidence: confidenceOf(f)}
 
 	reactions := f.Likes + f.Saves
-	rising := f.PeopleNow >= minPeopleForTrend && float64(f.PeopleNow) >= risingRatio*float64(max(f.PeoplePrev, 1))
+	// 「増えている」は、画面の増減と同じきまり（demand.WeekTrend）。値上げは慎重にしたいので、いま 5 人以上も条件にする
+	trend := demand.WeekTrend(f.PeopleNow, f.PeoplePrev)
+	rising := f.PeopleNow >= minPeopleForTrend && trend != nil && *trend == "up"
 	hot := reactions >= hotReactions && days <= minDaysForLower
 	ref := f.reference()
 
