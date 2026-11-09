@@ -357,7 +357,7 @@ func buildWatchNotices(cands []WatchCandidate, dayStart time.Time) ([]notificati
 		out = append(out, notification.New{
 			UserID:    c.UserID,
 			Title:     fmt.Sprintf("撮っておいた%s、探す人が%s。いまが売りどきです", phrase, how),
-			Body:      "タップすると、撮った写真と条件のまま出品できます",
+			Body:      "見張っている服の知らせです。タップすると、撮った写真と条件のまま出品できます",
 			LinkPath:  "/check/watch/" + c.ID.String(),
 			Payload:   map[string]any{"watchId": c.ID.String(), "people": c.PeopleNow},
 			DedupeKey: "day:" + day,

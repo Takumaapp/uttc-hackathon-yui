@@ -205,8 +205,17 @@ func (u *Usecase) themeItems(ctx context.Context, viewer *uuid.UUID, t Theme) ([
 	if err != nil {
 		return nil, fmt.Errorf("count seekers: %w", err)
 	}
-	// 新しい順（SQL の順）を保ったまま、人数の多い順に並べ替える
-	slices.SortStableFunc(rows, func(a, b ItemRow) int { return people[b.ID] - people[a.ID] })
+	// 新しい順（SQL の順）を保ったまま、写真のある商品を先に、その中で人数の多い順に並べ替える
+	// （古い種データなど写真のない商品が行の先頭に並んで「写真なし」だらけに見えないように。写真なしは行の後ろに回す）
+	slices.SortStableFunc(rows, func(a, b ItemRow) int {
+		if ha, hb := a.ThumbnailPath != "", b.ThumbnailPath != ""; ha != hb {
+			if ha {
+				return -1
+			}
+			return 1
+		}
+		return people[b.ID] - people[a.ID]
+	})
 	return rows[:min(len(rows), rowItems)], nil
 }
 
@@ -225,6 +234,10 @@ func placePR(items, promoted []ItemRow, category string, usedPR map[uuid.UUID]bo
 	}
 	if len(pool) == 0 {
 		return items, uuid.Nil
+	}
+	// 写真のある PR があれば、そちらだけから選ぶ（先頭に「写真なし」の広告が来ないように）
+	if withPhoto := slices.DeleteFunc(slices.Clone(pool), func(p ItemRow) bool { return p.ThumbnailPath == "" }); len(withPhoto) > 0 {
+		pool = withPhoto
 	}
 	pick := pool[bucket%len(pool)]
 	usedPR[pick.ID] = true

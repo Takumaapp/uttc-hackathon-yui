@@ -7,25 +7,29 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
+import { useAuth } from '../auth/AuthContext'
 import { api, ApiError } from '../lib/api'
 import { requestPhotoDraft } from '../lib/aiDraft'
 import {
-  conditionFromDraft,
+  conditionFromDraftWithProfile,
   conditionLabel,
   HEIGHT_CENTERS,
   headlineOf,
   insightQuery,
+  nearbyConditions,
+  nearbyLabel,
   insightSentence,
   prefillOf,
   trendWords,
   type CheckCondition,
+  type FromProfile,
 } from '../lib/demandCheck'
 import { genderTargetLabels, swatch, yen } from '../lib/labels'
 import { useMasters, type Masters } from '../lib/masters'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
 import { fetchWatch, removeWatch, saveWatch } from '../lib/watch'
 import { showToast } from '../lib/toast'
-import type { AIDraft, GenderTarget, PriceInsight } from '../lib/types'
+import type { AIDraft, GenderTarget, Me, PriceInsight } from '../lib/types'
 
 type Phase =
   | { s: 'idle' }
@@ -40,10 +44,14 @@ const GENDERS: GenderTarget[] = ['mens', 'womens', 'unisex']
 export function DemandCheckScreen() {
   const navigate = useNavigate()
   const { masters } = useMasters()
+  const { state: auth } = useAuth()
+  const me = auth.status === 'ready' || auth.status === 'needsOnboarding' ? auth.me : null
   const [phase, setPhase] = useState<Phase>({ s: 'idle' })
   const [cond, setCond] = useState<CheckCondition>({ category: '', color: '', gender: 'unisex', height: null })
+  // AI が決めきれず、プロフィールの身長・性別で補った項目（画面に「プロフィールから」と出す。直したら外す）
+  const [fromProfile, setFromProfile] = useState<FromProfile>({ gender: false, height: false })
   const fileInput = useRef<HTMLInputElement>(null)
-  // 「売りどきが来たら知らせて」：保存した見張りの id（なければ null）。条件を直したら null に戻す（もう一度押すと条件を更新して保存し直す）
+  // 「この服を見張る」：保存した見張りの id（なければ null）。条件を直したら null に戻す（もう一度押すと条件を更新して保存し直す）
   const { id: watchRouteId } = useParams()
   const [watchedId, setWatchedId] = useState<string | null>(null)
   const [watchBusy, setWatchBusy] = useState(false)
@@ -81,6 +89,7 @@ export function DemandCheckScreen() {
   }, [watchRouteId])
 
   function changeCond(c: CheckCondition) {
+    setFromProfile((p) => ({ gender: p.gender && c.gender === cond.gender, height: p.height && c.height === cond.height }))
     setCond(c)
     setWatchedId(null)
   }
@@ -96,7 +105,7 @@ export function DemandCheckScreen() {
       } else {
         const w = await saveWatch({ mediaId: phase.mediaId, cond, title: phase.draft?.title })
         setWatchedId(w.id)
-        showToast('見張りを始めました。売りどきが来たら知らせます')
+        showToast('見張りを始めました。探している人が増えたら知らせます')
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'うまくいきませんでした。')
@@ -109,6 +118,7 @@ export function DemandCheckScreen() {
     preview.current = null
     setPhase({ s: 'idle' })
     setWatchedId(null)
+    setFromProfile({ gender: false, height: false })
     if (watchRouteId) navigate('/check', { replace: true })
   }
 
@@ -125,7 +135,9 @@ export function DemandCheckScreen() {
       await completeUpload(target.mediaId)
       setPhase({ s: 'working', previewUrl, step: 'ai' })
       const res = await requestPhotoDraft([target.mediaId])
-      setCond(conditionFromDraft(res.draft))
+      const filled = conditionFromDraftWithProfile(res.draft, me)
+      setCond(filled.cond)
+      setFromProfile(filled.fromProfile)
       setPhase({ s: 'result', previewUrl, mediaId: target.mediaId, jobId: res.jobId, draft: res.draft })
     } catch (err) {
       const message =
@@ -143,7 +155,7 @@ export function DemandCheckScreen() {
   }
 
   return (
-    <main className="screen tabbed">
+    <main className="screen tabbed dc-screen">
       <PageHeader title="撮るだけ需要チェック" back />
       <input
         ref={fileInput}
@@ -174,6 +186,8 @@ export function DemandCheckScreen() {
           masters={masters}
           cond={cond}
           onCond={changeCond}
+          me={me}
+          fromProfile={fromProfile}
           watched={watchedId != null}
           watchBusy={watchBusy}
           onWatch={() => void toggleWatch()}
@@ -237,6 +251,8 @@ type ResultProps = {
   masters: Masters
   cond: CheckCondition
   onCond: (c: CheckCondition) => void
+  me: Pick<Me, 'gender' | 'heightCm'> | null
+  fromProfile: FromProfile
   watched: boolean
   watchBusy: boolean
   onWatch: () => void
@@ -244,7 +260,7 @@ type ResultProps = {
   onAgain: () => void
 }
 
-function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
+function Result({ phase, masters, cond, onCond, me, fromProfile, watched, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
   const { draft } = phase
   // 条件を直すたびに少し待って（0.4 秒）数え直す。前の答えは次の答えが来るまで薄くして残す
   const key = insightQuery(cond)
@@ -263,6 +279,35 @@ function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onS
       window.clearTimeout(t)
     }
   }, [key])
+
+  // 人数が 0・少数のときだけ、身長・対象を変えた近い条件を数えて、いちばん近くて 3 人以上になるものを 1 つすすめる（追加の問い合わせは多くても 4 回）
+  const lowNow = res?.key === key && res.data != null && headlineOf(res.data).kind !== 'count'
+  const [near, setNear] = useState<{ key: string; cond: CheckCondition; n: number } | null>(null)
+  useEffect(() => {
+    if (!key || !lowNow) return
+    let alive = true
+    Promise.all(
+      nearbyConditions(cond, me).map((c) =>
+        api<PriceInsight>('GET', '/demand/price-insight?' + insightQuery(c)).then(
+          (r) => {
+            const h = headlineOf(r)
+            return h.kind === 'count' ? { cond: c, n: h.n } : null // 3 人未満は人数にしない
+          },
+          () => null,
+        ),
+      ),
+    ).then((found) => {
+      if (!alive) return
+      const best = found.find((x) => x != null) ?? null // 近い順に並べてあるので、最初に 3 人以上になったものをすすめる
+      setNear(best && { key, ...best })
+    })
+    return () => {
+      alive = false
+    }
+    // cond は key（= 条件の文字列）から決まる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, lowNow])
+  const suggestion = lowNow && near?.key === key ? near : null
 
   const colorMaster = masters.colors.find((c) => c.code === cond.color)
   const names = useMemo(() => {
@@ -313,6 +358,11 @@ function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onS
           </div>
         </div>
         <p className="dc-cond">{conditionLabel(cond, names)}</p>
+        {(fromProfile.height || fromProfile.gender) && (
+          <p className="dc-from">
+            {[fromProfile.height && '身長', fromProfile.gender && '対象'].filter(Boolean).join('・')}はプロフィールから入れています
+          </p>
+        )}
         {budget != null && (
           <p className="dc-budget">
             予算の中心 <b className="hot-n">{yen(budget)}</b>
@@ -325,6 +375,25 @@ function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onS
             ))}
           </p>
         )}
+        {suggestion && (
+          <button type="button" className="dc-near" onClick={() => onCond(suggestion.cond)}>
+            <span>{nearbyLabel(suggestion.cond)}</span>
+            <b>{suggestion.n}人</b>
+            <span>が探しています</span>
+            <span className="dc-near-go" aria-hidden="true">この条件で見る ›</span>
+          </button>
+        )}
+      </section>
+
+      <section className={`dc-watch${watched ? ' on' : ''}`} aria-label="見張り">
+        <button type="button" className="btn secondary block" aria-pressed={watched} disabled={watchBusy || !cond.category} onClick={onWatch}>
+          {watched ? '見張り中 ✓' : 'この服を見張る'}
+        </button>
+        <p className="hint">
+          {watched
+            ? 'マイページの「見張っている服」で見られます。やめるときは、もう一度押します。'
+            : '探している人が増えたら知らせます（1日1件まで）'}
+        </p>
       </section>
 
       {showFacts && (
@@ -388,7 +457,7 @@ function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onS
             {colorMaster && <span className="dc-dot" style={{ background: swatch(colorMaster.code, colorMaster.hex) }} aria-hidden="true" />}
           </label>
           <label className="dc-chip">
-            <span className="dc-chip-k">合う身長</span>
+            <span className="dc-chip-k">合う身長{fromProfile.height && <em className="dc-from-tag">プロフィールから</em>}</span>
             <select
               value={cond.height ?? ''}
               onChange={(e) => onCond({ ...cond, height: e.target.value === '' ? null : Number(e.target.value) })}
@@ -402,7 +471,7 @@ function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onS
             </select>
           </label>
           <div className="dc-chip seg" role="group" aria-label="どちら向けか">
-            <span className="dc-chip-k">対象</span>
+            <span className="dc-chip-k">対象{fromProfile.gender && <em className="dc-from-tag">プロフィールから</em>}</span>
             <span className="dc-seg">
               {GENDERS.map((g) => (
                 <button key={g} type="button" aria-pressed={cond.gender === g} onClick={() => onCond({ ...cond, gender: g })}>
@@ -424,15 +493,6 @@ function Result({ phase, masters, cond, onCond, watched, watchBusy, onWatch, onS
             </span>
           )}
         </div>
-      </section>
-
-      <section className={`dc-watch${watched ? ' on' : ''}`} aria-label="見張り">
-        <button type="button" className="btn secondary block" aria-pressed={watched} disabled={watchBusy || !cond.category} onClick={onWatch}>
-          {watched ? '見張り中 ✓' : '売りどきが来たら知らせて'}
-        </button>
-        <p className="hint">
-          {watched ? '探している人が増えたら、お知らせします。やめるときは、もう一度押します。' : '探している人が増えたら、お知らせします（1日1件まで）。'}
-        </p>
       </section>
 
       <p className="dc-note">

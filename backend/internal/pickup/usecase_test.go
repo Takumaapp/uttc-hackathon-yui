@@ -233,6 +233,32 @@ func TestPickupsHidesSmallRowsAndSortsByDemand(t *testing.T) {
 	}
 }
 
+// 写真のない商品は、人数が多くても行の後ろに回る（写真ありの中では人数の多い順のまま）
+func TestPickupsPhotoItemsFirst(t *testing.T) {
+	jacket := rows("jacket", 6)
+	jacket[0].ThumbnailPath = "" // 先頭（新しい順で最初）に写真なし
+	jacket[1].ThumbnailPath = ""
+	seekers := fakeSeekers{jacket[1].ID: 20, jacket[4].ID: 5}
+	repo := &fakeRepo{theme: map[string][]ItemRow{"jacket": jacket}}
+	uc := newEnv(repo, seekers, genre("jacket", "ジャケット", nil, nil, nil, nil, ip(9)))
+	res, err := uc.Pickups(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := res.Rows[0].Items
+	if len(items) != 6 {
+		t.Fatalf("items = %d", len(items))
+	}
+	for i, c := range items {
+		if noPhoto := c.ThumbnailURL == nil; noPhoto != (i >= 4) {
+			t.Errorf("item %d: photo-less cards must come last, got thumbnail=%v", i, c.ThumbnailURL)
+		}
+	}
+	if items[0].ID != jacket[4].ID {
+		t.Errorf("most wanted photo item must lead")
+	}
+}
+
 func TestPickupsRelaxesWhenFewItems(t *testing.T) {
 	repo := &fakeRepo{theme: map[string][]ItemRow{"jacket": rows("jacket", 3)}}
 	uc := newEnv(repo, nil, genre("jacket", "ジャケット", sp("black"), sp("ブラック"), ip(170), sp("mens"), ip(9)))

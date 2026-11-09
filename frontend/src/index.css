@@ -7458,3 +7458,43 @@ body:has(.sticky-bar) .celebrate {
   color: var(--ink-2);
   line-height: 1.6;
 }
+
+/* 需要チェック：プロフィールから入れた印・近い条件のすすめ・下のバーに隠れない余白（2026-11-09） */
+.screen.tabbed.dc-screen {
+  padding-bottom: calc(var(--tabbar-h) + 96px + env(safe-area-inset-bottom, 0px));
+}
+.dc-from {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.dc-from-tag {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.dc-near {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--hot);
+  border-radius: var(--r-m);
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  text-align: left;
+  cursor: pointer;
+}
+.dc-near b {
+  font-size: var(--fs-l);
+}
+.dc-near-go {
+  margin-left: auto;
+  font-weight: 700;
+}

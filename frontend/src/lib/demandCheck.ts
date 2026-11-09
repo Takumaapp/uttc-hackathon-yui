@@ -3,7 +3,7 @@
 // 数え方・3 人未満を「少数」にするのはサーバー（出品フォームの SeekersLine と同じ）。ここでは正確な少人数を作らない。
 import type { ItemPrefill } from '../components/ItemForm'
 import { genderTargetLabels } from './labels'
-import type { AIDraft, GenderTarget, PriceInsight } from './types'
+import type { AIDraft, GenderTarget, Me, PriceInsight } from './types'
 
 /** 合う身長の「前後」（5cm 刻みのまとまり）。出品フォームに渡すと ±5cm の幅になる（sellPrefill.ts と同じ） */
 export const HEIGHT_CENTERS = Array.from({ length: 17 }, (_, i) => 125 + i * 5) // 125〜205
@@ -30,6 +30,70 @@ export function conditionFromDraft(d: AIDraft): CheckCondition {
     gender: d.genderTarget,
     height: heightCenter(d.fitHeight),
   }
+}
+
+/** どの値をプロフィールから入れたか（画面に「プロフィールから」と出す） */
+export type FromProfile = { gender: boolean; height: boolean }
+
+type ProfileLike = Pick<Me, 'gender' | 'heightCm'> | null | undefined
+
+/** プロフィールの性別を、服の対象にする（男性 → メンズ・女性 → レディース。それ以外は決めない） */
+function profileGender(me: ProfileLike): GenderTarget | null {
+  return me?.gender === 'male' ? 'mens' : me?.gender === 'female' ? 'womens' : null
+}
+
+/** プロフィールの身長を、5cm 刻みの真ん中にする（なければ null） */
+function profileHeight(me: ProfileLike): number | null {
+  return me?.heightCm ? heightCenter({ min: me.heightCm, max: me.heightCm }) : null
+}
+
+/**
+ * AI の下書きから条件を作る。AI が対象・身長を決めきれていない（対象が「男女兼用」・身長なし・自信が低い）ときは、
+ * 当てずっぽうの値で人数が 0 にならないよう、プロフィールの性別・身長で補う（補ったら fromProfile に印を付ける）。
+ */
+export function conditionFromDraftWithProfile(d: AIDraft, me: ProfileLike): { cond: CheckCondition; fromProfile: FromProfile } {
+  const cond = conditionFromDraft(d)
+  const fromProfile: FromProfile = { gender: false, height: false }
+  const pg = profileGender(me)
+  if (pg && pg !== cond.gender && (cond.gender === 'unisex' || d.confidence?.genderTarget === 'low')) {
+    cond.gender = pg
+    fromProfile.gender = true
+  }
+  const ph = profileHeight(me)
+  if (ph != null && ph !== cond.height && (cond.height == null || d.confidence?.fitHeight === 'low')) {
+    cond.height = ph
+    fromProfile.height = true
+  }
+  return { cond, fromProfile }
+}
+
+/**
+ * 人数が 0・少数のときに試す「近い条件」（身長・対象だけ変える。多くても 4 つ）。
+ * プロフィールの身長・対象 → 身長を外す → 対象を入れ替える、の順。いまの条件と同じものは入れない。
+ */
+export function nearbyConditions(c: CheckCondition, me: ProfileLike): CheckCondition[] {
+  const pg = profileGender(me)
+  const ph = profileHeight(me)
+  const alt: GenderTarget = c.gender === 'mens' ? 'womens' : 'mens'
+  const gender = pg ?? alt
+  const list: CheckCondition[] = [
+    { ...c, gender: pg ?? c.gender, height: ph ?? c.height },
+    { ...c, height: null },
+    { ...c, gender },
+    { ...c, gender, height: null },
+  ]
+  const seen = new Set<string>([`${c.gender}/${c.height}`])
+  return list.filter((x) => {
+    const k = `${x.gender}/${x.height}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/** 「170cm前後・メンズなら」（身長がなければ「身長を指定せず・メンズなら」） */
+export function nearbyLabel(c: CheckCondition): string {
+  return `${c.height != null ? `${c.height}cm前後` : '身長を指定せず'}・${genderTargetLabels[c.gender]}なら`
 }
 
 /** GET /demand/price-insight のクエリ（カテゴリがなければ null） */

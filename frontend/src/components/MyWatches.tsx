@@ -47,7 +47,7 @@ export function MyWatches() {
           撮ってチェック
         </Link>
       </div>
-      <p className="sec-sub">探す人が増えたら、売りどきをお知らせします（1日1件まで）。</p>
+      <p className="sec-sub">探している人が増えたら知らせます（1日1件まで）。</p>
       <ul className="bought-list">
         {items.map((w) => (
           <li key={w.id} className="bought-card watch-card">
