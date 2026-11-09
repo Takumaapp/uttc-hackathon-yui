@@ -127,9 +127,9 @@ export function PriceInsightPanel({ categoryCode, colorCode, gender, fitMin, fit
             予算のグラフと3つの作戦はまだ出せません（データが足りません）。
           </p>
           <div className="pi-fallback">
-            {aiPrice != null && (
+            {aiPrice != null && s.rivals.priceMedian == null && ( // 似た商品の相場があるときは、そちらを主にする
               <button type="button" className="chip" onClick={() => onPick(aiPrice)}>
-                AIの相場の目安 {yen(aiPrice)} を使う
+                AIが写真から推定した目安 {yen(aiPrice)} を使う
               </button>
             )}
             {s.rivals.priceMedian != null && (
