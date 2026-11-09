@@ -1808,7 +1808,7 @@ WHERE e.created_at >= now() - interval '37 days'
   AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $4::text = 'unisex'
        OR e.gender_target = $4::text)
   AND (e.height_bucket IS NULL OR $5::integer IS NULL OR $6::integer IS NULL
-       OR e.height_bucket BETWEEN $5::integer - 2 AND $6::integer + 2);
+       OR e.height_bucket BETWEEN $5::integer - 2 AND $6::integer + 2)
 `
 
 type PriceInsightPeopleBeforeParams struct {
