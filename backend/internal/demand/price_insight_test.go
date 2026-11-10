@@ -81,10 +81,15 @@ func TestStrategies(t *testing.T) {
 	if r[0].Price != 3800 || r[1].Price != 4800 || r[2].Price != 5700 {
 		t.Errorf("rival discount: %+v", r)
 	}
-	// 予算がそろっていても、早く売る ≤ バランス ≤ 高めに粘る
+	// 予算がそろっていても、早く売る ≤ バランス ≤ 高めに粘る。早く売るは 10% 以上下、高めに粘るは最高予算より上にはしない
 	same := strategies([]int{5000, 5000, 5000}, 0)
-	if same[0].Price != 5000 || same[2].Price != 5000 {
+	if same[0].Price != 4500 || same[1].Price != 5000 || same[2].Price != 5000 {
 		t.Errorf("same budgets: %+v", same)
+	}
+	// 百分位がバランスに近くても、高めに粘るは 10% 以上上（最高予算 15000 の範囲で）、早く売るは 10% 以上下
+	close := strategies([]int{11500, 11800, 12000, 12200, 12500, 15000}, 0)
+	if close[1].Price != 12000 || close[2].Price < 13200 || close[2].Price > 15000 || close[0].Price > 10800 {
+		t.Errorf("close budgets: %+v", close)
 	}
 }
 

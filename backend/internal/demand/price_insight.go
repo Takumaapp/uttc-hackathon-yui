@@ -326,6 +326,14 @@ func niceStep(v float64) float64 {
 	return 100000
 }
 
+// priceUnit は作戦の価格の刻み：1 万円未満は 100 円、1 万円以上は 500 円。
+func priceUnit(v float64) float64 {
+	if v >= 10000 {
+		return 500
+	}
+	return 100
+}
+
 // strategies は 3 つの作戦。予算の百分位から：
 //
 //	早く売る　 ＝ 25% の予算（予算を入れた人のおよそ 4 人に 3 人に届く）
@@ -333,6 +341,9 @@ func niceStep(v float64) float64 {
 //	高めに粘る ＝ 75% の予算（およそ 4 人に 1 人に届く）
 //
 // 似た商品が 5 件以上出品中なら、どれも 5% 下げる。丸めは roundPrice。
+// 予算がかたまっていて百分位がバランスとほとんど変わらないときも、作戦が同じ値に見えないよう、
+// 早く売る は バランスの 10% 以上下、高めに粘る は 10% 以上上にする（きりのよい刻みに丸める）。
+// ただし 高めに粘る は、いちばん高い予算より上にはしない（データの外には出ない）。
 func strategies(sorted []int, rivals int) []Strategy {
 	defs := []struct {
 		key, label string
@@ -343,17 +354,29 @@ func strategies(sorted []int, rivals int) []Strategy {
 		{"balanced", "バランス", 0.5, "予算のまん中（中央値）"},
 		{"high", "高めに粘る", 0.75, "予算が高めの、およそ4人に1人に届く価格"},
 	}
+	vals := make([]float64, len(defs))
+	for i, d := range defs {
+		vals[i] = percentile(sorted, d.p)
+		if rivals >= manyRivals {
+			vals[i] *= rivalDiscount
+		}
+	}
+	bal := roundPrice(vals[1])
+	u := priceUnit(float64(bal))
+	fast := min(roundPrice(vals[0]), max(int(math.Floor(float64(bal)*0.9/u)*u), 300))
+	high := max(roundPrice(vals[2]), int(math.Ceil(float64(bal)*1.1/u)*u))
+	if top := sorted[len(sorted)-1]; high > top { // いちばん高い予算より上にはしない（ただしバランスより下にもならない）
+		high = max(int(math.Floor(float64(top)/u)*u), bal)
+	}
+	prices := []int{fast, bal, high}
+
 	out := make([]Strategy, 0, len(defs))
-	prev := 0
-	for _, d := range defs {
-		v := percentile(sorted, d.p)
+	for i, d := range defs {
 		note := d.note
 		if rivals >= manyRivals {
-			v *= rivalDiscount
 			note += fmt.Sprintf("。似た商品が%d件出品中なので、5%%下げています", rivals)
 		}
-		price := max(roundPrice(v), prev) // 早く売る ≤ バランス ≤ 高めに粘る
-		prev = price
+		price := prices[i]
 		n := reachCount(sorted, price)
 		people, label := kCount(n)
 		out = append(out, Strategy{
