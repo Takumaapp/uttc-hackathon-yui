@@ -511,7 +511,7 @@ func TestBuildStatusExpiredAndSold(t *testing.T) {
 func TestPickupsPersonalRowPhotoFirst(t *testing.T) {
 	personal := rows("shoes", 4)
 	personal[0].ThumbnailPath = "" // SQL の順（似ている順）で先頭が写真なし
-	secondID := personal[1].ID // 並べ替えは同じ配列の中で行うので、先に控える
+	secondID := personal[1].ID     // 並べ替えは同じ配列の中で行うので、先に控える
 	repo := &fakeRepo{
 		theme:    map[string][]ItemRow{"jacket": rows("jacket", 4), "coat": rows("coat", 4), "bag": rows("bag", 4)},
 		personal: personal,
