@@ -19,6 +19,7 @@ WITH previous AS (
 SELECT
     s.rank,
     prev.rank        AS previous_rank,
+    prev.people_count AS previous_people_count, -- 前の回の人数（順位を人数順に付け直すため。外には出さない）
     s.category_code,
     c.name_ja        AS category_name,
     s.color_code,
@@ -825,3 +826,29 @@ WHERE i.id = sqlc.arg(item_id) AND i.seller_id = sqlc.arg(seller_id)
 INSERT INTO price_hint_dismissals (item_id)
 SELECT i.id FROM items i WHERE i.id = sqlc.arg(item_id) AND i.seller_id = sqlc.arg(seller_id)
 ON CONFLICT (item_id) DO UPDATE SET dismissed_at = now();
+
+-- name: ListItemGenreWeekCounts :many
+-- 商品の条件（カテゴリ・色・身長のまとまり・対象）にぴったり合うジャンル（ランキングの 1 行）の、
+-- いまの集計回と 7 日前ごろの集計回の人数。ホット・ホームのランキングと「1 週間前」の数字をそろえるため、
+-- 出品の分析画面もここから同じ数字をもらう（正確な人数。外に出す前に 3 人未満を「少数」にするのは呼び出し側）。
+-- いまの回にその行がない商品は返さない（呼び出し側が、その場の数え方にもどす）。前の回にその行がなければ 0 人。
+SELECT
+    i.id AS item_id,
+    cur.people_count AS people_now,
+    COALESCE(prev.people_count, 0)::integer AS people_before
+FROM items i
+JOIN demand_snapshots cur
+  ON cur.snapshot_at = sqlc.arg(latest_at)::timestamptz
+ AND cur.category_code = i.category_code
+ AND cur.color_code    IS NOT DISTINCT FROM i.color_code
+ AND cur.gender_target IS NOT DISTINCT FROM i.gender_target
+ AND cur.height_bucket IS NOT DISTINCT FROM
+     CASE WHEN i.fit_height_min IS NULL THEN NULL
+          ELSE height_bucket(((i.fit_height_min + i.fit_height_max) / 2)::integer) END
+LEFT JOIN demand_snapshots prev
+  ON prev.snapshot_at = sqlc.arg(base_at)::timestamptz
+ AND prev.category_code = cur.category_code
+ AND prev.color_code    IS NOT DISTINCT FROM cur.color_code
+ AND prev.height_bucket IS NOT DISTINCT FROM cur.height_bucket
+ AND prev.gender_target IS NOT DISTINCT FROM cur.gender_target
+WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);

@@ -506,3 +506,39 @@ func TestBuildStatusExpiredAndSold(t *testing.T) {
 		t.Errorf("sold item must not be active: %+v", st)
 	}
 }
+
+// 好みに近い行も、先頭が「写真なし」にならない（写真のある商品を先に。似ている順は保つ）
+func TestPickupsPersonalRowPhotoFirst(t *testing.T) {
+	personal := rows("shoes", 4)
+	personal[0].ThumbnailPath = "" // SQL の順（似ている順）で先頭が写真なし
+	secondID := personal[1].ID // 並べ替えは同じ配列の中で行うので、先に控える
+	repo := &fakeRepo{
+		theme:    map[string][]ItemRow{"jacket": rows("jacket", 4), "coat": rows("coat", 4), "bag": rows("bag", 4)},
+		personal: personal,
+	}
+	uc := newEnv(repo, nil,
+		genre("jacket", "ジャケット", nil, nil, nil, nil, ip(9)),
+		genre("coat", "コート", nil, nil, nil, nil, ip(8)),
+		genre("bag", "バッグ", nil, nil, nil, nil, ip(7)))
+	me, err := uc.Pickups(context.Background(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []Card
+	for _, r := range me.Rows {
+		if r.Kind == KindPersonal {
+			items = r.Items
+		}
+	}
+	if len(items) != 4 {
+		t.Fatalf("personal items = %d", len(items))
+	}
+	for i, c := range items {
+		if noPhoto := c.ThumbnailURL == nil; noPhoto != (i == 3) {
+			t.Errorf("item %d: photo-less card must come last, thumbnail=%v", i, c.ThumbnailURL)
+		}
+	}
+	if items[0].ID != secondID {
+		t.Errorf("order of photo items must stay as is")
+	}
+}

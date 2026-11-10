@@ -155,6 +155,9 @@ func (u *Usecase) Rankings(ctx context.Context, uid string, f RankingFilter) (Ra
 		var ratio float64
 		if before != nil {
 			pub.Growth, ratio = growthOf(g.PeopleCount, before[genreKey(g)])
+			if pub.Growth != nil && pub.Growth.IsNew {
+				pub.PreviousRank = nil // NEW（前は少数・なし）に順位の動き（▲▼）は付けない。伸びのバッジ（NEW）と矛盾するため
+			}
 		}
 		if f.Sort == SortGrowth && pub.Growth == nil {
 			continue // 急上昇には 3 人以上のジャンルだけを並べる（伸び率から少ない人数を推測されないように）
@@ -164,6 +167,15 @@ func (u *Usecase) Rankings(ctx context.Context, uid string, f RankingFilter) (Ra
 
 	if f.Sort == SortGrowth {
 		slices.SortStableFunc(rows, func(a, b row) int {
+			// 伸び率（% が出せる増えた行）→ NEW（前が少数・なし）→ 横ばい・減った行。
+			// NEW は前が 0〜2 人なので伸び率が大きく出がちで、そのまま混ぜると上位を NEW だけが占めてしまう。
+			// 本当の % のある行を先に並べ、NEW はその後ろ（人数の多い順）にまとめる
+			if ga, gb := growthGroup(a.pub.Growth), growthGroup(b.pub.Growth); ga != gb {
+				return cmp.Compare(ga, gb)
+			}
+			if growthGroup(a.pub.Growth) == 1 { // NEW どうしは今の人数の多い順（伸び率は前の人数が逆算できるので使わない）
+				return cmp.Or(cmp.Compare(b.g.PeopleCount, a.g.PeopleCount), cmp.Compare(a.g.Rank, b.g.Rank))
+			}
 			return cmp.Or(cmp.Compare(b.ratio, a.ratio), cmp.Compare(a.g.Rank, b.g.Rank))
 		})
 		for i := range rows {
@@ -177,6 +189,18 @@ func (u *Usecase) Rankings(ctx context.Context, uid string, f RankingFilter) (Ra
 		items = append(items, r.pub)
 	}
 	return Rankings{SnapshotAt: at, Sort: f.Sort, GrowthBase: f.GrowthBase, BaseSnapshotAt: baseAt, Items: items}, nil
+}
+
+// growthGroup は急上昇の並びの組：0 = 増えた（% あり）、1 = NEW、2 = 横ばい・減った。
+func growthGroup(g *Growth) int {
+	switch {
+	case g == nil || g.IsNew:
+		return 1
+	case g.Trend != nil && *g.Trend == "up":
+		return 0
+	default:
+		return 2
+	}
 }
 
 func withDefaults(f RankingFilter) RankingFilter {
@@ -212,7 +236,35 @@ func (u *Usecase) loadGenres(ctx context.Context, f RankingFilter) (time.Time, b
 	if err != nil {
 		return time.Time{}, false, nil, fmt.Errorf("load genres: %w", err)
 	}
+	rankByPeople(genres)
 	return at, found, genres, nil
+}
+
+// rankByPeople は順位を「探している人の数が多い順」に付け直す（人数が同じなら、集計回の順位のまま）。
+// 集計回の順位（score＝いいね・保存などの重みつき）のままだと、画面の「探している人が多い順です」と、見えている人数の並びが食い違い、
+// 3 人未満の「少数」の行が人数の多い行より上に出ることもあった。3 人未満は人数が小さいので、自然にいちばん後ろに並ぶ。
+// 前回の順位（PreviousRank）も、前の回の人数で同じ並べ方をして付け直す（今と同じ基準で比べないと ▲▼ がうそになる）。
+// 前の回にあって今はない行は、前回の並びに入れない（今の画面に出ない行は動きを言えないため）。
+func rankByPeople(genres []Genre) {
+	slices.SortStableFunc(genres, func(a, b Genre) int {
+		return cmp.Or(cmp.Compare(b.PeopleCount, a.PeopleCount), cmp.Compare(a.Rank, b.Rank))
+	})
+	prev := make([]int, 0, len(genres)) // 前の回に行があった genres の添え字
+	for i := range genres {
+		genres[i].Rank = i + 1
+		if genres[i].PreviousPeople != nil {
+			prev = append(prev, i)
+		} else {
+			genres[i].PreviousRank = nil
+		}
+	}
+	slices.SortStableFunc(prev, func(a, b int) int {
+		return cmp.Compare(*genres[b].PreviousPeople, *genres[a].PreviousPeople)
+	})
+	for n, i := range prev {
+		p := n + 1
+		genres[i].PreviousRank = &p
+	}
 }
 
 // baseline は急上昇で比べる前の回を探し、ジャンルごとの人数を返す。なければ nil。

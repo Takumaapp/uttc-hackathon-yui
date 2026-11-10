@@ -165,6 +165,7 @@ func (u *Usecase) Pickups(ctx context.Context, uid string) (Pickups, error) {
 			return Pickups{}, fmt.Errorf("personal picks: %w", err)
 		}
 		if len(picks) >= minItems {
+			photoFirst(picks) // 好みの行も、先頭が「写真なし」にならないよう、写真のある商品を先に（似ている順は保つ）
 			cards, err := u.cards(ctx, picks, uuid.Nil)
 			if err != nil {
 				return Pickups{}, err
@@ -217,6 +218,19 @@ func (u *Usecase) themeItems(ctx context.Context, viewer *uuid.UUID, t Theme) ([
 		return people[b.ID] - people[a.ID]
 	})
 	return rows[:min(len(rows), rowItems)], nil
+}
+
+// photoFirst は、今の順番を保ったまま、写真のある商品を先に、写真のない商品を後ろに回す。
+func photoFirst(rows []ItemRow) {
+	slices.SortStableFunc(rows, func(a, b ItemRow) int {
+		if ha, hb := a.ThumbnailPath != "", b.ThumbnailPath != ""; ha != hb {
+			if ha {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
 }
 
 // placePR は、カテゴリが合う掲載中の商品を 1 つ選んで、行の 1 番目か 2 番目に入れる（なければそのまま）。

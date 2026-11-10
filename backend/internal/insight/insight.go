@@ -70,6 +70,8 @@ type Users interface {
 type Seekers interface {
 	CountSeekersForItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error)
 	CountSeekersForItemsBefore(ctx context.Context, ids []uuid.UUID, daysAgo int) (map[uuid.UUID]int, error)
+	// GenreWeekCountsForItems は、商品の条件に合うジャンル（ランキングの 1 行）の、いまと 7 日前の人数（集計回から。ランキングと同じ数字）。
+	GenreWeekCountsForItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]demand.GenreWeek, error)
 }
 
 // PriceInsighter は商品の条件の価格のグラフ（demand の usecase が満たす）。
@@ -230,6 +232,37 @@ func pickViews(c DayCounts) int { return c.Views }
 func pickLikes(c DayCounts) int { return c.Likes }
 func pickSaves(c DayCounts) int { return c.Saves }
 
+// weekCounts は「増減」を言うための、商品ごとの（いま・7 日前）の人数。
+// 7 日前の数字の元は 1 つにする：ホット・ホーム・ランキング API と同じ集計回（スナップショット）のジャンルの行があればそれを使い、
+// 同じ条件なら画面どうしで「1 週間前は ○人」と % が同じになるようにする。
+// その商品に合うジャンルの行（または 7 日前ごろの集計回）がないときだけ、その場の数え方（live の 30 日間）にもどす。
+func (u *Usecase) weekCounts(ctx context.Context, ids []uuid.UUID, live map[uuid.UUID]int) (now, before map[uuid.UUID]int, err error) {
+	liveBefore, err := u.seekers.CountSeekersForItemsBefore(ctx, ids, weekDays)
+	if err != nil {
+		return nil, nil, fmt.Errorf("seekers before: %w", err)
+	}
+	genre, err := u.seekers.GenreWeekCountsForItems(ctx, ids)
+	if err != nil {
+		return nil, nil, fmt.Errorf("seekers genre week: %w", err)
+	}
+	now, before = mergeWeek(ids, live, liveBefore, genre)
+	return now, before, nil
+}
+
+// mergeWeek は weekCounts の中身（DB を使わない部分）。ジャンルの行があればその（いま・7 日前）、なければ live の数。
+func mergeWeek(ids []uuid.UUID, live, liveBefore map[uuid.UUID]int, genre map[uuid.UUID]demand.GenreWeek) (now, before map[uuid.UUID]int) {
+	now = make(map[uuid.UUID]int, len(ids))
+	before = make(map[uuid.UUID]int, len(ids))
+	for _, id := range ids {
+		if g, ok := genre[id]; ok {
+			now[id], before[id] = g.Now, g.Before
+			continue
+		}
+		now[id], before[id] = live[id], liveBefore[id]
+	}
+	return now, before
+}
+
 // seekerChange は正確な人数を k = 3 で隠した形にする。
 func seekerChange(now, before int) SeekerChange {
 	out := SeekerChange{Label: demand.SeekerLabel(now), PreviousLabel: demand.SeekerLabel(before)}
@@ -284,9 +317,11 @@ func (u *Usecase) Overview(ctx context.Context, uid string) (Overview, error) {
 	if err != nil {
 		return Overview{}, fmt.Errorf("seekers: %w", err)
 	}
-	before, err := u.seekers.CountSeekersForItemsBefore(ctx, ids, weekDays)
+	// 画面の「いま」「1 週間前」「増減」は、ランキングと同じ集計回の数字にそろえる（weekCounts）
+	var before map[uuid.UUID]int
+	now, before, err = u.weekCounts(ctx, ids, now)
 	if err != nil {
-		return Overview{}, fmt.Errorf("seekers before: %w", err)
+		return Overview{}, err
 	}
 
 	total := make([]DayCounts, chartDays)
@@ -347,9 +382,11 @@ func (u *Usecase) Item(ctx context.Context, uid, itemID string) (ItemInsight, er
 	if err != nil {
 		return ItemInsight{}, fmt.Errorf("seekers: %w", err)
 	}
-	before, err := u.seekers.CountSeekersForItemsBefore(ctx, ids, weekDays)
+	// 画面の「いま」「1 週間前」「増減」は、ランキングと同じ集計回の数字にそろえる（weekCounts）
+	var before map[uuid.UUID]int
+	now, before, err = u.weekCounts(ctx, ids, now)
 	if err != nil {
-		return ItemInsight{}, fmt.Errorf("seekers before: %w", err)
+		return ItemInsight{}, err
 	}
 	// 価格のグラフは demand の既存のきまりをそのまま使う（予算の中心・見通し・ライバル）。
 	cond := demand.SeekerCondition{CategoryCode: it.Category, ColorCode: it.Color, GenderTarget: it.Gender,

@@ -7,7 +7,15 @@ import { yen } from '../lib/labels'
 import type { Seekers } from '../lib/types'
 import { FlameIcon } from './Icons'
 
-type Props = { categoryCode: string; colorCode: string; gender: string; fitMin: string; fitMax: string }
+type Props = {
+  categoryCode: string
+  colorCode: string
+  gender: string
+  fitMin: string
+  fitMax: string
+  /** 予算の中心がわかったとき（なければ null）。価格の入力欄の目安に使う */
+  onBudget?: (center: number | null) => void
+}
 
 const DEBOUNCE_MS = 400
 
@@ -16,7 +24,7 @@ function validHeight(s: string): number | null {
   return s.trim() !== '' && Number.isInteger(n) && n >= 100 && n <= 230 ? n : null
 }
 
-export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax }: Props) {
+export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax, onBudget }: Props) {
   const [res, setRes] = useState<{ key: string; data: Seekers | null } | null>(null)
 
   const q = new URLSearchParams()
@@ -47,6 +55,12 @@ export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax }:
       window.clearTimeout(t)
     }
   }, [key, categoryCode])
+
+  // 条件を変えて数え直している間は、古い目安を出さない（null にもどす）
+  const settled = categoryCode && res?.key === key ? (res.data?.budgetCenter ?? null) : null
+  useEffect(() => {
+    onBudget?.(settled)
+  }, [settled, onBudget])
 
   if (!categoryCode) return null
   const s = res?.key === key ? res.data : undefined

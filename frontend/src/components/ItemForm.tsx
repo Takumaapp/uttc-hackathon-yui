@@ -155,6 +155,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   const [sizeLabel, setSizeLabel] = useState(initial?.sizeLabel ?? '')
   const [condition, setCondition] = useState<number | null>(relist ? null : (initial?.condition ?? null))
   const [price, setPrice] = useState(initial?.price != null ? String(initial.price) : '')
+  // この条件を探している人の予算の中心（わかったときだけ。価格欄の入力の目安に出す）
+  const [budgetHint, setBudgetHint] = useState<number | null>(null)
   // AI の下書きの価格（中古相場の目安）。価格の目安（PriceInsightPanel）でデータが足りないときに出す
   const [aiPrice, setAIPrice] = useState<number | null>(null)
   const [shipping, setShipping] = useState<ShippingMethod>(initial?.shippingMethod ?? 'anonymous_small')
@@ -920,7 +922,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
 
         {!initial && <ReferencePricePanel brand={brand} title={title} categoryCode={categoryCode} onJobChange={setRefJobId} />}
 
-        <SeekersLine categoryCode={categoryCode} colorCode={colorCode} gender={gender} fitMin={fitMin} fitMax={fitMax} />
+        <SeekersLine categoryCode={categoryCode} colorCode={colorCode} gender={gender} fitMin={fitMin} fitMax={fitMax} onBudget={setBudgetHint} />
 
         <div className={fieldClass('price')}>
           <label htmlFor="price">
@@ -928,7 +930,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           </label>
           <div className="with-unit">
             <span className="unit">¥</span>
-            <input id="price" type="number" inputMode="numeric" min={300} placeholder="4800" value={price}
+            <input id="price" type="number" inputMode="numeric" min={300} placeholder={budgetHint != null ? `目安 ${budgetHint.toLocaleString('ja-JP')}` : '価格を入力'} value={price}
               onChange={(e) => { setPrice(e.target.value); touched('price') }} aria-invalid={!!errors.price} />
           </div>
           {aiFilled.has('price') && <p className="hint">AIによる中古相場の大まかな目安です。</p>}

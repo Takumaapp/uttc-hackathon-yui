@@ -138,11 +138,14 @@ export function SearchScreen({ me }: { me: Me }) {
         </SearchSuggest>
       </form>
 
-      <p className="note seek-note">
-        {me.demandOptOut
-          ? '「需要に含めない」設定なので、あなたの検索は出品者に届きません。'
-          : 'あなたの検索は、名前を伏せて『探している人 1人』として出品者に届きます。'}
-      </p>
+      {/* 検索したのに需要として記録されなかった（意味のない言葉など。demandRecorded が false）ときは、「届きます」と言わない */}
+      {!(searching && current != null && !current.recorded && !me.demandOptOut) && (
+        <p className="note seek-note">
+          {me.demandOptOut
+            ? '「需要に含めない」設定なので、あなたの検索は出品者に届きません。'
+            : 'あなたの検索は、名前を伏せて『探している人 1人』として出品者に届きます。'}
+        </p>
+      )}
       {!zero && (
         <Link to={wantedNewPath(toQuery(state))} className="seek-wanted">
           見つからないときは「探してます」を投稿 ›
@@ -388,7 +391,7 @@ function PopularConditions({ onPick }: { onPick: (f: Filters) => void }) {
           <button
             key={g.label}
             type="button"
-            className="chip"
+            className="chip wrap"
             onClick={() =>
               onPick({
                 ...emptyFilters,

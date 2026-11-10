@@ -12,6 +12,7 @@ import (
 type Genre struct {
 	Rank             int
 	PreviousRank     *int // 前の回にこのジャンルがなければ nil
+	PreviousPeople   *int // 前の回の人数（正確な値。順位を人数順に付け直すためだけに使う。外には出さない）
 	CategoryCode     string
 	CategoryName     string
 	ColorCode        *string // nil = 色の指定なし
