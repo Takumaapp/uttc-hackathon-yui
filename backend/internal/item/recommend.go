@@ -57,6 +57,7 @@ func (u *Usecase) Recommendations(ctx context.Context, uid, itemID string) (Reco
 	if err != nil {
 		return Recommendations{}, fmt.Errorf("list similar: %w", err)
 	}
+	photoFirst(sim) // 「写真なし」が列の途中に混ざらないよう、写真のある商品を先に（点数の順は保つ）
 	res := Recommendations{CoViewed: coViewPrivacy(co), Similar: sim}
 
 	// 探している人は 2 つの列をまとめて 1 回の SQL で数える（N+1 にしない）
@@ -224,6 +225,7 @@ func (u *Usecase) SimilarSearch(ctx context.Context, uid string, p SearchParams)
 		if len(items) > recommendLimit {
 			items = items[:recommendLimit]
 		}
+		photoFirst(items)
 		for i := range items {
 			items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
 		}

@@ -172,6 +172,7 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 		recorded = u.recordSearch(ctx, searchEventOf(*viewerID, p, total))
 	}
 
+	photoFirst(items) // 次のページのカーソルは並べ替える前の最後の商品で作ってある（ページの中だけを入れ替える）
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
 	}
@@ -180,6 +181,19 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 		items = []Summary{} // JSON で null ではなく [] を返すため
 	}
 	return SearchResult{Items: items, NextCursor: nextCursor, TotalApprox: total, Normalized: normalized, DemandRecorded: recorded}, nil
+}
+
+// photoFirst は、今の順番を保ったまま、写真のある商品を先に、写真のない商品を後ろに回す（ホットの pickup と同じ考え方）。
+func photoFirst(items []Summary) {
+	slices.SortStableFunc(items, func(a, b Summary) int {
+		if ha, hb := a.ThumbnailPath != "", b.ThumbnailPath != ""; ha != hb {
+			if ha {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
 }
 
 // publicURL は保存場所を表示用の URL にする。空なら nil（写真がない）。

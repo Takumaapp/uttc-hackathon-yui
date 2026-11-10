@@ -362,9 +362,18 @@ func (u *Usecase) LikelyItems(ctx context.Context, uid string) (LikelyItems, err
 		return out, nil
 	}
 
-	_, _, genres, err := u.loadGenres(ctx, RankingFilter{})
+	f := withDefaults(RankingFilter{})
+	at, fromSnapshot, genres, err := u.loadGenres(ctx, f)
 	if err != nil {
 		return LikelyItems{}, err
+	}
+	// ホットのランキングと同じ「7 日前との比べ方」で伸びをつける（「くわしく」の伸びがランキングの行と食い違わないように）
+	var before map[string]int
+	if fromSnapshot {
+		before, _, err = u.baseline(ctx, at, f)
+		if err != nil {
+			return LikelyItems{}, err
+		}
 	}
 	materialNames, err := u.repo.MaterialNames(ctx)
 	if err != nil {
@@ -383,6 +392,12 @@ func (u *Usecase) LikelyItems(ctx context.Context, uid string) (LikelyItems, err
 			return LikelyItems{}, fmt.Errorf("standby items: %w", err)
 		}
 		pub := toPublic(g, materialNames)
+		if before != nil {
+			pub.Growth, _ = growthOf(g.PeopleCount, before[genreKey(g)])
+			if pub.Growth != nil && pub.Growth.IsNew {
+				pub.PreviousRank = nil
+			}
+		}
 		m := true
 		pub.MatchesMe = &m
 		out.Items = append(out.Items, LikelyItem{Genre: pub, Message: likelyMessage(g), MyStandbyItems: nonNilItems(standby)})
