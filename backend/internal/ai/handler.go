@@ -26,13 +26,14 @@ func (h *Handler) DraftFromPhotos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		MediaIDs []string `json:"mediaIds"`
+		MediaIDs []string   `json:"mediaIds"`
+		Hint     *DraftHint `json:"hint"` // 任意。出品者が確認した対象・合う身長（文章をこれに合わせる）
 	}
 	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
 		httpx.WriteValidationError(w, errs)
 		return
 	}
-	res, err := h.uc.DraftFromPhotos(r.Context(), uid, body.MediaIDs)
+	res, err := h.uc.DraftFromPhotos(r.Context(), uid, body.MediaIDs, body.Hint)
 	if err != nil {
 		writeError(w, r, err)
 		return

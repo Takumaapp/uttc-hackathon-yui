@@ -8,7 +8,7 @@ import (
 )
 
 func TestParseDraftGoodAnswer(t *testing.T) {
-	d, err := parseDraft(goodAnswer, testMasters())
+	d, err := parseDraft(goodAnswer, testMasters(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestParseDraftGoodAnswer(t *testing.T) {
 }
 
 func TestParseDraftBrokenJSON(t *testing.T) {
-	if _, err := parseDraft(`{"title": "x"`, testMasters()); err == nil {
+	if _, err := parseDraft(`{"title": "x"`, testMasters(), nil); err == nil {
 		t.Error("want error for broken JSON")
 	}
 }
@@ -136,11 +136,12 @@ func TestValidateDraftDropsInvalidCodes(t *testing.T) {
 
 func TestValidateDraftCleansText(t *testing.T) {
 	out := aiOutput{
-		Title:        "  とても　長い\nタイトル " + strings.Repeat("あ", 60),
-		Description:  "・1行目\r\n・2行目\x00",
-		Brand:        "\tUNITED   ARROWS ",
-		SizeLabel:    strings.Repeat("L", 30),
-		CategoryCode: "jacket", Condition: 2,
+		Title:         "  とても　長い\nタイトル " + strings.Repeat("あ", 60),
+		Description:   "・1行目\r\n・2行目\x00",
+		Brand:         "\tUNITED   ARROWS ",
+		BrandEvidence: "内側のタグ",
+		SizeLabel:     strings.Repeat("L", 30),
+		CategoryCode:  "jacket", Condition: 2,
 	}
 	d := validateDraft(out, testMasters())
 	if n := utf8.RuneCountInString(d.Title); n > 40 || strings.ContainsAny(d.Title, "\n\t") {
@@ -159,7 +160,7 @@ func TestValidateDraftCleansText(t *testing.T) {
 
 func TestPromptAndSchemaUseOnlyMasterCodes(t *testing.T) {
 	m := testMasters()
-	p := buildPrompt(m, 2)
+	p := buildPrompt(m, 2, nil)
 	for _, want := range []string{"jacket: ジャケット（アウター）", "multi: マルチカラー", "wool: ウール", "3: 目立った傷や汚れなし", "写真が2枚"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt does not contain %q", want)

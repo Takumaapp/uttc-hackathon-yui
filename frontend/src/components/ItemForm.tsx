@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ApiError } from '../lib/api'
-import { requestPhotoDraft, requestVideoDraft } from '../lib/aiDraft'
+import { requestPhotoDraft, requestVideoDraft, type DraftHint } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import { OfficialInfoPanel } from './OfficialInfoPanel'
@@ -115,7 +115,13 @@ export type ItemPrefill = {
   /** 「撮るだけ需要チェック」から来たとき：アップロード済みの写真（もう一度送らない）。このフォームが持ち主になり、プレビュー URL は離れるときに片付ける */
   photo?: { mediaId: string; previewUrl: string }
   /** 同じく、チェックのときに作った AI の下書き（もう一度 AI を呼ばずに各項目に入れる） */
-  draft?: { draft: AIDraft; jobId: string }
+  draft?: { draft: AIDraft; jobId: string; /** 画面で確認した条件が下書きと食い違うとき：下書きの文章は使わず、この条件で書き直してもらう */ rewriteWith?: DraftHint }
+}
+
+/** 先に入れてある条件（ホット・需要チェックから）があれば、AI の文章をそれに合わせるために渡す */
+function prefillHint(p?: ItemPrefill): DraftHint | undefined {
+  if (!p || (!p.genderTarget && !p.fitHeight)) return undefined
+  return { genderTarget: p.genderTarget, fitHeightMin: p.fitHeight?.min, fitHeightMax: p.fitHeight?.max }
 }
 
 let keySeq = 0
@@ -218,7 +224,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
     const d = prefill?.draft
     if (!enableAIDraft || !d || autoRan.current) return
     autoRan.current = true
-    fillFromCheckedDraft(d.draft, d.jobId)
+    fillFromCheckedDraft(d.draft, d.jobId, d.rewriteWith)
   })
 
   const aiReady = mode === 'video' ? videoMediaId != null && !uploading : donePhotoIds.length > 0 && !uploading
@@ -229,11 +235,38 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   })
 
   /** 需要チェックで作ってあった下書きを入れる（AI は呼ばない） */
-  function fillFromCheckedDraft(d: AIDraft, jobId: string) {
-    applyDraft(d)
+  function fillFromCheckedDraft(d: AIDraft, jobId: string, rewriteWith?: DraftHint) {
+    if (!rewriteWith) {
+      applyDraft(d)
+      setAIJobId(jobId)
+      setAIDraft(d)
+      setAI({ status: 'done' })
+      return
+    }
+    // 画面で直した対象・身長が下書きと食い違う：古い文章（別の対象・身長で書かれている）は入れず、
+    // 確認した条件を渡して、タイトルと説明文だけ書き直してもらう（ほかの項目は下書きのまま）
+    applyDraft({ ...d, title: '', description: '' })
     setAIJobId(jobId)
     setAIDraft(d)
-    setAI({ status: 'done' })
+    void rewriteText(d, rewriteWith)
+  }
+
+  async function rewriteText(d: AIDraft, hint: DraftHint) {
+    setAI({ status: 'running' })
+    try {
+      const res = await requestPhotoDraft(prefill?.photo ? [prefill.photo.mediaId] : donePhotoIds, hint)
+      setTitle((t) => (t === '' ? res.draft.title : t)) // 待っている間に出品者が書き始めていたら、そちらを優先
+      setDescription((t) => (t === '' ? res.draft.description : t))
+      setAIFilled((s) => new Set(s).add('title').add('description'))
+      setAIJobId(res.jobId)
+      setAIDraft({ ...d, title: res.draft.title, description: res.draft.description })
+      setAI({ status: 'done' })
+    } catch (err) {
+      setAI({
+        status: 'error',
+        message: err instanceof ApiError && err.status === 429 ? err.message : 'タイトルと説明文を書き直せませんでした。「AIで下書きを作る」をもう一度押すか、そのまま入力してください。',
+      })
+    }
   }
 
   async function runAIDraft() {
@@ -250,7 +283,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
         jobId = res.jobId
         setTranscript(res.transcript || null)
       } else {
-        const res = await requestPhotoDraft(donePhotoIds)
+        const res = await requestPhotoDraft(donePhotoIds, prefillHint(prefill))
         draft = res.draft
         jobId = res.jobId
       }

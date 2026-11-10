@@ -48,14 +48,15 @@ function profileHeight(me: ProfileLike): number | null {
 }
 
 /**
- * AI の下書きから条件を作る。AI が対象・身長を決めきれていない（対象が「男女兼用」・身長なし・自信が低い）ときは、
- * 当てずっぽうの値で人数が 0 にならないよう、プロフィールの性別・身長で補う（補ったら fromProfile に印を付ける）。
+ * AI の下書きから条件を作る。AI が対象を「確か（自信 high）」と言い切っていないときは、プロフィールの性別を使う
+ * （AI は服の見た目だけで男女を決めがちで、レザーのライダースが「レディース」になって人数が 0 になった）。
+ * 身長は、AI が決めきれていない（身長なし・自信が低い）ときだけプロフィールで補う。使ったら fromProfile に印を付ける。
  */
 export function conditionFromDraftWithProfile(d: AIDraft, me: ProfileLike): { cond: CheckCondition; fromProfile: FromProfile } {
   const cond = conditionFromDraft(d)
   const fromProfile: FromProfile = { gender: false, height: false }
   const pg = profileGender(me)
-  if (pg && pg !== cond.gender && (cond.gender === 'unisex' || d.confidence?.genderTarget === 'low')) {
+  if (pg && pg !== cond.gender && d.confidence?.genderTarget !== 'high') {
     cond.gender = pg
     fromProfile.gender = true
   }
@@ -65,6 +66,22 @@ export function conditionFromDraftWithProfile(d: AIDraft, me: ProfileLike): { co
     fromProfile.height = true
   }
   return { cond, fromProfile }
+}
+
+/** 条件を変えたとき、プロフィールの値になった項目に印を付ける（前の印は、値が変わっていなければそのまま） */
+export function fromProfileAfter(prev: FromProfile, from: CheckCondition, to: CheckCondition, me: ProfileLike): FromProfile {
+  const pg = profileGender(me)
+  const ph = profileHeight(me)
+  return {
+    gender: to.gender === from.gender ? prev.gender : pg != null && to.gender === pg,
+    height: to.height === from.height ? prev.height : ph != null && to.height === ph,
+  }
+}
+
+/** この条件の対象が、プロフィールの性別と同じか（人数が 0・少数のとき、プロフィールの対象の結果を先に見せるかの判断に使う） */
+export function isProfileGender(c: CheckCondition, me: ProfileLike): boolean {
+  const pg = profileGender(me)
+  return pg != null && c.gender === pg
 }
 
 /**
@@ -154,4 +171,14 @@ export function prefillOf(c: CheckCondition): ItemPrefill {
   if (c.color) p.colorCode = c.color
   if (c.height != null) p.fitHeight = { min: c.height - 5, max: c.height + 5 }
   return p
+}
+
+/**
+ * 出品フォームに渡す下書きが、画面で確認した条件と食い違うか（対象が違う・身長の目安が違う）。
+ * 食い違うと、下書きの説明文が別の対象・身長で書かれているので、フォームで確認した条件を渡して書き直してもらう。
+ */
+export function draftIsStale(d: AIDraft, c: CheckCondition): boolean {
+  if (d.genderTarget !== c.gender) return true
+  const own = heightCenter(d.fitHeight)
+  return own != null && c.height != null && own !== c.height
 }

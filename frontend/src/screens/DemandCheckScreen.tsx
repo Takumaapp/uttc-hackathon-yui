@@ -13,9 +13,12 @@ import { requestPhotoDraft } from '../lib/aiDraft'
 import {
   conditionFromDraftWithProfile,
   conditionLabel,
+  draftIsStale,
+  fromProfileAfter,
   HEIGHT_CENTERS,
   headlineOf,
   insightQuery,
+  isProfileGender,
   nearbyConditions,
   nearbyLabel,
   insightSentence,
@@ -50,6 +53,9 @@ export function DemandCheckScreen() {
   const [cond, setCond] = useState<CheckCondition>({ category: '', color: '', gender: 'unisex', height: null })
   // AI が決めきれず、プロフィールの身長・性別で補った項目（画面に「プロフィールから」と出す。直したら外す）
   const [fromProfile, setFromProfile] = useState<FromProfile>({ gender: false, height: false })
+  // AI の読み取りでは 0・少数なので、プロフィールの対象の結果を先に見せたとき：もとの AI の読み取り（「戻す」ボタン用）
+  const [aiCond, setAiCond] = useState<CheckCondition | null>(null)
+  const [autoSwitched, setAutoSwitched] = useState(false) // 写真 1 枚につき、自動で切り替えるのは 1 回だけ
   const fileInput = useRef<HTMLInputElement>(null)
   // 「この服を見張る」：保存した見張りの id（なければ null）。条件を直したら null に戻す（もう一度押すと条件を更新して保存し直す）
   const { id: watchRouteId } = useParams()
@@ -89,9 +95,26 @@ export function DemandCheckScreen() {
   }, [watchRouteId])
 
   function changeCond(c: CheckCondition) {
-    setFromProfile((p) => ({ gender: p.gender && c.gender === cond.gender, height: p.height && c.height === cond.height }))
+    setFromProfile((p) => fromProfileAfter(p, cond, c, me))
     setCond(c)
     setWatchedId(null)
+    setAiCond(null)
+  }
+
+  /** AI の読み取りが 0・少数で、プロフィールの対象なら 3 人以上いるとき：そちらを先に見せ、AI の読み取りは「戻す」で選べるようにする */
+  function switchToProfile(c: CheckCondition) {
+    setAutoSwitched(true)
+    const from = cond
+    setFromProfile((p) => fromProfileAfter(p, from, c, me))
+    setCond(c)
+    setAiCond(from)
+  }
+
+  function backToAi() {
+    if (!aiCond) return
+    setFromProfile({ gender: false, height: false })
+    setCond(aiCond)
+    setAiCond(null)
   }
 
   async function toggleWatch() {
@@ -119,6 +142,8 @@ export function DemandCheckScreen() {
     setPhase({ s: 'idle' })
     setWatchedId(null)
     setFromProfile({ gender: false, height: false })
+    setAiCond(null)
+    setAutoSwitched(false)
     if (watchRouteId) navigate('/check', { replace: true })
   }
 
@@ -127,6 +152,8 @@ export function DemandCheckScreen() {
     if (preview.current) URL.revokeObjectURL(preview.current)
     const previewUrl = URL.createObjectURL(file)
     preview.current = previewUrl
+    setAutoSwitched(false)
+    setAiCond(null)
     setPhase({ s: 'working', previewUrl, step: 'upload' })
     try {
       const blob = await downscalePhoto(file)
@@ -188,6 +215,10 @@ export function DemandCheckScreen() {
           onCond={changeCond}
           me={me}
           fromProfile={fromProfile}
+          aiCond={aiCond}
+          onBackToAi={backToAi}
+          autoSwitchable={!autoSwitched && phase.draft != null}
+          onAutoSwitch={switchToProfile}
           watched={watchedId != null}
           watchBusy={watchBusy}
           onWatch={() => void toggleWatch()}
@@ -198,7 +229,18 @@ export function DemandCheckScreen() {
                 demandCheck: {
                   ...prefillOf(cond),
                   photo: { mediaId: phase.mediaId, previewUrl: phase.previewUrl },
-                  ...(phase.draft ? { draft: { draft: phase.draft, jobId: phase.jobId } } : {}),
+                  ...(phase.draft
+                    ? {
+                        draft: {
+                          draft: phase.draft,
+                          jobId: phase.jobId,
+                          // 画面で直した対象・身長が AI の読み取りと違うときは、その条件で文章を書き直してもらう
+                          ...(draftIsStale(phase.draft, cond)
+                            ? { rewriteWith: { genderTarget: cond.gender, fitHeightMin: cond.height != null ? cond.height - 5 : undefined, fitHeightMax: cond.height != null ? cond.height + 5 : undefined } }
+                            : {}),
+                        },
+                      }
+                    : {}),
                 },
               },
             })
@@ -253,6 +295,10 @@ type ResultProps = {
   onCond: (c: CheckCondition) => void
   me: Pick<Me, 'gender' | 'heightCm'> | null
   fromProfile: FromProfile
+  aiCond: CheckCondition | null
+  onBackToAi: () => void
+  autoSwitchable: boolean
+  onAutoSwitch: (c: CheckCondition) => void
   watched: boolean
   watchBusy: boolean
   onWatch: () => void
@@ -260,7 +306,7 @@ type ResultProps = {
   onAgain: () => void
 }
 
-function Result({ phase, masters, cond, onCond, me, fromProfile, watched, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
+function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackToAi, autoSwitchable, onAutoSwitch, watched, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
   const { draft } = phase
   // 条件を直すたびに少し待って（0.4 秒）数え直す。前の答えは次の答えが来るまで薄くして残す
   const key = insightQuery(cond)
@@ -308,6 +354,11 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, watched, watchB
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, lowNow])
   const suggestion = lowNow && near?.key === key ? near : null
+  // すすめる条件が、プロフィールの対象なら 3 人以上いる：AI の読み取りより先に、そちらを結果にする（3 人未満の数は使わない）
+  useEffect(() => {
+    if (autoSwitchable && suggestion && isProfileGender(suggestion.cond, me) && !isProfileGender(cond, me)) onAutoSwitch(suggestion.cond)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestion, autoSwitchable])
 
   const colorMaster = masters.colors.find((c) => c.code === cond.color)
   const names = useMemo(() => {
@@ -376,6 +427,12 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, watched, watchB
               <span key={line}>{line}</span>
             ))}
           </p>
+        )}
+        {aiCond && (
+          <button type="button" className="dc-near ai" onClick={onBackToAi}>
+            <span>AIの読み取り（{conditionLabel(aiCond, names)}）</span>
+            <span className="dc-near-go" aria-hidden="true">この条件で見る ›</span>
+          </button>
         )}
         {suggestion && (
           <button type="button" className="dc-near" onClick={() => onCond(suggestion.cond)}>
@@ -483,14 +540,14 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, watched, watchB
             </span>
           </div>
           {draft?.brand && (
-            <span className="dc-chip ro">
-              <span className="dc-chip-k">ブランド</span>
+            <span className={`dc-chip ro${draft.confidence?.brand === 'high' ? '' : ' warn'}`}>
+              <span className="dc-chip-k">ブランド{draft.confidence?.brand !== 'high' && <em className="dc-from-tag">要確認</em>}</span>
               <span className="dc-chip-v">{draft.brand}</span>
             </span>
           )}
           {draft?.sizeLabel && (
-            <span className="dc-chip ro">
-              <span className="dc-chip-k">サイズ</span>
+            <span className={`dc-chip ro${draft.confidence?.sizeLabel === 'high' ? '' : ' warn'}`}>
+              <span className="dc-chip-k">サイズ{draft.confidence?.sizeLabel !== 'high' && <em className="dc-from-tag">要確認</em>}</span>
               <span className="dc-chip-v">{draft.sizeLabel}</span>
             </span>
           )}
