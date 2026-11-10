@@ -14,7 +14,7 @@ import (
 )
 
 // promptVersion はプロンプトの版（ai_jobs.prompt_version）。プロンプト・スキーマを変えたら上げて、前後を比べられるようにする。
-const promptVersion = "listing_draft_photo_v3"
+const promptVersion = "listing_draft_photo_v4"
 
 // unknownCode は「わからない」を表す選択肢。Gemini の enum に null を混ぜると不安定なので、この文字で答えてもらい、サーバーで null にする。
 const unknownCode = "unknown"
@@ -38,6 +38,7 @@ type aiOutput struct {
 	ContainedColorCodes []string          `json:"containedColorCodes"`
 	MaterialCode        string            `json:"materialCode"`
 	Brand               string            `json:"brand"`
+	BrandEvidence       string            `json:"brandEvidence"` // ブランド名を読み取った場所（例：左胸のロゴ）。空なら根拠なしとして、ブランドは使わない
 	SizeLabel           string            `json:"sizeLabel"`
 	Condition           int               `json:"condition"`
 	ConditionReason     string            `json:"conditionReason"`
@@ -101,6 +102,7 @@ func draftSchema(m item.Masters) map[string]any {
 			"containedColorCodes": map[string]any{"type": "array", "items": enum(singleColors, ""), "description": "colorCode が multi のときだけ、含まれている色。それ以外は空"},
 			"materialCode":        enum(append(slices.Clone(materials), unknownCode), "素材のコード"),
 			"brand":               str("タグやロゴで読み取れたブランド名。読めなければ空文字"),
+			"brandEvidence":       str("ブランド名を読み取った場所（例：左胸のロゴ、内側のタグ）。ブランドが空なら空文字"),
 			"sizeLabel":           str("タグで読み取れたサイズ表記。読めなければ空文字"),
 			"condition":           integer(1, 6, "状態（1〜6）"),
 			"conditionReason":     str("状態をそう判断した理由（1文）"),
@@ -114,7 +116,7 @@ func draftSchema(m item.Masters) map[string]any {
 			},
 		},
 		"required": []string{"title", "description", "categoryCode", "colorCode", "containedColorCodes", "materialCode",
-			"brand", "sizeLabel", "condition", "conditionReason", "genderTarget", "fitHeightMin", "fitHeightMax",
+			"brand", "brandEvidence", "sizeLabel", "condition", "conditionReason", "genderTarget", "fitHeightMin", "fitHeightMax",
 			"suggestedPrice", "confidence"},
 	}
 }
@@ -125,8 +127,8 @@ const systemPrompt = `あなたは日本のフリマアプリ（メルカリの�
 
 守ること：
 - 写真から読み取れることだけを書く。ブランド・サイズ・素材・購入時期・着用回数など、写真で確かめられないことを作らない。
-- ブランドは、タグ・ロゴ・刺繍などで名前がはっきり読めるときだけ書く。それ以外は空文字。
-- サイズ表記は、タグで読めるときだけ書く（例：M、L、26.5cm、38）。それ以外は空文字。
+- ブランドは、タグ・ロゴ・刺繍などで名前がはっきり読めるときだけ書き、読めた場所を brandEvidence に書く（例：「左胸のロゴ」「内側のタグ」）。ロゴやタグが写っていない・読めないときは、デザインから「ありそう」と思っても書かず、brand も brandEvidence も空文字にする。ブランド名を、タイトル・説明文にも書かない。
+- サイズ表記は、タグが写っていて文字がはっきり読めるときだけ書く（例：M、L、26.5cm、38）。タグが見えなければ空文字。「（タグより）」は、タグの文字がはっきり読めるときだけ使い、見えないタグ・推測には絶対に使わない。サイズを推測してタイトルや説明文に書かない。
 - 素材は、タグの品質表示が読めればそれに従い、自信を high にする。読めなければ見た目から一番近いものを選び、自信を low にする。まったくわからなければ unknown。
 - 色は一番広い面積の色を選ぶ。柄物・配色がはっきり複数ある物は multi にし、containedColorCodes に含まれる色を入れる。ボルドー→red、キャメル→brown のように近い色にまとめる。
 - 傷・汚れ・毛玉・色あせなど、写真で見える気になる点は、説明文に正直に書く。見えないのに「傷なし」と言い切らず「写真で見る限り」とする。
@@ -134,23 +136,27 @@ const systemPrompt = `あなたは日本のフリマアプリ（メルカリの�
 - タイトルはメルカリでよくある自然な日本語にする（例：「ブランド名 商品の種類 色 サイズ」の順。わからない部分は省く）。40文字以内。絵文字や【】の多用はしない。
 - 説明は、次の見出しの順に、買い手が知りたいことを具体的に書く（全体で 300〜700 文字が目安）。見出しは【】で囲み、見出しのあとは改行する。
   【商品の特徴】2〜3 文。服の種類と、写真で見えるデザインの特徴を具体的に書く（襟・ボタンの数・ポケット・フード・裏地・ステッチ・ロゴの位置・シルエット・丈の長さなど）。色は「落ち着いた濃紺」「やや黄みのあるベージュ」のように見たままを言葉にする。
-  【サイズ・素材】「・」で始まる行。タグで読めたサイズ表記・素材の品質表示（例：ウール 80%）は「（タグより）」と付けて書く。読めないものは行ごと書かない。合う身長の目安を推定したら「・サイズ感の目安：身長 165〜175cm くらい（写真からの推定）」と書く。
+  【サイズ・素材】「・」で始まる行。タグで読めたサイズ表記・素材の品質表示（例：ウール 80%）は「（タグより）」と付けて書く。読めないものは行ごと書かない。合う身長の目安を推定したら「・サイズ感の目安：身長 165〜175cm くらい（写真からの推定）」と書く（「レディースMサイズ相当」のように、写真で確かめられないサイズ表記は書かない）。
   【実寸】写真からは測れないので、この見出しも項目も書かない。「着丈：　cm」のように数字のない空欄は、そのまま出品されてしまうので絶対に書かない。
   【状態】まず状態のランク名を書き、次に写真で確かめた点を「・」の行で書く。気になる点は場所と程度を具体的に（例：「右の袖口に小さな擦れ」「全体に軽い毛玉」）。見えた範囲で問題がなければ「写真で見る限り、目立つ傷や汚れは見当たりません」とする。
   【おすすめの着こなし】1〜2 文。合う季節やシーン、合わせやすいアイテムを、服の種類と見た目から一般的に提案する（例：「秋冬のきれいめスタイルに。白シャツやデニムとも合わせやすいです」）。
   最後に「写真で状態をご確認ください。」で締める。
   写真でわからないこと（購入時期・着用回数・保管環境・ペットや喫煙の有無など）は書かない。「不明」とも書かない。誇張した宣伝文句（「激レア」「大人気」など）は使わない。
+- 写真に見えない情報（サイズ表記・実寸・素材の混率・ブランド）は、説明文にも書かない。写真から言えるのは、見た目・デザイン・色・状態と、一般的な着こなしの提案だけ。
 - 合う身長の目安は、服の種類・サイズ表記・見た目の丈から大まかに推定する（例：メンズの M なら 165〜175cm）。靴や推定できない物は 0。サイズ表記も見た目の根拠もなく当てずっぽうになるときは、無理に推定せず 0 にして自信を low にする。
 - どちら向けか（genderTarget）は、デザイン・サイズ表記・タグなど根拠が読み取れるときだけ mens / womens にする。根拠がなければ推測せず unisex にし、自信を low にする。
-- 説明文・着こなしの提案は、上で決めた項目（genderTarget・materialCode・色・カテゴリ）と食い違わないようにする。メンズなら女性向けの着こなし（ワンピースなど）を、レディースなら男性向けを提案しない。unisex のときは性別を決めつけない。素材が見た目だけで確かでない（自信が low）ときは、素材タグと説明文の両方で同じ言い方にそろえ、「レザー」と言い切らず「レザー調（素材は写真では断定できません）」のように書く。素材タグがレザー系なら、説明文で「フェイクレザー」と書かない。
+- 説明文・着こなしの提案は、上で決めた項目（genderTarget・materialCode・色・カテゴリ）と食い違わないようにする。メンズなら女性向けの着こなし（ワンピースなど）を、レディースなら男性向けを提案しない。unisex のときは性別を決めつけず、「男女どちらでも」の言い方にする。着こなしの提案（合わせるアイテム）は、genderTarget に合ったものだけにする（レディースならスカート・ワンピースも可、メンズなら不可）。素材が見た目だけで確かでない（自信が low）ときは、素材タグと説明文の両方で同じ言い方にそろえ、「レザー」と言い切らず「レザー調（素材は写真では断定できません）」のように書く。素材タグがレザー系なら、説明文で「フェイクレザー」と書かない。
 - 価格の目安は、日本の中古フリマでの相場を大まかに。わからなければ 0。
 - 自信（confidence）は正直に。推測で決めた項目は low にする。`
 
 // buildPrompt は写真のあとに渡す指示（マスタの選択肢を含む）を作る。
-func buildPrompt(m item.Masters, photoCount int) string {
+func buildPrompt(m item.Masters, photoCount int, hint *DraftHint) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "商品の写真が%d枚あります。次の選択肢から選び、決められた JSON の形で下書きを返してください。\n\n", photoCount)
 	writeChoices(&b, m)
+	if h := hint.normalize(); h != nil {
+		b.WriteString(h.promptText())
+	}
 	return b.String()
 }
 
@@ -181,12 +187,20 @@ func writeChoices(b *strings.Builder, m item.Masters) {
 // parseDraft は Gemini の答え（JSON の文字列）を読み、マスタと照らして下書きにする。
 // マスタにないコード・範囲の外の数は、失敗にせず null にして「確かめてほしい項目」に入れる。
 // JSON として読めないときだけエラー（→ 502）。
-func parseDraft(raw string, m item.Masters) (Draft, error) {
+func parseDraft(raw string, m item.Masters, hint *DraftHint) (Draft, error) {
 	var out aiOutput
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return Draft{}, fmt.Errorf("parse gemini json: %w", err)
 	}
-	return validateDraft(out, m), nil
+	d := validateDraft(out, m)
+	// 写真では、タグが見えて「high」と言えないサイズ表記は使わない（動画は出品者が話したサイズ（medium）も使うので、ここだけ）
+	if d.SizeLabel != nil && d.Confidence["sizeLabel"] != "high" {
+		dropUnsupportedSize(&d, *d.SizeLabel)
+		d.SizeLabel = nil
+		d.CheckFields = withoutField(d.CheckFields, "sizeLabel")
+	}
+	applyHint(&d, hint)
+	return d, nil
 }
 
 // validateDraft は Gemini の答えをマスタと出品のルールに合わせる。
@@ -235,8 +249,15 @@ func validateDraft(out aiOutput, m item.Masters) Draft {
 		check["materialCode"] = true
 	}
 
+	brandUnsupported := false
 	if b := cleanText(out.Brand, maxBrandLength, false); b != "" {
-		d.Brand = &b
+		if cleanText(out.BrandEvidence, 60, false) == "" {
+			// ロゴ・タグなどの根拠がないブランドは、AI の思い込みとして使わない（タイトル・説明文からも取り除く）
+			dropUnsupportedBrand(&d, b)
+			brandUnsupported = true
+		} else {
+			d.Brand = &b
+		}
 	}
 	if s := cleanText(out.SizeLabel, maxSizeLabelLength, false); s != "" {
 		d.SizeLabel = &s
@@ -281,6 +302,12 @@ func validateDraft(out aiOutput, m item.Masters) Draft {
 			!(k == "fitHeight" && d.FitHeight == nil) {
 			check[k] = true
 		}
+	}
+
+	if brandUnsupported {
+		d.Confidence["brand"] = "low"
+	} else if d.Brand != nil && d.Confidence["brand"] != "high" {
+		check["brand"] = true // 根拠はあるが自信が高くないブランドは、確かめてもらう
 	}
 
 	d.CheckFields = []string{}

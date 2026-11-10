@@ -30,7 +30,7 @@ func TestDraftFromPhotosSuccess(t *testing.T) {
 		photos = append(photos, e.catalog.add(e.alice, item.MediaPhoto, "uploaded"))
 	}
 
-	res, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(photos...))
+	res, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(photos...), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestDraftFromPhotosInputErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := e.uc.DraftFromPhotos(context.Background(), tt.uid, tt.mediaIDs)
+			_, err := e.uc.DraftFromPhotos(context.Background(), tt.uid, tt.mediaIDs, nil)
 			var verr *ValidationError
 			switch {
 			case tt.wantErr != nil && !errors.Is(err, tt.wantErr):
@@ -124,7 +124,7 @@ func TestDraftFromPhotosInputErrors(t *testing.T) {
 func TestDraftFromPhotosRateLimit(t *testing.T) {
 	e := newTestEnv()
 	e.repo.recent = rateLimitPerHour
-	_, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(e.catalog.add(e.alice, item.MediaPhoto, "uploaded")))
+	_, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(e.catalog.add(e.alice, item.MediaPhoto, "uploaded")), nil)
 	if !errors.Is(err, ErrRateLimited) || len(e.repo.starts) != 0 {
 		t.Errorf("got %v (jobs=%d)", err, len(e.repo.starts))
 	}
@@ -139,7 +139,7 @@ func TestDraftFromPhotosGeminiFailureIsRecorded(t *testing.T) {
 			e := newTestEnv()
 			e.gen = gen
 			e.uc.gen = gen
-			_, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(e.catalog.add(e.alice, item.MediaPhoto, "uploaded")))
+			_, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(e.catalog.add(e.alice, item.MediaPhoto, "uploaded")), nil)
 			if !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("got %v, want ErrUnavailable", err)
 			}
@@ -158,7 +158,7 @@ func TestDraftFromPhotosGeminiFailureIsRecorded(t *testing.T) {
 func TestDraftFromPhotosWithoutGemini(t *testing.T) {
 	e := newTestEnv()
 	e.uc.gen = nil // GOOGLE_CLOUD_PROJECT がない設定
-	_, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(e.catalog.add(e.alice, item.MediaPhoto, "uploaded")))
+	_, err := e.uc.DraftFromPhotos(context.Background(), "uid-alice", ids(e.catalog.add(e.alice, item.MediaPhoto, "uploaded")), nil)
 	if !errors.Is(err, ErrUnavailable) {
 		t.Errorf("got %v, want ErrUnavailable", err)
 	}

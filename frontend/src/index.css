@@ -7021,6 +7021,11 @@ body:has(.sticky-bar) .celebrate {
   padding-right: 12px;
   background: var(--soft);
 }
+/* 自信が高くないブランド・サイズ（出品フォームの .ai-check と同じ黄色） */
+.dc-chip.ro.warn {
+  background: var(--warn-soft);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
 .dc-chip.seg {
   width: 100%;
   padding-right: 8px;

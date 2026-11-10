@@ -63,7 +63,8 @@ func NewUsecase(repo Repository, users UserDirectory, catalog Catalog, store Obj
 //  2. 使いすぎ防止（1 人 1 時間 30 回まで）
 //  3. 先頭の 4 枚を読み、ai_jobs に「実行中」で記録してから Gemini を呼ぶ
 //  4. 答えをマスタと照らして下書きにし、ai_jobs に結果（トークン数・かかった時間も）を書く
-func (u *Usecase) DraftFromPhotos(ctx context.Context, uid string, rawIDs []string) (DraftResult, error) {
+func (u *Usecase) DraftFromPhotos(ctx context.Context, uid string, rawIDs []string, hint *DraftHint) (DraftResult, error) {
+	hint = hint.normalize()
 	ids, err := parseDraftMediaIDs(rawIDs)
 	if err != nil {
 		return DraftResult{}, err
@@ -111,17 +112,18 @@ func (u *Usecase) DraftFromPhotos(ctx context.Context, uid string, rawIDs []stri
 		"mediaIds":     ids,
 		"usedMediaIds": usedIDs,
 		"storagePaths": pathsOf(used),
+		"hint":         hint,
 	})
 	out, err := u.runDraft(ctx, draftCall{
 		userID: userID, jobType: JobListingDraftPhoto, promptVersion: promptVersion, input: input,
 		req: gemini.Request{
 			System: systemPrompt,
-			Prompt: buildPrompt(masters, len(images)),
+			Prompt: buildPrompt(masters, len(images), hint),
 			Images: images,
 			Schema: draftSchema(masters),
 		},
 		parse: func(raw string) (Draft, string, error) {
-			d, err := parseDraft(raw, masters)
+			d, err := parseDraft(raw, masters, hint)
 			return d, "", err
 		},
 	})
