@@ -2212,6 +2212,16 @@ dl {
   cursor: pointer;
   white-space: nowrap;
 }
+/* 長い条件（色／カテゴリ／身長／対象）は、画面の右端を越えないように折り返す */
+.chip.wrap {
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.4;
+}
 .chip:disabled {
   background: var(--disabled-bg);
   color: var(--disabled-ink);

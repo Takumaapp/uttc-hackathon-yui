@@ -30,7 +30,7 @@ import {
 import { genderTargetLabels, swatch, yen } from '../lib/labels'
 import { useMasters, type Masters } from '../lib/masters'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
-import { fetchWatch, removeWatch, saveWatch } from '../lib/watch'
+import { fetchWatch, removeWatch, saveWatch, type Watch } from '../lib/watch'
 import { showToast } from '../lib/toast'
 import type { AIDraft, GenderTarget, Me, PriceInsight } from '../lib/types'
 
@@ -61,6 +61,8 @@ export function DemandCheckScreen() {
   const { id: watchRouteId } = useParams()
   const [watchedId, setWatchedId] = useState<string | null>(null)
   const [watchBusy, setWatchBusy] = useState(false)
+  // 見張りカードと同じ「増減」の言葉にそろえるための、保存してある見張りの様子（サーバーの trend / justStarted。条件を直したら捨てる）
+  const [watchTrend, setWatchTrend] = useState<Pick<Watch, 'trend' | 'justStarted'> | null>(null)
   // 見せている写真のプレビュー URL。出品フォームに渡したあとは、フォームが片付ける
   const preview = useRef<string | null>(null)
   const handedOver = useRef(false)
@@ -85,6 +87,7 @@ export function DemandCheckScreen() {
         }
         setCond({ category: w.category.code, color: w.color?.code ?? '', gender: w.genderTarget, height: w.heightCenter })
         setWatchedId(w.id)
+        setWatchTrend({ trend: w.trend, justStarted: w.justStarted })
         setPhase({ s: 'result', previewUrl: w.photoUrl, mediaId: w.mediaId, jobId: '', draft: null })
       },
       () => alive && setPhase({ s: 'error', message: 'この見張りは見つかりませんでした。' }),
@@ -98,6 +101,7 @@ export function DemandCheckScreen() {
     setFromProfile((p) => fromProfileAfter(p, cond, c, me))
     setCond(c)
     setWatchedId(null)
+    setWatchTrend(null)
     setAiCond(null)
   }
 
@@ -124,10 +128,12 @@ export function DemandCheckScreen() {
       if (watchedId) {
         await removeWatch(watchedId)
         setWatchedId(null)
+        setWatchTrend(null)
         showToast('見張りをやめました')
       } else {
         const w = await saveWatch({ mediaId: phase.mediaId, cond, title: phase.draft?.title })
         setWatchedId(w.id)
+        setWatchTrend({ trend: w.trend, justStarted: w.justStarted })
         showToast('見張りを始めました。探している人が増えたら知らせます')
       }
     } catch (err) {
@@ -220,6 +226,7 @@ export function DemandCheckScreen() {
           autoSwitchable={!autoSwitched && phase.draft != null}
           onAutoSwitch={switchToProfile}
           watched={watchedId != null}
+          watchTrend={watchedId != null ? watchTrend : null}
           watchBusy={watchBusy}
           onWatch={() => void toggleWatch()}
           onSell={() => {
@@ -300,13 +307,15 @@ type ResultProps = {
   autoSwitchable: boolean
   onAutoSwitch: (c: CheckCondition) => void
   watched: boolean
+  /** 見張り中のとき、その見張りの増減（見張りカードと同じ言葉にする）。null なら画面のその場の数え方 */
+  watchTrend: Pick<Watch, 'trend' | 'justStarted'> | null
   watchBusy: boolean
   onWatch: () => void
   onSell: () => void
   onAgain: () => void
 }
 
-function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackToAi, autoSwitchable, onAutoSwitch, watched, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
+function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackToAi, autoSwitchable, onAutoSwitch, watched, watchTrend, watchBusy, onWatch, onSell, onAgain }: ResultProps) {
   const { draft } = phase
   // 条件を直すたびに少し待って（0.4 秒）数え直す。前の答えは次の答えが来るまで薄くして残す
   const key = insightQuery(cond)
@@ -370,7 +379,9 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
   const data = res?.data ?? null
   const failed = fresh && res?.data == null
   const head = data ? headlineOf(data) : null
-  const trend = data?.outlook.available ? data.outlook.trend : undefined
+  // 見張り中の服は、見張りカードと同じきまり（始めて 1 日たつまでは「見張り始めたばかり」・増減は見張りの trend）で言う
+  const justStarted = watchTrend?.justStarted === true
+  const trend = watchTrend ? (watchTrend.trend ?? undefined) : data?.outlook.available ? data.outlook.trend : undefined
   // 少数・0 人のときは、人数のわかる数字（予算・見通し）は出さない（サーバーも出さない）
   const budget = head?.kind === 'count' ? data!.budget.center : null
   const rivalPrice = data?.rivals.priceMedian ?? null
@@ -378,7 +389,7 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
   // 市場のデータが何もないときだけ、AI が写真から推定した値を「推定」と断って出す
   const marketPrice = rivalPrice ?? (budget == null ? draft?.suggestedPrice ?? null : null)
   const marketLabel = rivalPrice != null ? '似た出品の中央値' : 'AIが写真から推定（相場データなし）'
-  const showFacts = head != null && (trend != null || (marketPrice != null && marketPrice > 0) || (data?.rivals.count ?? 0) > 0)
+  const showFacts = head != null && (trend != null || justStarted || (marketPrice != null && marketPrice > 0) || (data?.rivals.count ?? 0) > 0)
 
   return (
     <>
@@ -457,6 +468,13 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
 
       {showFacts && (
         <section className="dc-facts" aria-label="まわりの様子">
+          {justStarted && (
+            <div className="dc-fact">
+              <span className="dc-fact-k">売りどき</span>
+              <b className="dc-fact-v flat">見張り始めたばかり</b>
+              <span className="dc-fact-s">増減は、あすからお知らせします</span>
+            </div>
+          )}
           {trend && (
             <div className="dc-fact">
               <span className="dc-fact-k">売りどき</span>

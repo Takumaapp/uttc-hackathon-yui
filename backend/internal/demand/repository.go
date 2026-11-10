@@ -56,6 +56,7 @@ func (r *PostgresRepository) SnapshotGenres(ctx context.Context, at time.Time, f
 		genres = append(genres, Genre{
 			Rank:             int(row.Rank),
 			PreviousRank:     intPtr(row.PreviousRank),
+			PreviousPeople:   intPtr(row.PreviousPeopleCount),
 			CategoryCode:     row.CategoryCode,
 			CategoryName:     row.CategoryName,
 			ColorCode:        row.ColorCode,

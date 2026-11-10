@@ -187,3 +187,7 @@ func TestInsightDB(t *testing.T) {
 		t.Fatalf("other overview = %+v, %v", ov2, err)
 	}
 }
+
+func (f fakeSeekers) GenreWeekCountsForItems(_ context.Context, _ []uuid.UUID) (map[uuid.UUID]demand.GenreWeek, error) {
+	return map[uuid.UUID]demand.GenreWeek{}, nil
+}

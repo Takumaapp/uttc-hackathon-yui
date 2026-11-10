@@ -180,7 +180,10 @@ export function ItemDetailScreen() {
             )}
           </p>
         )}
-        <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
+        {/* 取り下げ（非公開）・停止中の商品には「探している人」の札を出さない（買える状態でない商品に人気の札が付くと食い違うため。人数は出品の分析で見られる） */}
+        {(item.status === 'listed' || item.status === 'sold') && (
+          <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
+        )}
         <h2 className="item-title">{item.title}</h2>
         {item.inherited && (
           <span className="inherited-badge" title="このアプリで買った人が、もう一度出品した服です">

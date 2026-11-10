@@ -879,6 +879,65 @@ func (q *Queries) ListDemandIndexDaily(ctx context.Context) ([]ListDemandIndexDa
 	return items, nil
 }
 
+const listItemGenreWeekCounts = `-- name: ListItemGenreWeekCounts :many
+SELECT
+    i.id AS item_id,
+    cur.people_count AS people_now,
+    COALESCE(prev.people_count, 0)::integer AS people_before
+FROM items i
+JOIN demand_snapshots cur
+  ON cur.snapshot_at = $1::timestamptz
+ AND cur.category_code = i.category_code
+ AND cur.color_code    IS NOT DISTINCT FROM i.color_code
+ AND cur.gender_target IS NOT DISTINCT FROM i.gender_target
+ AND cur.height_bucket IS NOT DISTINCT FROM
+     CASE WHEN i.fit_height_min IS NULL THEN NULL
+          ELSE height_bucket(((i.fit_height_min + i.fit_height_max) / 2)::integer) END
+LEFT JOIN demand_snapshots prev
+  ON prev.snapshot_at = $2::timestamptz
+ AND prev.category_code = cur.category_code
+ AND prev.color_code    IS NOT DISTINCT FROM cur.color_code
+ AND prev.height_bucket IS NOT DISTINCT FROM cur.height_bucket
+ AND prev.gender_target IS NOT DISTINCT FROM cur.gender_target
+WHERE i.id = ANY ($3::uuid[])
+`
+
+type ListItemGenreWeekCountsParams struct {
+	LatestAt time.Time
+	BaseAt   time.Time
+	ItemIds  []uuid.UUID
+}
+
+type ListItemGenreWeekCountsRow struct {
+	ItemID       uuid.UUID
+	PeopleNow    int32
+	PeopleBefore int32
+}
+
+// 商品の条件（カテゴリ・色・身長のまとまり・対象）にぴったり合うジャンル（ランキングの 1 行）の、
+// いまの集計回と 7 日前ごろの集計回の人数。ホット・ホームのランキングと「1 週間前」の数字をそろえるため、
+// 出品の分析画面もここから同じ数字をもらう（正確な人数。外に出す前に 3 人未満を「少数」にするのは呼び出し側）。
+// いまの回にその行がない商品は返さない（呼び出し側が、その場の数え方にもどす）。前の回にその行がなければ 0 人。
+func (q *Queries) ListItemGenreWeekCounts(ctx context.Context, arg ListItemGenreWeekCountsParams) ([]ListItemGenreWeekCountsRow, error) {
+	rows, err := q.db.Query(ctx, listItemGenreWeekCounts, arg.LatestAt, arg.BaseAt, arg.ItemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemGenreWeekCountsRow
+	for rows.Next() {
+		var i ListItemGenreWeekCountsRow
+		if err := rows.Scan(&i.ItemID, &i.PeopleNow, &i.PeopleBefore); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveGenres = `-- name: ListLiveGenres :many
 WITH breakdown AS (
     SELECT
@@ -1278,6 +1337,7 @@ WITH previous AS (
 SELECT
     s.rank,
     prev.rank        AS previous_rank,
+    prev.people_count AS previous_people_count, -- 前の回の人数（順位を人数順に付け直すため。外には出さない）
     s.category_code,
     c.name_ja        AS category_name,
     s.color_code,
@@ -1316,18 +1376,19 @@ type ListSnapshotGenresParams struct {
 }
 
 type ListSnapshotGenresRow struct {
-	Rank              int32
-	PreviousRank      *int32
-	CategoryCode      string
-	CategoryName      string
-	ColorCode         *string
-	ColorName         *string
-	HeightBucket      *int16
-	GenderTarget      *string
-	PeopleCount       int32
-	BudgetMedian      *int32
-	ConditionMinMode  *int16
-	MaterialBreakdown []byte
+	Rank                int32
+	PreviousRank        *int32
+	PreviousPeopleCount *int32
+	CategoryCode        string
+	CategoryName        string
+	ColorCode           *string
+	ColorName           *string
+	HeightBucket        *int16
+	GenderTarget        *string
+	PeopleCount         int32
+	BudgetMedian        *int32
+	ConditionMinMode    *int16
+	MaterialBreakdown   []byte
 }
 
 // 指定した集計回のランキング（GET /api/demand/rankings）。
@@ -1351,6 +1412,7 @@ func (q *Queries) ListSnapshotGenres(ctx context.Context, arg ListSnapshotGenres
 		if err := rows.Scan(
 			&i.Rank,
 			&i.PreviousRank,
+			&i.PreviousPeopleCount,
 			&i.CategoryCode,
 			&i.CategoryName,
 			&i.ColorCode,

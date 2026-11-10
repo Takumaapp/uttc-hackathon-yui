@@ -294,3 +294,35 @@ func (r *PostgresRepository) CountSeekersForOwnedItems(ctx context.Context, ids 
 func (r *PostgresRepository) SeekerIDsForItem(ctx context.Context, itemID uuid.UUID) ([]uuid.UUID, error) {
 	return r.q.ListSeekerIDsForItem(ctx, itemID)
 }
+
+// GenreWeek は、商品の条件にぴったり合うジャンル（ランキングの 1 行）の、いまと 7 日前ごろの正確な人数。
+type GenreWeek struct{ Now, Before int }
+
+// GenreWeekCountsForItems は、ホット・ホーム・ランキング API が使う「集計回（スナップショット）」から、
+// 商品ごとの GenreWeek を返す。出品の分析画面の「1 週間前」を、ランキングと同じ数字にするための 1 か所。
+// 集計回が足りない（まだ 1 回もない・7 日前ごろの回がない）ときや、商品に合うジャンルの行がないときは map に入らない
+// （呼び出し側が、その場の数え方（CountSeekersForItems / Before）にもどす）。
+func (r *PostgresRepository) GenreWeekCountsForItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]GenreWeek, error) {
+	out := make(map[uuid.UUID]GenreWeek, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	latest, found, err := r.LatestSnapshotAt(ctx)
+	if err != nil || !found {
+		return out, err
+	}
+	b := growthBases[GrowthBaseWeek] // ランキングの「1 週間前」と同じ回の探し方
+	target := latest.Add(-b.ago)
+	base, found, err := r.SnapshotNear(ctx, target, target.Add(-b.tolerance), target.Add(b.tolerance))
+	if err != nil || !found {
+		return out, err
+	}
+	rows, err := r.q.ListItemGenreWeekCounts(ctx, demanddb.ListItemGenreWeekCountsParams{LatestAt: latest, BaseAt: base, ItemIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ItemID] = GenreWeek{Now: int(row.PeopleNow), Before: int(row.PeopleBefore)}
+	}
+	return out, nil
+}

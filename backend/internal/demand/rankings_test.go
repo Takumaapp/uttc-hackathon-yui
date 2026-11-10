@@ -121,18 +121,18 @@ func TestRankingsGrowth(t *testing.T) {
 	if got.BaseSnapshotAt == nil {
 		t.Fatal("baseSnapshotAt should be set")
 	}
-	// 少数（ワンピース 2 人）は急上昇に出さない。knit は前の回になかった → isNew で伸び率がいちばん大きい
+	// 少数（ワンピース 2 人）は急上昇に出さない。knit は前の回になかった（isNew）が、% のある行より後ろに並べる
 	codes := []string{}
 	for _, it := range got.Items {
 		codes = append(codes, it.Category.Code)
 	}
-	if strings.Join(codes, ",") != "knit,down_jacket,jacket" {
+	if strings.Join(codes, ",") != "down_jacket,jacket,knit" {
 		t.Fatalf("growth order = %v", codes)
 	}
-	if !got.Items[0].Growth.IsNew || got.Items[0].Growth.Percent != nil || *got.Items[0].GrowthRank != 1 {
-		t.Errorf("knit: %+v", got.Items[0].Growth)
+	if !got.Items[2].Growth.IsNew || got.Items[2].Growth.Percent != nil || *got.Items[2].GrowthRank != 3 {
+		t.Errorf("knit: %+v", got.Items[2].Growth)
 	}
-	if p := got.Items[1].Growth.Percent; p == nil || *p != 133 {
+	if p := got.Items[0].Growth.Percent; p == nil || *p != 133 {
 		t.Errorf("down_jacket percent = %v", p)
 	}
 
@@ -176,5 +176,63 @@ func TestLikelyItemsNeedsHeight(t *testing.T) {
 	}
 	if got.Reason == nil || *got.Reason != "HEIGHT_NOT_SET" || len(got.Items) != 0 || got.Items == nil {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// 人気順は、画面に出る人数の多い順（少数は最後）。集計回の順位（score 順）のままだと、5 位が 11 人で 3・4 位が 9 人になっていた。
+func TestRankByPeopleMatchesCaption(t *testing.T) {
+	gs := []Genre{
+		genre(1, "a", "", 0, "", 19),
+		genre(2, "b", "", 0, "", 2), // 少数なのに集計回では 2 位
+		genre(3, "c", "", 0, "", 9),
+		genre(4, "d", "", 0, "", 11),
+		genre(5, "e", "", 0, "", 9),
+	}
+	rankByPeople(gs)
+	var order []string
+	for i, g := range gs {
+		order = append(order, g.CategoryCode)
+		if g.Rank != i+1 {
+			t.Errorf("rank of %s = %d, want %d", g.CategoryCode, g.Rank, i+1)
+		}
+	}
+	if strings.Join(order, ",") != "a,d,c,e,b" {
+		t.Fatalf("order = %v", order)
+	}
+}
+
+// 前回の順位も同じ並べ方で付け直す。前の回にない行は前回の順位なし。
+func TestRankByPeoplePreviousRank(t *testing.T) {
+	a, b, c := genre(1, "a", "", 0, "", 10), genre(2, "b", "", 0, "", 8), genre(3, "c", "", 0, "", 6)
+	a.PreviousPeople, a.PreviousRank = ptr(4), ptr(1) // 前は b より少なかった
+	b.PreviousPeople, b.PreviousRank = ptr(7), ptr(2)
+	c.PreviousRank = ptr(3) // 前の回の人数がわからない行は動きを言わない
+	gs := []Genre{a, b, c}
+	rankByPeople(gs)
+	if gs[0].PreviousRank == nil || *gs[0].PreviousRank != 2 || gs[1].PreviousRank == nil || *gs[1].PreviousRank != 1 {
+		t.Errorf("previous ranks = %v / %v, want 2 / 1", gs[0].PreviousRank, gs[1].PreviousRank)
+	}
+	if gs[2].PreviousRank != nil {
+		t.Errorf("c: previousRank = %v, want nil", *gs[2].PreviousRank)
+	}
+}
+
+// NEW の行には順位の動き（previousRank）を付けない。急上昇では % のある行を NEW より先に並べる。
+func TestRankingsNewHasNoRankMoveAndComesAfterPercent(t *testing.T) {
+	repo, uc := rankingEnv()
+	// knit は前の回に少数（2 人）でいた → NEW。24 時間前の順位は付いている
+	for i := range repo.snapshot {
+		if repo.snapshot[i].CategoryCode == "knit" {
+			repo.snapshot[i].PreviousRank, repo.snapshot[i].PreviousPeople = ptr(9), ptr(2)
+		}
+	}
+	got, err := uc.Rankings(context.Background(), "", RankingFilter{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range got.Items {
+		if it.Growth != nil && it.Growth.IsNew && it.PreviousRank != nil {
+			t.Errorf("%s: NEW must not have previousRank (%d)", it.Category.Code, *it.PreviousRank)
+		}
 	}
 }

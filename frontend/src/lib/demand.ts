@@ -47,7 +47,7 @@ export function materialLine(g: DemandGenre): string | null {
 
 /** 前回の順位からの動き（順位の数字の下に ▲5 / ▼2 / →。前回がランク外の NEW は伸びのバッジと重なるので出さない） */
 export function rankMove(g: DemandGenre): { cls: 'up' | 'down' | 'flat'; text: string; aria: string } | null {
-  if (g.previousRank == null) return null
+  if (g.previousRank == null || g.growth?.isNew) return null // NEW には順位の動きを出さない（サーバーも付けないが、念のため）
   const d = g.previousRank - g.rank
   if (d > 0) return { cls: 'up', text: `▲${d}`, aria: `前回の${g.previousRank}位から${d}つ上がりました` }
   if (d < 0) return { cls: 'down', text: `▼${-d}`, aria: `前回の${g.previousRank}位から${-d}つ下がりました` }
