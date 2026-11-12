@@ -57,7 +57,8 @@ export function ResaleCard({ item }: { item: ItemDetail }) {
       </p>
       {diff != null && item.price != null && (
         <p className="resale-diff">
-          {yen(item.price)} で買って {yen(resale)} 前後で売れれば、差は約 {yen(diff)}
+          <span className="resale-diff-row">{yen(item.price)} で買って {yen(resale)} 前後で売れれば、</span>
+          <span className="resale-diff-row">実質 約 <b>{yen(diff)}</b> で着られる計算です</span>
         </p>
       )}
       <p className="resale-note">目安です。服の状態や時期で変わります。送料・手数料はふくみません。</p>

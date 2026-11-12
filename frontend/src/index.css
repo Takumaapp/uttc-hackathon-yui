@@ -7571,6 +7571,14 @@ body:has(.sticky-bar) .celebrate {
   font-size: var(--fs-s);
   color: var(--ink-2);
 }
+/* 「差」の行は 2 行に分けて、金額が行の頭に 1 つだけ落ちないようにする */
+.resale-diff-row {
+  display: block;
+}
+.resale-diff b {
+  color: var(--ink);
+  white-space: nowrap;
+}
 .resale-note {
   margin: 0;
   font-size: var(--fs-2xs);
