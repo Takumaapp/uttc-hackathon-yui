@@ -19,6 +19,7 @@ import { PickupPromoCard } from '../components/PickupPromoCard'
 import { PriceHintCard } from '../components/PriceHintCard'
 import { ReceivedOffers } from '../components/ReceivedOffers'
 import { SeekerOfferPanel } from '../components/SeekerOffers'
+import { ResaleCard } from '../components/ResaleCard'
 import { ReactionButtons } from '../components/ReactionButtons'
 import { api, ApiError } from '../lib/api'
 import { celebrateOnce } from '../lib/celebrate'
@@ -209,6 +210,9 @@ export function ItemDetailScreen() {
           </div>
         )}
       </section>
+
+      {/* 着なくなったら：買う人に、同じ条件を探している人の数と売るときの目安を見せる（出品中だけ。3 人未満なら出ない） */}
+      {!item.isMine && item.status === 'listed' && <ResaleCard key={`resale-${item.id}`} item={item} />}
 
       {/* 値下げ交渉：出品者には届いた交渉（承認・お断り）、買い手には自分の提案の状態 */}
       {item.isMine && item.status === 'listed' && <ReceivedOffers itemId={item.id} hideWhenEmpty heading="届いた交渉" />}
