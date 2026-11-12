@@ -7526,3 +7526,62 @@ body:has(.sticky-bar) .celebrate {
   margin-left: auto;
   font-weight: 700;
 }
+
+/* 商品詳細の「着なくなったら」（ResaleCard。買う人向けの売るときの目安） */
+.resale-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px var(--sp-4);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--hot);
+  border-radius: var(--r-l);
+  background: var(--soft);
+}
+.resale-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: 700;
+}
+.resale-title svg {
+  flex: none;
+  color: var(--hot-ink);
+}
+.resale-line {
+  margin: 0;
+  font-size: var(--fs-m);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.resale-num {
+  font-family: var(--font-num);
+  font-size: var(--fs-l);
+  color: var(--ink);
+}
+.resale-sub {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.resale-diff {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+/* 「差」の行は 2 行に分けて、金額が行の頭に 1 つだけ落ちないようにする */
+.resale-diff-row {
+  display: block;
+}
+.resale-diff b {
+  color: var(--ink);
+  white-space: nowrap;
+}
+.resale-note {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+  color: var(--ink-3);
+}
