@@ -30,9 +30,10 @@ type Config struct {
 	// AI（Vertex AI の Gemini）。GoogleCloudProject が空なら AI を使わずに起動し、AI の API は 502 を返す
 	// （AI を使わない作業なら、gcloud の準備なしで手元で動かせるように）。
 	GoogleCloudProject     string // GCP のプロジェクト ID
-	GoogleCloudLocation    string // Vertex AI のリージョン（既定 asia-northeast1）
+	GoogleCloudLocation    string // GCP のリージョン（既定 asia-northeast1）
+	GeminiLocation         string // Gemini を最初に呼ぶリージョン（既定 global。2026-11-14 に東京が 20 秒固まって 500 を返し続けたため）
 	GeminiModel            string // 使うモデル（既定 DefaultGeminiModel）
-	GeminiFallbackLocation string // やり直し用のリージョン（既定 global。空ならやり直しも同じリージョン）
+	GeminiFallbackLocation string // やり直し用のリージョン（既定 asia-northeast1。空ならやり直しも同じリージョン）
 
 	// 内部ジョブ（Cloud Scheduler から呼ぶ API）を呼んでよい相手。空なら手元では誰でも呼べ、Cloud Run の上では全部断る
 	JobAudience     string // Cloud Scheduler が付ける ID トークンの宛先（このサーバーの URL）
@@ -67,7 +68,8 @@ func Load() (Config, error) {
 		GoogleCloudProject:     os.Getenv("GOOGLE_CLOUD_PROJECT"),
 		GoogleCloudLocation:    getEnv("GOOGLE_CLOUD_LOCATION", "asia-northeast1"),
 		GeminiModel:            getEnv("GEMINI_MODEL", DefaultGeminiModel),
-		GeminiFallbackLocation: lookupEnv("GEMINI_FALLBACK_LOCATION", "global"),
+		GeminiLocation:         getEnv("GEMINI_LOCATION", "global"),
+		GeminiFallbackLocation: lookupEnv("GEMINI_FALLBACK_LOCATION", "asia-northeast1"),
 
 		JobAudience:     os.Getenv("JOB_AUDIENCE"),
 		JobInvokerEmail: os.Getenv("JOB_INVOKER_EMAIL"),
