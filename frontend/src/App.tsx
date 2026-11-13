@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/AppLayout'
 import { LazyFallback } from './components/LazyFallback'
+import { SkeletonScreen } from './components/Skeleton'
 import { lazyScreen } from './lib/lazyScreen'
 import type { Me } from './lib/types'
 import { hasSeenIntro, markIntroSeen } from './lib/intro'
@@ -44,9 +45,10 @@ export default function App() {
 
   switch (state.status) {
     case 'loading':
+      // 文字だけの「読み込み中…」ではなく、index.html の枠と同じ形のスケルトンを出す
       return (
-        <main className="screen center" aria-busy="true">
-          <p className="muted">読み込み中…</p>
+        <main className="screen">
+          <SkeletonScreen />
         </main>
       )
     case 'signedOut':

@@ -186,7 +186,7 @@ function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boo
           {g.matchesMe && <span className="you-chip">あなたに合う</span>}
         </span>
         {/* 需要の見た目はホームと同じ丸い札にそろえる（オーナー決定 2026-11-01） */}
-        <DemandTag showFew label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" />
+        <DemandTag showFew label={g.peopleLabel} hint="過去30日にこの条件を探している人の数（名前は出ません）" />
         <span className="rank-meta">
           予算の中心{' '}
           {g.budgetCenter != null ? yen(g.budgetCenter) : '—'}

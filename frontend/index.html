@@ -22,9 +22,45 @@
     <noscript>
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@700;900&family=Space+Grotesk:wght@500;700&display=swap" />
     </noscript>
+    <!-- 最初の表示の前の「枠だけ」の画面（アプリの JS が読み込まれるまでの白い画面をなくす）。
+         #root の中身は React が起動すると置き換えるので、ここは消える。CSS は index.css が届く前でも効くようここに書く。 -->
+    <style>
+      :root { color-scheme: light dark; --s-bg: #eef1f6; --s-app: #ffffff; --s-ink: #13203f; --s-ink3: #56607a; --s-line: #e3e7ef; --s-ph: #eef1f6; }
+      @media (prefers-color-scheme: dark) {
+        :root { --s-bg: #070e22; --s-app: #0b1530; --s-ink: #eef2fb; --s-ink3: #9aa6c4; --s-line: #24345f; --s-ph: #1a2850; }
+      }
+      html, body { margin: 0; background: var(--s-bg); }
+      #root { max-width: 430px; min-height: 100dvh; margin: 0 auto; background: var(--s-app); }
+      .shell { padding: 32px 16px 96px; display: flex; flex-direction: column; gap: 20px; font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif; color: var(--s-ink); }
+      .shell-brand { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+      .shell-name { font-weight: 700; font-size: 22px; line-height: 1.15; letter-spacing: -0.01em; }
+      .shell-sub { display: block; font-weight: 500; font-size: 12px; color: var(--s-ink3); }
+      .shell-sk { display: block; border-radius: 12px; background: linear-gradient(90deg, var(--s-ph) 25%, var(--s-line) 50%, var(--s-ph) 75%); background-size: 200% 100%; animation: shell-sh 1.4s linear infinite; }
+      @keyframes shell-sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+      .shell-tabs { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 430px; height: 64px; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; justify-items: center; background: var(--s-app); border-top: 1px solid var(--s-line); }
+      .shell-tabs i { display: block; width: 24px; height: 24px; border-radius: 8px; background: var(--s-line); }
+      .shell-tabs i:nth-child(3) { width: 42px; height: 30px; background: var(--s-ink); opacity: 0.85; }
+      @media (prefers-reduced-motion: reduce) { .shell-sk { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="shell" aria-hidden="true">
+        <div class="shell-brand">
+          <svg width="34" height="34" viewBox="0 0 40 40" focusable="false">
+            <rect width="40" height="40" rx="11" fill="#13203F" />
+            <path d="M9.5 12 L9.5 30.5 L31 30.5" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M14 8.5 L18.5 21.5 L23 14 L27 21.5 L31 6.5" fill="none" stroke="#3DDC97" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="31" cy="6.5" r="3" fill="#3DDC97" />
+          </svg>
+          <span class="shell-name">WantLink<span class="shell-sub">需要が見えるフリマ</span></span>
+        </div>
+        <span class="shell-sk" style="height: 44px"></span>
+        <span class="shell-sk" style="height: 150px"></span>
+        <span class="shell-sk" style="height: 150px"></span>
+      </div>
+      <div class="shell-tabs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

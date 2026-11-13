@@ -144,7 +144,7 @@ export function DemandMap({ dim, gender, onChange }: Props) {
             <span className="dmap-short">品薄</span>
           </div>
           <p className="note">
-            数字は過去30日にこの条件で探した人の数です（同じ人は1人。見ただけの人は数えません）。3人未満は「少数」と表示します。
+            数字は過去30日にこの条件を探している人の数です（同じ人は1人。見ただけの人は数えません）。3人未満は「少数」と表示します。
             「品薄」は、探している人が3人以上で、出品中の数＋1の2倍以上いる条件です。
           </p>
         </>
@@ -238,7 +238,7 @@ function CellSheet({ picked, dim, gender, onClose }: { picked: Picked; dim: Dema
               </div>
             )}
           </div>
-          <p className="note">過去30日にこの条件で探した人の数です（名前は出ません。3人未満は「少数」）。</p>
+          <p className="note">過去30日にこの条件を探している人の数です（名前は出ません。3人未満は「少数」）。</p>
         </div>
         <div className="sheet-foot">
           <Link to={sellPathFor(cond, title)} className="btn primary grow">

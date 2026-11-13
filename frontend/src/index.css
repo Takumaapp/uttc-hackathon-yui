@@ -38,7 +38,7 @@
   --r-pill: 999px; /* ボタン・チップ・需要の札 */
 
   /* 文字の大きさ（この 8 段だけを使う） */
-  --fs-2xs: 11px; /* 写真の上の札・小さな注記 */
+  --fs-2xs: 12px; /* 写真の上の札・小さな注記（読めるように 12px が下限） */
   --fs-xs: 12px; /* 需要の札・グラフの目盛り */
   --fs-s: 13px; /* 補足・ラベル */
   --fs-m: 14px; /* 一覧の本文 */
@@ -46,6 +46,11 @@
   --fs-l: 18px; /* 区切りの見出し */
   --fs-xl: 22px; /* 画面の見出し */
   --fs-num: 30px; /* 需要の大きな数字 */
+  /* 見出しの段（画面の見出し h1 → 区切りの見出し h2 → カードの見出し h3。商品名・導入の大見出しは --fs-title） */
+  --fs-h1: 22px;
+  --fs-title: 20px;
+  --fs-h2: 17px;
+  --fs-h3: 15px;
 
   /* 余白（4 の倍数） */
   --sp-1: 4px;
@@ -228,8 +233,8 @@ p {
 .brand h1,
 .page-head h1 {
   font-family: var(--font-display);
-  font-weight: 700;
-  font-size: var(--fs-xl);
+  font-weight: 800;
+  font-size: var(--fs-h1);
   line-height: 1.35;
 }
 
@@ -488,7 +493,7 @@ textarea[aria-invalid='true'] {
 }
 .sec-h {
   font-family: var(--font-display);
-  font-size: var(--fs-l);
+  font-size: var(--fs-h2);
   font-weight: 700;
 }
 
@@ -509,8 +514,8 @@ textarea[aria-invalid='true'] {
 }
 .topbar h1 {
   font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 700;
+  font-size: var(--fs-h1);
+  font-weight: 800;
 }
 .icon-btn {
   width: 44px;
@@ -665,7 +670,11 @@ textarea[aria-invalid='true'] {
 }
 
 /* 条件の名前（「ブラック／ジャケット／…」）：言葉の途中では切らず、「／」のところだけで折り返す（components/CondText.tsx） */
+.cond-text {
+  display: inline; /* 親が flex でも、中の言葉は 1 つの文として流れる（すき間・はみ出しを防ぐ） */
+}
 .cond-seg {
+  display: inline; /* inline-block にしない（「/」のあとにすき間ができる） */
   white-space: nowrap;
 }
 
@@ -827,6 +836,8 @@ textarea[aria-invalid='true'] {
 }
 .cchip {
   min-height: var(--tap);
+  min-width: 40px;
+  justify-content: center;
   padding: 0 12px 0 8px;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
@@ -993,7 +1004,7 @@ textarea[aria-invalid='true'] {
   font-variant-numeric: tabular-nums;
 }
 .item-title {
-  font-size: var(--fs-l);
+  font-size: var(--fs-title);
   font-weight: 700;
   line-height: 1.5;
 }
@@ -1287,8 +1298,41 @@ textarea[aria-invalid='true'] {
 .ai-steps li.done::before {
   content: '✓ ';
 }
+/* 終わりの見えない細い進行バー：光の帯が左から右へ流れ続ける（結果が出るまで） */
+.ai-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  height: 4px;
+  margin-top: 12px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.ai-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: ai-bar 1.3s ease-in-out infinite;
+}
+@keyframes ai-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.ai-steps li {
+  transition: color 0.3s;
+}
 @media (prefers-reduced-motion: reduce) {
   .ai-orb,
+  .ai-bar::after,
   .ai-loading input,
   .ai-loading textarea,
   .ai-loading select {
@@ -2347,6 +2391,7 @@ dl {
   overflow-wrap: anywhere;
   text-align: left;
   line-height: 1.4;
+  border-radius: 20px; /* 2 行になっても丸が崩れない角（999px だと端が大きく欠ける） */
 }
 .chip:disabled {
   background: var(--disabled-bg);
@@ -2729,7 +2774,7 @@ dl {
 }
 .mine-label {
   font-family: var(--font-display);
-  font-size: var(--fs-l);
+  font-size: var(--fs-h3);
   font-weight: 700;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -6658,7 +6703,7 @@ body:has(.sticky-bar) .celebrate {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-s);
   font-weight: 700;
   cursor: pointer;
 }
@@ -6673,7 +6718,7 @@ body:has(.sticky-bar) .celebrate {
 }
 .report-h {
   margin: 0;
-  font-size: var(--fs-m);
+  font-size: var(--fs-h2);
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -7103,8 +7148,8 @@ body:has(.sticky-bar) .celebrate {
 .dc-intro-t {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--fs-xl);
-  font-weight: 900;
+  font-size: var(--fs-title);
+  font-weight: 800;
   line-height: 1.4;
 }
 .dc-intro-s,
@@ -7326,7 +7371,7 @@ body:has(.sticky-bar) .celebrate {
 }
 .dc-seg button {
   flex: 1;
-  min-height: 36px;
+  min-height: 40px;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: var(--surface);
@@ -7809,7 +7854,7 @@ body:has(.sticky-bar) .celebrate {
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: var(--fs-m);
+  font-size: var(--fs-h2);
   font-weight: 700;
 }
 .resale-title svg {
@@ -7851,4 +7896,115 @@ body:has(.sticky-bar) .celebrate {
   font-size: var(--fs-2xs);
   line-height: 1.6;
   color: var(--ink-3);
+}
+
+/* ---------- 仕上げ（見出しの段・折り返し・読み込み中・押しやすさ） ---------- */
+
+/* 見出しの段：画面の見出し h1 22px/800 → 区切りの見出し h2 17px/700 → カードの見出し h3 15px/700（変数は :root の --fs-h1/h2/h3）。
+   商品名と導入の大見出しだけ --fs-title（20px）で目立たせる */
+h2 {
+  font-size: var(--fs-h2);
+  font-weight: 700;
+}
+h3 {
+  font-size: var(--fs-h3);
+  font-weight: 700;
+}
+
+/* 日本語の折り返し：言葉のまとまり（文節）の切れ目で折る。見出しは行の長さをそろえ、本文は 1 文字だけの行を残さない。
+   どちらも非対応のブラウザでは今までどおり（無視されるだけ） */
+h1,
+h2,
+h3,
+[class*='dc-'] {
+  word-break: auto-phrase;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+p,
+[class*='dc-'] {
+  text-wrap: pretty;
+}
+.dc-intro-t,
+.dc-h {
+  text-wrap: balance;
+}
+
+/* 動画フィード（暗い地）の上のフォーカスの輪は白（紺だと見えない） */
+.feed-wrap :focus-visible,
+.reel :focus-visible {
+  outline-color: #ffffff;
+}
+
+/* 動画の読み込み中・写真がない動画：真っ黒の箱にしない（うすい紺のグラデーション） */
+.reel,
+.reel-video {
+  background: linear-gradient(160deg, #1b2c58 0%, #0f1a36 55%, #05070b 100%);
+}
+
+/* ホームの動画の上のチップ：見た目は 28px のまま、押せる範囲を上下に広げて 40px にする */
+.hotchip {
+  position: relative;
+}
+.hotchip::before {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
+/* 条件の名前と「を探している人 15人」の間は、すき間をあけずにつなげて読ませる */
+.hotchip-t + .hotchip-n {
+  margin-left: -6px;
+}
+
+/* さがす：「よく探されている条件」の高さを先に取る（チップが届いても「すべての商品」が下に押されない） */
+.search-pop {
+  min-height: var(--search-pop-h, 232px);
+}
+.chip-skel {
+  flex: 1 1 calc(50% - 6px);
+  height: 44px;
+  border-radius: 20px;
+}
+
+/* 画面まるごとのスケルトン（components/Skeleton.tsx の SkeletonScreen） */
+.skel-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.skel-head {
+  width: 40%;
+  height: 28px;
+  border-radius: var(--r-s);
+}
+.skel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  min-height: 130px;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+
+/* 需要チェックの解析中：視差効果を減らす設定では、バーは動かさず薄い帯のまま */
+@media (prefers-reduced-motion: reduce) {
+  .ai-bar::after {
+    width: 100%;
+    opacity: 0.35;
+  }
+}
+
+/* ホット：「あなたが持っていそうな物」のカードは、スケルトン（.skel-card の 282px）より縮めない。
+   届いたあとに下のランキングが動かないよう、ボタンの行は下に寄せる */
+.mine-card {
+  min-height: 282px;
+}
+.mine-card > .btn-row {
+  margin-top: auto;
 }

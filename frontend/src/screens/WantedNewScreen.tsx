@@ -1,4 +1,4 @@
-// 「探してますを投稿」（POST /api/wanted-posts）。さがすの条件（URL のクエリ）から初めの値を入れる。
+// 「「探してます」を投稿」（POST /api/wanted-posts）。さがすの条件（URL のクエリ）から初めの値を入れる。
 // 書いた人の名前は出ない。連絡先・URL は書けない（サーバーが決まったルールで止める）。30 日で閉じる。
 // 投稿すると需要（探している人）に数えられ、このアプリで似た服を買った人にお知らせが届く。
 import { useMemo, useState, type FormEvent } from 'react'
@@ -88,7 +88,7 @@ export function WantedNewScreen() {
   if (done) {
     return (
       <main className="screen tabbed">
-        <PageHeader title="探してますを投稿" back />
+        <PageHeader title="「探してます」を投稿" back />
         <section className="wanted-done stack">
           <p className="eyebrow-hot">
             <FlameIcon size={14} />
@@ -128,7 +128,7 @@ export function WantedNewScreen() {
 
   return (
     <main className="screen tabbed">
-      <PageHeader title="探してますを投稿" back />
+      <PageHeader title="「探してます」を投稿" back />
       <p className="note">
         探している服の条件と予算を書くと、名前を伏せて公開され、持っている人の出品のきっかけになります。30日で閉じます（いつでも閉じられます）。
       </p>
@@ -243,7 +243,7 @@ export function WantedNewScreen() {
             </p>
           )}
           <button type="submit" className="btn primary block" disabled={busy}>
-            {busy ? '投稿しています…' : '探してますを投稿する'}
+            {busy ? '投稿しています…' : '「探してます」を投稿する'}
           </button>
           <p className="note">名前やアカウントは公開されません。受付中の投稿は5件まで、1日10件まで書けます。</p>
         </form>
