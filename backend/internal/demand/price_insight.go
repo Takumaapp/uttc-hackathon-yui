@@ -44,7 +44,7 @@ type PriceInsightRaw struct {
 
 // priceInsightReader は価格のグラフ用の DB の頼みごと（PostgresRepository が満たす）。
 type priceInsightReader interface {
-	PriceInsightData(ctx context.Context, c SeekerCondition, exclude uuid.UUID) (PriceInsightRaw, error)
+	PriceInsightData(ctx context.Context, c SeekerCondition, exclude, alsoExclude uuid.UUID) (PriceInsightRaw, error)
 }
 
 // itemSellerReader は商品の出品者を引く頼みごと（PostgresRepository が満たす）。
@@ -147,7 +147,7 @@ func (u *Usecase) PriceInsight(ctx context.Context, uid string, c SeekerConditio
 	if u.insight == nil {
 		return toPriceInsight(PriceInsightRaw{}, price, u.now()), nil
 	}
-	raw, err := u.insight.PriceInsightData(ctx, c, v.UserID)
+	raw, err := u.insight.PriceInsightData(ctx, c, v.UserID, uuid.Nil)
 	if err != nil {
 		return PriceInsight{}, fmt.Errorf("price insight: %w", err)
 	}
@@ -416,9 +416,10 @@ func easeWords(share float64, rivals int) string {
 
 // ---- DB ----
 
-func (r *PostgresRepository) PriceInsightData(ctx context.Context, c SeekerCondition, exclude uuid.UUID) (PriceInsightRaw, error) {
+// exclude はライバルの出品も外す人、alsoExclude は人数・予算・日ごとからだけ外す人（なければ uuid.Nil。誰も外さない）。
+func (r *PostgresRepository) PriceInsightData(ctx context.Context, c SeekerCondition, exclude, alsoExclude uuid.UUID) (PriceInsightRaw, error) {
 	b, err := r.q.PriceInsightBudgets(ctx, demanddb.PriceInsightBudgetsParams{
-		CategoryCode: c.CategoryCode, ExcludeUserID: exclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
+		CategoryCode: c.CategoryCode, ExcludeUserID: exclude, AlsoExcludeUserID: alsoExclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
 		FitMin: toInt32(c.FitHeightMin), FitMax: toInt32(c.FitHeightMax),
 	})
 	if err != nil {
@@ -429,7 +430,7 @@ func (r *PostgresRepository) PriceInsightData(ctx context.Context, c SeekerCondi
 		raw.Budgets = append(raw.Budgets, int(v))
 	}
 	before, err := r.q.PriceInsightPeopleBefore(ctx, demanddb.PriceInsightPeopleBeforeParams{
-		CategoryCode: c.CategoryCode, ExcludeUserID: exclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
+		CategoryCode: c.CategoryCode, ExcludeUserID: exclude, AlsoExcludeUserID: alsoExclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
 		FitMin: toInt32(c.FitHeightMin), FitMax: toInt32(c.FitHeightMax),
 	})
 	if err != nil {
@@ -438,7 +439,7 @@ func (r *PostgresRepository) PriceInsightData(ctx context.Context, c SeekerCondi
 	raw.PeopleBefore = int(before)
 	if raw.People > 0 { // 誰もいなければ日ごとは数えなくてよい
 		days, err := r.q.PriceInsightDaily(ctx, demanddb.PriceInsightDailyParams{
-			CategoryCode: c.CategoryCode, ExcludeUserID: exclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
+			CategoryCode: c.CategoryCode, ExcludeUserID: exclude, AlsoExcludeUserID: alsoExclude, ColorCode: c.ColorCode, GenderTarget: c.GenderTarget,
 			FitMin: toInt32(c.FitHeightMin), FitMax: toInt32(c.FitHeightMax),
 		})
 		if err != nil {
@@ -465,8 +466,9 @@ var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
 
 // PriceInsightForItem は商品詳細の「着なくなったら」「値下げ交渉」用（GET /api/demand/price-insight?itemId=）。
 // 数え方は PriceInsight と同じだが、外す人を「見ている人」ではなく「その商品の出品者」にする。
-// 商品の札の「探している人」（CountSeekersForItems）は出品者だけを外すので、見ている人が自分で探していても同じ人数になる
-// （見ている人を外すと、札が 20 人・カードが 19 人のようにずれる）。商品が見つからなければ PriceInsight と同じ（見ている人を外す）。
+// 外す人は「出品者」と「見ている人」の両方。商品詳細の札の「探している人」（item の seekerLabels）も同じ 2 人を外すので、
+// 見ている人が自分で探していても、札・カード・オファーの人数が同じになる（以前は札だけ見ている人を含み、20 人と 19 人にずれた）。
+// 商品が見つからなければ PriceInsight と同じ（見ている人だけを外す）。
 func (u *Usecase) PriceInsightForItem(ctx context.Context, uid string, itemID uuid.UUID, c SeekerCondition, price *int) (PriceInsight, error) {
 	v, err := u.viewer(ctx, uid)
 	if err != nil {
@@ -478,17 +480,20 @@ func (u *Usecase) PriceInsightForItem(ctx context.Context, uid string, itemID uu
 	if u.insight == nil {
 		return toPriceInsight(PriceInsightRaw{}, price, u.now()), nil
 	}
-	exclude := v.UserID
+	exclude, also := v.UserID, uuid.Nil
 	if u.sellers != nil {
 		seller, found, err := u.sellers.ItemSeller(ctx, itemID)
 		if err != nil {
 			return PriceInsight{}, fmt.Errorf("item seller: %w", err)
 		}
 		if found {
+			if seller != v.UserID {
+				also = v.UserID // 出品者でないとき、見ている人も外す
+			}
 			exclude = seller
 		}
 	}
-	raw, err := u.insight.PriceInsightData(ctx, c, exclude)
+	raw, err := u.insight.PriceInsightData(ctx, c, exclude, also)
 	if err != nil {
 		return PriceInsight{}, fmt.Errorf("price insight: %w", err)
 	}

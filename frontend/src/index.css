@@ -1216,6 +1216,10 @@ textarea[aria-invalid='true'] {
   font-size: var(--fs-s);
   font-weight: 700;
 }
+/* 需要チェックの下書きの書き直し中（タイトル・説明の欄の下に小さく） */
+.ai-rewriting {
+  color: var(--accent-ink);
+}
 /* 「AIが解析中」 */
 .ai-analyzing {
   display: flex;
@@ -5846,6 +5850,38 @@ body:has(.sticky-bar) .celebrate {
   left: 0;
   right: 0;
   z-index: 4;
+  pointer-events: none; /* 帯の余白で動画のタップをじゃましない（チップだけ押せる） */
+}
+.feed-banner > * {
+  pointer-events: auto;
+}
+/* 動画で探す：動画の上の 1 行チップ（横に流さない・切れない）。条件の名前は長いときだけ「…」にして、人数は必ず見せる */
+.hotchip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.hotchip-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hotchip-n {
+  flex: none;
 }
 .hotc.overlay .hotc-card {
   min-height: 0;

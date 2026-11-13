@@ -404,11 +404,29 @@ func deref(s *string) string {
 // 数え方は db/queries/demand.sql の「探している人」。3 人未満を「少数」にするのは demand.SeekerLabel の 1 か所だけ。
 // 数えられなくても一覧・詳細は出したいので、失敗はログに出して空にする（タグが出ないだけ）。
 func (u *Usecase) seekerLabels(ctx context.Context, ids []uuid.UUID) map[uuid.UUID]*string {
+	return u.seekerLabelsFor(ctx, ids, nil)
+}
+
+// viewerSeekerCounter は「見ている人の行動を外した」人数も数えられるもの（demand の PostgresRepository が満たす）。
+type viewerSeekerCounter interface {
+	CountSeekersForItemsExcluding(ctx context.Context, ids []uuid.UUID, viewer uuid.UUID) (map[uuid.UUID]int, error)
+}
+
+// seekerLabelsFor は seekerLabels から、見ている人（viewerID。未ログインは nil）の行動も外したもの。
+// 商品詳細・検索の札に使う（ホット・需要チェック・「着なくなったら」と同じ人数にそろえる）。
+// 外せない部品のとき（テストの偽物など）は、見ている人を含めた人数のまま。
+func (u *Usecase) seekerLabelsFor(ctx context.Context, ids []uuid.UUID, viewerID *uuid.UUID) map[uuid.UUID]*string {
 	out := map[uuid.UUID]*string{}
 	if u.demand.Seekers == nil || len(ids) == 0 {
 		return out
 	}
-	counts, err := u.demand.Seekers.CountSeekersForItems(ctx, ids)
+	var counts map[uuid.UUID]int
+	var err error
+	if vc, ok := u.demand.Seekers.(viewerSeekerCounter); ok && viewerID != nil {
+		counts, err = vc.CountSeekersForItemsExcluding(ctx, ids, *viewerID)
+	} else {
+		counts, err = u.demand.Seekers.CountSeekersForItems(ctx, ids)
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "count seekers failed", "err", err)
 		return out
@@ -423,11 +441,16 @@ func (u *Usecase) seekerLabels(ctx context.Context, ids []uuid.UUID) map[uuid.UU
 
 // addSeekerLabels は一覧（ItemSummary）に「探している人」を付ける。
 func (u *Usecase) addSeekerLabels(ctx context.Context, items []Summary) {
+	u.addSeekerLabelsFor(ctx, items, nil)
+}
+
+// addSeekerLabelsFor は addSeekerLabels から、見ている人の行動も外したもの（検索の一覧）。
+func (u *Usecase) addSeekerLabelsFor(ctx context.Context, items []Summary, viewerID *uuid.UUID) {
 	ids := make([]uuid.UUID, len(items))
 	for i := range items {
 		ids[i] = items[i].ID
 	}
-	labels := u.seekerLabels(ctx, ids)
+	labels := u.seekerLabelsFor(ctx, ids, viewerID)
 	for i := range items {
 		items[i].DemandPeopleLabel = labels[items[i].ID]
 	}

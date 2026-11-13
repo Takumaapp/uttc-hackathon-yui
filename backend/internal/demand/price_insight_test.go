@@ -201,7 +201,7 @@ func TestPriceInsightOnDB(t *testing.T) {
 	}
 	cond := SeekerCondition{CategoryCode: "jacket", ColorCode: &color, GenderTarget: "unisex"}
 	me := ids[3]
-	before, err := repo.PriceInsightData(ctx, cond, me)
+	before, err := repo.PriceInsightData(ctx, cond, me, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestPriceInsightOnDB(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	after, err := repo.PriceInsightData(ctx, cond, me)
+	after, err := repo.PriceInsightData(ctx, cond, me, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,11 +250,11 @@ func TestOutlookTrendUsesWeekTrend(t *testing.T) {
 	}
 }
 
-// 商品詳細：itemId があるときは、見ている人ではなく出品者を外して数える（商品の札と同じ人数にする）。
-type fakeItemInsight struct{ exclude uuid.UUID }
+// 商品詳細：itemId があるときは、出品者と見ている人の両方を外して数える（商品の札と同じ人数にする）。
+type fakeItemInsight struct{ exclude, also uuid.UUID }
 
-func (f *fakeItemInsight) PriceInsightData(_ context.Context, _ SeekerCondition, exclude uuid.UUID) (PriceInsightRaw, error) {
-	f.exclude = exclude
+func (f *fakeItemInsight) PriceInsightData(_ context.Context, _ SeekerCondition, exclude, also uuid.UUID) (PriceInsightRaw, error) {
+	f.exclude, f.also = exclude, also
 	return PriceInsightRaw{}, nil
 }
 
@@ -266,7 +266,7 @@ var fakeSeller = uuid.New()
 
 func (f *fakeItemInsight) seller() uuid.UUID { return fakeSeller }
 
-func TestPriceInsightForItemExcludesSellerNotViewer(t *testing.T) {
+func TestPriceInsightForItemExcludesSellerAndViewer(t *testing.T) {
 	viewer := newUser("hanako", nil, user.GenderFemale, false)
 	uc := NewUsecase(nil, fakeUsers{viewer.ID: viewer})
 	f := &fakeItemInsight{}
@@ -277,6 +277,9 @@ func TestPriceInsightForItemExcludesSellerNotViewer(t *testing.T) {
 	}
 	if f.exclude != fakeSeller {
 		t.Errorf("外すのは出品者: got %v", f.exclude)
+	}
+	if f.also != viewer.ID {
+		t.Errorf("見ている人も外す: got %v", f.also)
 	}
 	if _, err := uc.PriceInsight(context.Background(), "uid-hanako", SeekerCondition{CategoryCode: "jacket", GenderTarget: "mens"}, nil); err != nil {
 		t.Fatal(err)

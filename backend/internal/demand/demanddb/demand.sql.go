@@ -110,6 +110,7 @@ SELECT
        AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
        AND e.category_code IN (i.category_code, c.parent_code)
        AND e.user_id <> i.seller_id
+       AND e.user_id <> $1::uuid -- 見ている人も外す（誰も外さないときは nil の UUID）
        AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
             OR e.gender_target = i.gender_target)
@@ -118,8 +119,13 @@ SELECT
     )::integer AS people
 FROM items i
 JOIN categories c ON c.code = i.category_code
-WHERE i.id = ANY ($1::uuid[])
+WHERE i.id = ANY ($2::uuid[])
 `
+
+type CountSeekersForItemsParams struct {
+	ViewerID uuid.UUID
+	ItemIds  []uuid.UUID
+}
 
 type CountSeekersForItemsRow struct {
 	ItemID uuid.UUID
@@ -143,8 +149,8 @@ type CountSeekersForItemsRow struct {
 // =========================================================
 // 一覧の商品ごとの「探している人」をまとめて数える（1 回の SQL。商品ごとに SQL を投げない）。
 // items・categories は item の表なので、読み取り専用の JOIN の例外（architecture.md）。
-func (q *Queries) CountSeekersForItems(ctx context.Context, itemIds []uuid.UUID) ([]CountSeekersForItemsRow, error) {
-	rows, err := q.db.Query(ctx, countSeekersForItems, itemIds)
+func (q *Queries) CountSeekersForItems(ctx context.Context, arg CountSeekersForItemsParams) ([]CountSeekersForItemsRow, error) {
+	rows, err := q.db.Query(ctx, countSeekersForItems, arg.ViewerID, arg.ItemIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1759,11 +1765,12 @@ WITH per_user AS (
       AND e.category_code IN ($1::text,
                               (SELECT c.parent_code FROM categories c WHERE c.code = $1::text))
       AND e.user_id <> $2::uuid
-      AND (cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
-      AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $4::text = 'unisex'
-           OR e.gender_target = $4::text)
-      AND (e.height_bucket IS NULL OR $5::integer IS NULL OR $6::integer IS NULL
-           OR e.height_bucket BETWEEN $5::integer - 2 AND $6::integer + 2)
+      AND e.user_id <> $3::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
+      AND (cardinality(e.color_codes) = 0 OR $4::text = ANY (e.color_codes))
+      AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $5::text = 'unisex'
+           OR e.gender_target = $5::text)
+      AND (e.height_bucket IS NULL OR $6::integer IS NULL OR $7::integer IS NULL
+           OR e.height_bucket BETWEEN $6::integer - 2 AND $7::integer + 2)
     GROUP BY e.user_id
 )
 SELECT
@@ -1774,12 +1781,13 @@ FROM per_user
 `
 
 type PriceInsightBudgetsParams struct {
-	CategoryCode  string
-	ExcludeUserID uuid.UUID
-	ColorCode     *string
-	GenderTarget  string
-	FitMin        *int32
-	FitMax        *int32
+	CategoryCode      string
+	ExcludeUserID     uuid.UUID
+	AlsoExcludeUserID uuid.UUID
+	ColorCode         *string
+	GenderTarget      string
+	FitMin            *int32
+	FitMax            *int32
 }
 
 type PriceInsightBudgetsRow struct {
@@ -1799,6 +1807,7 @@ func (q *Queries) PriceInsightBudgets(ctx context.Context, arg PriceInsightBudge
 	row := q.db.QueryRow(ctx, priceInsightBudgets,
 		arg.CategoryCode,
 		arg.ExcludeUserID,
+		arg.AlsoExcludeUserID,
 		arg.ColorCode,
 		arg.GenderTarget,
 		arg.FitMin,
@@ -1819,22 +1828,24 @@ WHERE e.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') - inte
   AND e.category_code IN ($1::text,
                           (SELECT c.parent_code FROM categories c WHERE c.code = $1::text))
   AND e.user_id <> $2::uuid
-  AND (cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
-  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $4::text = 'unisex'
-       OR e.gender_target = $4::text)
-  AND (e.height_bucket IS NULL OR $5::integer IS NULL OR $6::integer IS NULL
-       OR e.height_bucket BETWEEN $5::integer - 2 AND $6::integer + 2)
+  AND e.user_id <> $3::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
+  AND (cardinality(e.color_codes) = 0 OR $4::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $5::text = 'unisex'
+       OR e.gender_target = $5::text)
+  AND (e.height_bucket IS NULL OR $6::integer IS NULL OR $7::integer IS NULL
+       OR e.height_bucket BETWEEN $6::integer - 2 AND $7::integer + 2)
 GROUP BY 1
 ORDER BY 1
 `
 
 type PriceInsightDailyParams struct {
-	CategoryCode  string
-	ExcludeUserID uuid.UUID
-	ColorCode     *string
-	GenderTarget  string
-	FitMin        *int32
-	FitMax        *int32
+	CategoryCode      string
+	ExcludeUserID     uuid.UUID
+	AlsoExcludeUserID uuid.UUID
+	ColorCode         *string
+	GenderTarget      string
+	FitMin            *int32
+	FitMax            *int32
 }
 
 type PriceInsightDailyRow struct {
@@ -1848,6 +1859,7 @@ func (q *Queries) PriceInsightDaily(ctx context.Context, arg PriceInsightDailyPa
 	rows, err := q.db.Query(ctx, priceInsightDaily,
 		arg.CategoryCode,
 		arg.ExcludeUserID,
+		arg.AlsoExcludeUserID,
 		arg.ColorCode,
 		arg.GenderTarget,
 		arg.FitMin,
@@ -1880,20 +1892,22 @@ WHERE e.created_at >= now() - interval '37 days'
   AND e.category_code IN ($1::text,
                           (SELECT c.parent_code FROM categories c WHERE c.code = $1::text))
   AND e.user_id <> $2::uuid
-  AND (cardinality(e.color_codes) = 0 OR $3::text = ANY (e.color_codes))
-  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $4::text = 'unisex'
-       OR e.gender_target = $4::text)
-  AND (e.height_bucket IS NULL OR $5::integer IS NULL OR $6::integer IS NULL
-       OR e.height_bucket BETWEEN $5::integer - 2 AND $6::integer + 2)
+  AND e.user_id <> $3::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
+  AND (cardinality(e.color_codes) = 0 OR $4::text = ANY (e.color_codes))
+  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR $5::text = 'unisex'
+       OR e.gender_target = $5::text)
+  AND (e.height_bucket IS NULL OR $6::integer IS NULL OR $7::integer IS NULL
+       OR e.height_bucket BETWEEN $6::integer - 2 AND $7::integer + 2)
 `
 
 type PriceInsightPeopleBeforeParams struct {
-	CategoryCode  string
-	ExcludeUserID uuid.UUID
-	ColorCode     *string
-	GenderTarget  string
-	FitMin        *int32
-	FitMax        *int32
+	CategoryCode      string
+	ExcludeUserID     uuid.UUID
+	AlsoExcludeUserID uuid.UUID
+	ColorCode         *string
+	GenderTarget      string
+	FitMin            *int32
+	FitMax            *int32
 }
 
 // 7 日前の時点の探している人（その日から遡った 30 日間）。「増えているか」を、見張り・出品の分析と同じ窓で比べるため。
@@ -1901,6 +1915,7 @@ func (q *Queries) PriceInsightPeopleBefore(ctx context.Context, arg PriceInsight
 	row := q.db.QueryRow(ctx, priceInsightPeopleBefore,
 		arg.CategoryCode,
 		arg.ExcludeUserID,
+		arg.AlsoExcludeUserID,
 		arg.ColorCode,
 		arg.GenderTarget,
 		arg.FitMin,

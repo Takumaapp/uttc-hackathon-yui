@@ -221,6 +221,7 @@ SELECT
        AND e.event_type <> 'view' -- 見ただけの人は「探している人」に数えない
        AND e.category_code IN (i.category_code, c.parent_code)
        AND e.user_id <> i.seller_id
+       AND e.user_id <> sqlc.arg(viewer_id)::uuid -- 見ている人も外す（誰も外さないときは nil の UUID）
        AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
             OR e.gender_target = i.gender_target)
@@ -337,6 +338,7 @@ WITH per_user AS (
       AND e.category_code IN (sqlc.arg(category_code)::text,
                               (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
       AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+      AND e.user_id <> sqlc.arg(also_exclude_user_id)::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
       AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
            OR e.gender_target = sqlc.arg(gender_target)::text)
@@ -362,6 +364,7 @@ WHERE e.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') - inte
   AND e.category_code IN (sqlc.arg(category_code)::text,
                           (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
   AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+  AND e.user_id <> sqlc.arg(also_exclude_user_id)::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
   AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
   AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
        OR e.gender_target = sqlc.arg(gender_target)::text)
@@ -380,6 +383,7 @@ WHERE e.created_at >= now() - interval '37 days'
   AND e.category_code IN (sqlc.arg(category_code)::text,
                           (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
   AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
+  AND e.user_id <> sqlc.arg(also_exclude_user_id)::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
   AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
   AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
        OR e.gender_target = sqlc.arg(gender_target)::text)

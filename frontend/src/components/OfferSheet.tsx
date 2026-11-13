@@ -54,12 +54,17 @@ export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, on
   const seekers = insightPeople(insight)
   const center = insightBudgetCenter(insight)
   const showBudget = seekers != null && center != null
-  const chips = offerSuggestions(listingPrice)
-  // 予算の中心に一番近い金額のめやすに、目印を付ける（出品価格より高い・範囲の外の予算なら付けない）
-  const nearest =
-    showBudget && center < listingPrice && center >= (min ?? Infinity)
-      ? chips.reduce<number | null>((best, p) => (best == null || Math.abs(p - center) < Math.abs(best - center) ? p : best), null)
-      : null
+  // 金額のめやす。「みんなの予算」（予算の中心）が入れられる範囲（出品価格の半額以上・出品価格より安い）なら、それ自体も 1 つ足す
+  // （めやすの金額と同じなら、その金額にラベルを付けるだけ）
+  const budgetInRange = showBudget && center < listingPrice && center >= (min ?? Infinity)
+  const suggestions = offerSuggestions(listingPrice)
+  const chips: { price: number; label: string }[] = suggestions.map((p) => ({ price: p, label: yen(p) }))
+  if (budgetInRange) {
+    const label = `みんなの予算 ${yen(center)}`
+    const at = chips.findIndex((c) => c.price === center)
+    if (at >= 0) chips[at] = { price: center, label }
+    else chips.unshift({ price: center, label })
+  }
 
   const n = price.trim() === '' ? null : Number(price)
   let problem: string | null = null
@@ -106,14 +111,14 @@ export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, on
               <span className="unit">¥</span>
               <input
                 id="offer-price"
-                type="number"
+                type="text"
                 inputMode="numeric"
-                min={min ?? undefined}
-                max={listingPrice - 1}
-                value={price}
+                autoComplete="off"
+                value={price === '' ? '' : Number(price).toLocaleString('ja-JP')}
                 aria-invalid={problem != null}
                 aria-describedby="offer-price-hint"
-                onChange={(e) => setPrice(e.target.value)}
+                // カンマつきで見せるので、全角の数字を半角にして、数字だけを残す
+                onChange={(e) => setPrice(e.target.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/D/g, '').slice(0, 9))}
               />
             </div>
             <span id="offer-price-hint" className="hint">
@@ -128,15 +133,15 @@ export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, on
               </p>
             )}
             <div className="offer-chips" role="group" aria-label="金額のめやす">
-              {chips.map((p) => (
+              {chips.map((c) => (
                 <button
-                  key={p}
+                  key={c.price}
                   type="button"
-                  className={p === nearest ? 'chip near-budget' : 'chip'}
-                  title={p === nearest ? '予算の中心にいちばん近い金額' : undefined}
-                  onClick={() => setPrice(String(p))}
+                  className={c.price === n ? 'chip near-budget' : 'chip'}
+                  aria-pressed={c.price === n}
+                  onClick={() => setPrice(String(c.price))}
                 >
-                  {yen(p)}
+                  {c.label}
                 </button>
               ))}
             </div>

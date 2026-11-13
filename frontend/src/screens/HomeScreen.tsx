@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { DemandIndex } from '../components/DemandIndex'
 import { HomePickups } from '../components/HomePickups'
-import { HotCarousel } from '../components/HotCarousel'
+import { HotCarousel, HotChip } from '../components/HotCarousel'
 import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
 import { Wordmark } from '../components/Logo'
@@ -56,7 +56,7 @@ export function HomeScreen() {
   if (mode === 'video') {
     return (
       <Suspense fallback={<LazyFallback />}>
-        <VideoFeed top={toggle} left={<NotificationBell variant="video" />} banner={<HotCarousel variant="overlay" />} />
+        <VideoFeed top={toggle} left={<NotificationBell variant="video" />} banner={<HotChip />} />
       </Suspense>
     )
   }

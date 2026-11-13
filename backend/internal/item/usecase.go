@@ -178,7 +178,7 @@ func (u *Usecase) Search(ctx context.Context, uid string, p SearchParams) (Searc
 	for i := range items {
 		items[i].ThumbnailURL = u.publicURL(items[i].ThumbnailPath)
 	}
-	u.addSeekerLabels(ctx, items) // 探している人（どの並び順でも。1 回の SQL）
+	u.addSeekerLabelsFor(ctx, items, viewerID) // 探している人（どの並び順でも。1 回の SQL。見ている人の行動は外す）
 	if items == nil {
 		items = []Summary{} // JSON で null ではなく [] を返すため
 	}
@@ -552,7 +552,7 @@ func (u *Usecase) detail(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID)
 		// 編集画面の「値下げすると、いいね・保存した ○人にお知らせが届きます」（出品者本人・出品中だけ）
 		d.PriceDropAudienceLabel = u.priceDropAudienceLabel(ctx, d.ID, rec.SellerID)
 	}
-	d.DemandPeopleLabel = u.seekerLabels(ctx, []uuid.UUID{d.ID})[d.ID]
+	d.DemandPeopleLabel = u.seekerLabelsFor(ctx, []uuid.UUID{d.ID}, viewerID)[d.ID] // 見ている人の行動は外す（出品者は SQL が外す）
 	d.Media = make([]DetailMedia, 0, len(rec.Media))
 	for _, m := range rec.Media {
 		dm := DetailMedia{ID: m.ID, Type: m.Type, URL: u.store.PublicURL(m.StoragePath), DurationSec: m.DurationSec, Position: m.Position}
