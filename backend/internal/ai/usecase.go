@@ -44,11 +44,12 @@ type ObjectReader interface {
 	Read(ctx context.Context, key string, maxBytes int64) ([]byte, error)
 }
 
-// 写真の下書きの時間の決まり。Gemini は 1 回 15 秒で見切り、別のリージョンでやり直す（15 + 待ち 1 + 15 = 31 秒）。
-// 全体の上限はそれより少し長い 34 秒にして、DB・写真の読み込みを足しても最悪 40 秒以内に収める。
+// 写真の下書きの時間の決まり。Gemini は 1 回 22 秒で見切り、別のリージョンでやり直す（22 + 待ち 1 + 22 = 45 秒）。
+// ふつうは 3 秒前後だが、本番の記録（2026-11、成功 40 回）では 1 割ほどが 15〜17 秒かかっていたので、15 秒では成功するはずの下書きまで切ってしまう。
+// 全体の上限はそれより少し長い 47 秒にして、DB・写真の読み込みを足しても最悪 50 秒ほどに収める。
 const (
-	photoGeminiTimeout = 15 * time.Second
-	photoDraftTimeout  = 34 * time.Second
+	photoGeminiTimeout = 22 * time.Second
+	photoDraftTimeout  = 47 * time.Second
 )
 
 type Usecase struct {

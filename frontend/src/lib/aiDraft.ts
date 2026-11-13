@@ -36,10 +36,10 @@ export function profileHint(me: Pick<Me, 'gender' | 'heightCm'> | null | undefin
 /**
  * 通信が切れた・サーバーの 5xx（502 AI_UNAVAILABLE など。しばらく使っていないあとの 1 回目は、起動に 30 秒以上かかって 502 になることがある）のときだけ、
  * 画面に出さずにもう 1 回だけやり直す。4xx（429 の使いすぎ・入力の誤り）はやり直しても同じなので、そのまま投げる。
- * サーバーも別のリージョンで 1 回やり直す（写真の下書きは最悪 34 秒）ので、1 回目に 40 秒以上かかっていたらこちらはやり直さない
- * （待たせる時間が 80 秒を超えないように。写真は最悪でも約 74 秒）。
+ * サーバーも別のリージョンで 1 回やり直す（写真の下書きは最悪 47 秒）ので、1 回目に 30 秒以上かかっていたらこちらはやり直さない
+ * （待たせる時間が 80 秒を超えないように。写真は最悪でも約 77 秒）。
  */
-const RETRY_WITHIN_MS = 40_000
+const RETRY_WITHIN_MS = 30_000
 
 async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   const startedAt = Date.now()
