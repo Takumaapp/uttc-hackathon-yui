@@ -497,7 +497,24 @@ func (u *Usecase) PriceInsightForItem(ctx context.Context, uid string, itemID uu
 	if err != nil {
 		return PriceInsight{}, fmt.Errorf("price insight: %w", err)
 	}
+	// 人数は、商品ページの上の印（CountSeekersForItems）と同じ数え方にそろえる。
+	// 条件での数え方（身長は「170cm前後」のまとまり）と、商品での数え方（合う身長の幅 ±2cm）は少しずれるので、
+	// 同じ画面に 20 人と 19 人が並ばないように（2026-11-14）。予算・推移は条件での数え方のまま。
+	if cnt, ok := u.sellers.(itemSeekerExcluder); ok && also != uuid.Nil {
+		counts, err := cnt.CountSeekersForItemsExcluding(ctx, []uuid.UUID{itemID}, also)
+		if err != nil {
+			return PriceInsight{}, fmt.Errorf("item seekers: %w", err)
+		}
+		if n, found := counts[itemID]; found {
+			raw.People = n
+		}
+	}
 	return toPriceInsight(raw, price, u.now()), nil
+}
+
+// itemSeekerExcluder は商品ごとの「探している人」を、見ている人を外して数える頼みごと（PostgresRepository が満たす）。
+type itemSeekerExcluder interface {
+	CountSeekersForItemsExcluding(ctx context.Context, ids []uuid.UUID, viewer uuid.UUID) (map[uuid.UUID]int, error)
 }
 
 // ItemSeller は商品の出品者の ID（商品がなければ found = false）。
