@@ -17,13 +17,13 @@ export function SkeletonGrid({ count = 4 }: { count?: number }) {
   )
 }
 
-/** ランキングなどの行の形 */
-export function SkeletonRows({ count = 3 }: { count?: number }) {
+/** ランキングなどの行の形。rowHeight は本物の 1 行の高さに合わせる（出てきたときに下の物が動かないように） */
+export function SkeletonRows({ count = 3, rowHeight }: { count?: number; rowHeight?: number }) {
   return (
     <div className="skel-rows" aria-busy="true">
       <span className="visually-hidden">読み込み中…</span>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="skel-row" aria-hidden="true">
+        <div key={i} className="skel-row" aria-hidden="true" style={rowHeight ? { minHeight: rowHeight } : undefined}>
           <span className="skel skel-dot" />
           <span className="skel-col">
             <span className="skel skel-line" style={{ width: '70%' }} />
@@ -45,6 +45,22 @@ export function SkeletonRow({ count = 3 }: { count?: number }) {
           <span className="ph skel" />
           <span className="skel skel-line" style={{ width: '45%' }} />
           <span className="skel skel-line" style={{ width: '85%' }} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** 大きなカード 1 枚の形（ホットの「あなたが持っていそうな物」。本物のカード .mine-card と同じ高さを先に取っておく） */
+export function SkeletonCards({ count = 1 }: { count?: number }) {
+  return (
+    <div className="stack-s" aria-busy="true">
+      <span className="visually-hidden">読み込み中…</span>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="skel-card" aria-hidden="true">
+          <span className="skel skel-line" style={{ width: '30%' }} />
+          <span className="skel skel-line" style={{ width: '80%', height: 18 }} />
+          <span className="skel skel-line" style={{ width: '60%' }} />
         </div>
       ))}
     </div>

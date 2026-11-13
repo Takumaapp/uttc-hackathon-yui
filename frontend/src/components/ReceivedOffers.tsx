@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { celebrate } from '../lib/celebrate'
+import { EmptyState } from './EmptyState'
+import { MailIcon } from './Icons'
 import { yen } from '../lib/labels'
 import { answerOffer, discountLabel, fetchReceivedOffers, OFFER_VALID_HOURS, remainingLabel, type Offer } from '../lib/offers'
 
@@ -60,7 +62,17 @@ export function ReceivedOffers({ itemId, limit, hideWhenEmpty = false, heading, 
   // 返事待ちが先（サーバーが並べる）。承認済みは「返事済み」として下に出る
   const shown = limit ? offers.slice(0, limit) : offers
   if (shown.length === 0) {
-    return hideWhenEmpty ? null : <p className="muted">いま届いている交渉はありません。</p>
+    if (hideWhenEmpty) return null
+    // 空の状態：次にやること（需要チェック）を 1 つ見せる
+    return (
+      <EmptyState
+        icon={<MailIcon size={28} />}
+        title="まだ交渉は届いていません"
+        text="持っている服を撮ると、探している人の数がわかります。出品すると、値下げの交渉が届きます。"
+        actionTo="/check"
+        actionLabel="撮るだけ需要チェック"
+      />
+    )
   }
   const pending = offers.filter((o) => o.status === 'pending').length
 

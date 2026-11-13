@@ -12,12 +12,15 @@ import { DemandMap, type MapGender } from '../components/DemandMap'
 import { DemandTag } from '../components/DemandTag'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
-import { SkeletonRows } from '../components/Skeleton'
+import { SkeletonCards, SkeletonRows } from '../components/Skeleton'
 import { WantedView } from '../components/WantedView'
 import { api } from '../lib/api'
 import { genreQuery, growthText, materialLine, rankMove, sellPath } from '../lib/demand'
 import { agoLabel, yen } from '../lib/labels'
 import type { DemandGenre, LikelyItemsResponse, RankingsResponse } from '../lib/types'
+
+/** ランキング 1 行の高さ（px）。スケルトンをこれに合わせる（CLS 対策） */
+const RANK_ROW_H = 104
 
 export function HotScreen() {
   const [sp, setSp] = useSearchParams()
@@ -132,7 +135,8 @@ function RankingView() {
             {error}
           </p>
         )}
-        {!data && !error && <SkeletonRows count={5} />}
+        {/* 読み込み中の箱は本物の 1 行（約 104px）と同じ高さ：出てきたときに下が動かない */}
+        {!data && !error && <SkeletonRows count={5} rowHeight={RANK_ROW_H} />}
         {data && data.items.length === 0 && (
           <div className="empty-state">
             <span className="empty-ic" aria-hidden="true">
@@ -218,7 +222,8 @@ function LikelySection() {
   return (
     <section className="stack-s">
       <h2 className="sec-h">あなたが持っていそうな物</h2>
-      {!data && <SkeletonRows count={1} />}
+      {/* 先に「持っていそうな物」のカード 2 枚ぶんの高さを取っておく（届いてから下のランキングが押し下げられない） */}
+      {!data && <SkeletonCards count={2} />}
       {data?.reason === 'HEIGHT_NOT_SET' && (
         <div className="act-card">
           <p>身長を登録すると、あなたと同じ体型の人に人気のジャンルが出ます。</p>

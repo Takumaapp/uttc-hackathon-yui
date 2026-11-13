@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BellIcon, BoxIcon, ChatIcon, FlameIcon, MailIcon, SearchIcon, StarIcon, TagIcon } from '../components/Icons'
+import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
 import { agoLabel } from '../lib/comments'
 import { celebrate } from '../lib/celebrate'
@@ -134,13 +135,13 @@ export function NotificationsScreen() {
       />
 
       {items.length === 0 && !loading && !error && (
-        <section className="empty-state">
-          <span className="empty-ic" aria-hidden="true">
-            <BellIcon size={28} />
-          </span>
-          <p className="empty-t">まだお知らせはありません</p>
-          <p className="muted small">商品への質問や返信、メッセージ、取引の進み具合、「探してます」のお知らせがここに届きます。</p>
-        </section>
+        <EmptyState
+          icon={<BellIcon size={28} />}
+          title="探している人が増えたら、ここに届きます"
+          text="商品への質問や返信、メッセージ、取引の進み具合、「探してます」のお知らせもここに届きます。"
+          actionTo="/hot"
+          actionLabel="いま探されている服を見る"
+        />
       )}
 
       {items.length > 0 && (

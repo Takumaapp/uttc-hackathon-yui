@@ -7,7 +7,7 @@ import { fetchReceivedOffers } from '../lib/offers'
 import { fetchMyWanted } from '../lib/wanted'
 import { useLoad, type Loaded } from '../lib/useLoad'
 import type { Page } from '../lib/types'
-import { BoxIcon, MailIcon, SearchIcon, SparkleIcon, StarIcon, TagIcon } from './Icons'
+import { BoxIcon, ChevronRightIcon, MailIcon, SearchIcon, SparkleIcon, StarIcon, TagIcon } from './Icons'
 import { MyListings } from './MyListings'
 import { MyPurchasedItems } from './MyPurchasedItems'
 import { MyReactedItems } from './MyReactedItems'
@@ -61,7 +61,7 @@ export function MyTiles({ dealsCount }: { dealsCount: string | null }) {
               <span className="tile-ic">{t.icon}</span>
               <span className="tile-l">{t.label}</span>
               <span className="tile-n tile-arrow" aria-hidden="true">
-                ›
+                <ChevronRightIcon size={20} />
               </span>
             </Link>
           ) : (
