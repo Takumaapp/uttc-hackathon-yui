@@ -231,11 +231,18 @@ func (r *PostgresRepository) CountSeekersForCondition(ctx context.Context, c See
 // CountSeekersForItems は商品ごとの「探している人」の正確な人数（1 回の SQL）。いない商品は map に入らないことがある。
 // item モジュールが一覧・詳細・フィードで使う（言葉にするのは SeekerLabel）。
 func (r *PostgresRepository) CountSeekersForItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	return r.CountSeekersForItemsExcluding(ctx, ids, uuid.Nil)
+}
+
+// CountSeekersForItemsExcluding は CountSeekersForItems から、見ている人（viewer）の行動も外した人数。
+// viewer が uuid.Nil なら誰も外さない（CountSeekersForItems と同じ）。商品詳細・検索の札は、見ている人を外して
+// 「ホット・需要チェックの人数」と揃える（見ている人が自分で探していても 1 人多く見えない）。
+func (r *PostgresRepository) CountSeekersForItemsExcluding(ctx context.Context, ids []uuid.UUID, viewer uuid.UUID) (map[uuid.UUID]int, error) {
 	out := make(map[uuid.UUID]int, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := r.q.CountSeekersForItems(ctx, ids)
+	rows, err := r.q.CountSeekersForItems(ctx, demanddb.CountSeekersForItemsParams{ViewerID: viewer, ItemIds: ids})
 	if err != nil {
 		return nil, err
 	}

@@ -247,3 +247,31 @@ function HotTrack({ genres, variant }: { genres: DemandGenre[]; variant: 'page' 
     </section>
   )
 }
+
+/**
+ * 「動画で探す」の上に出す、1 行の小さなチップ（「🔥 ホワイト／スニーカー 15人が探しています」）。
+ * 動画に重ねる帯を横に流すと、カードが途中で切れて動画の被写体にも重なったので、いちばん探されている 1 つだけを 1 行で見せる。
+ * 条件は色・カテゴリだけに縮める（身長・対象まで入れると 1 行に収まらず、途中で切れる）。3 人未満は出さない（k = 3）。
+ */
+export function HotChip() {
+  const [g, setG] = useState<DemandGenre | null>(null)
+  useEffect(() => {
+    let alive = true
+    loadHot().then(
+      (r) => alive && setG(r[0] ?? null),
+      () => {},
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  if (!g) return null
+  const short = g.label.split('／').slice(0, 2).join('／')
+  return (
+    <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="hotchip" aria-label={`いまホット：${g.label}を${g.peopleLabel}が探しています`}>
+      <FlameIcon size={14} />
+      <span className="hotchip-t">{short}</span>
+      <span className="hotchip-n">{g.peopleLabel}が探しています</span>
+    </Link>
+  )
+}

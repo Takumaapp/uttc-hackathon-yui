@@ -48,7 +48,9 @@ export function DemandHighlightCard() {
         <FlameIcon size={16} />
         あなたのクローゼットに眠っていませんか？
       </span>
-      <p className="demand-hl-ask">『{phraseOf(data.message, g)}』、持っていませんか？</p>
+      <p className="demand-hl-ask">
+        <span>『<Phrase text={phraseOf(data.message, g)} />』、持っていませんか？</span>
+      </p>
       <p className="demand-hl-main">
         いま{' '}
         <b className="demand-n">
@@ -77,6 +79,26 @@ export function DemandHighlightCard() {
         {data.reason ? `${reasonText[data.reason]} ・ ` : ''}ホット{g.rank}位
       </p>
     </section>
+  )
+}
+
+/**
+ * 条件の言い回し（「ブラックのジャケット 170cm前後・メンズ」）を、言葉の途中で折り返さないように出す。
+ * 空白で区切った 1 かたまり（「170cm前後・メンズ」）を nowrap にして、折り返せるのは空白のところだけにする
+ * （「メ／ンズ」で切れていた）。「／」でつないだ名前（ラベルのとき）は CondText に任せる。
+ */
+function Phrase({ text }: { text: string }) {
+  if (text.includes('／')) return <CondText text={text} />
+  const parts = text.split(/\s+/).filter(Boolean)
+  return (
+    <>
+      {parts.map((p, i) => (
+        <span key={i}>
+          <span className="cond-seg">{p}</span>
+          {i < parts.length - 1 ? ' ' : null}
+        </span>
+      ))}
+    </>
   )
 }
 

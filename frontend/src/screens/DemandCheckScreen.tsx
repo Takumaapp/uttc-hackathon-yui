@@ -10,7 +10,7 @@ import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { useAuth } from '../auth/AuthContext'
 import { api, ApiError } from '../lib/api'
-import { requestPhotoDraft } from '../lib/aiDraft'
+import { profileHint, requestPhotoDraft } from '../lib/aiDraft'
 import {
   conditionFromDraftWithProfile,
   conditionLabel,
@@ -169,7 +169,7 @@ export function DemandCheckScreen() {
       await putFile(target, blob, () => {})
       await completeUpload(target.mediaId)
       setPhase({ s: 'working', previewUrl, step: 'ai' })
-      const res = await requestPhotoDraft([target.mediaId])
+      const res = await requestPhotoDraft([target.mediaId], profileHint(me)) // 出品フォームの直接の下書きと同じ「ゆるいヒント」（確かな AI の読み取りは優先される）
       const filled = conditionFromDraftWithProfile(res.draft, me)
       setCond(filled.cond)
       setFromProfile(filled.fromProfile)

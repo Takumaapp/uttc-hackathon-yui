@@ -182,6 +182,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   const [aiCheck, setAICheck] = useState<Set<AIField>>(new Set()) // 自信が低い・確かめてほしい項目
   const [aiDraft, setAIDraft] = useState<AIDraft | null>(null)
   const autoRan = useRef(false)
+  // 需要チェックの下書きの説明文を、確認した条件に合わせて書き直している間（フォームは使える。タイトルと説明の欄にだけ小さく出す）
+  const [rewriting, setRewriting] = useState(false)
 
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -203,6 +205,12 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
     },
     [],
   )
+
+  // 書き直しが終わったときに「いまの入力」を見るための ref（出品者が直していたら上書きしない）
+  const textRef = useRef({ title, description })
+  useEffect(() => {
+    textRef.current = { title, description }
+  }, [title, description])
 
   const videoBusy = video.status === 'processing' || video.status === 'uploading'
   const uploading = photos.some((p) => p.state === 'processing' || p.state === 'uploading') || videoBusy
@@ -249,29 +257,37 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
       setAI({ status: 'done' })
       return
     }
-    // 画面で直した対象・身長が下書きと食い違う：古い文章（別の対象・身長で書かれている）は入れず、
-    // 確認した条件を渡して、タイトルと説明文だけ書き直してもらう（ほかの項目は下書きのまま）
-    applyDraft({ ...d, title: '', description: '' })
+    // 画面で直した対象・身長が下書きと食い違う：フォームは下書きのままですぐ使えるようにして、
+    // 確認した条件を渡したタイトルと説明文の書き直しは裏で進める（できたら入れ替える）
+    applyDraft(d)
     setAIJobId(jobId)
     setAIDraft(d)
+    setAI({ status: 'done' })
     void rewriteText(d, rewriteWith)
   }
 
   async function rewriteText(d: AIDraft, hint: DraftHint) {
-    setAI({ status: 'running' })
+    setRewriting(true)
     try {
       const res = await requestPhotoDraft(prefill?.photo ? [prefill.photo.mediaId] : donePhotoIds, hint)
-      setTitle((t) => (t === '' ? res.draft.title : t)) // 待っている間に出品者が書き始めていたら、そちらを優先
-      setDescription((t) => (t === '' ? res.draft.description : t))
-      setAIFilled((s) => new Set(s).add('title').add('description'))
-      setAIJobId(res.jobId)
-      setAIDraft({ ...d, title: res.draft.title, description: res.draft.description })
-      setAI({ status: 'done' })
-    } catch (err) {
-      setAI({
-        status: 'error',
-        message: err instanceof ApiError && err.status === 429 ? err.message : 'タイトルと説明文を書き直せませんでした。「AIで下書きを作る」をもう一度押すか、そのまま入力してください。',
+      // 待っている間に出品者が直していたら、そちらを優先（下書きのままの欄だけ入れ替える）
+      const cur = textRef.current
+      const swapTitle = cur.title === d.title && res.draft.title !== ''
+      const swapDesc = cur.description === d.description && res.draft.description !== ''
+      if (swapTitle) setTitle(res.draft.title)
+      if (swapDesc) setDescription(res.draft.description)
+      setAIFilled((s) => {
+        const next = new Set(s)
+        if (swapTitle) next.add('title')
+        if (swapDesc) next.add('description')
+        return next
       })
+      setAIJobId(res.jobId)
+      setAIDraft({ ...d, title: swapTitle ? res.draft.title : d.title, description: swapDesc ? res.draft.description : d.description })
+    } catch {
+      // 書き直せなくても、下書きの文章はそのまま使える（確認してから出品してもらう）
+    } finally {
+      setRewriting(false)
     }
   }
 
@@ -763,6 +779,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           <input id="title" type="text" maxLength={50} value={title}
             onChange={(e) => { setTitle(e.target.value); touched('title') }}
             aria-invalid={!!errors.title} aria-describedby={errors.title ? 'title-error' : undefined} />
+          {rewriting && <p className="hint ai-rewriting" role="status">説明文を条件に合わせて書き直しています…</p>}
           {checkNote('title')}
           {err('title')}
         </div>
@@ -774,6 +791,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           <textarea id="description" rows={6} value={description}
             onChange={(e) => { setDescription(e.target.value); touched('description') }}
             aria-invalid={!!errors.description} />
+          {rewriting && <p className="hint ai-rewriting" role="status">説明文を条件に合わせて書き直しています…</p>}
           {err('description')}
         </div>
 
