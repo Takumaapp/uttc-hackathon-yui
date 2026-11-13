@@ -1021,12 +1021,14 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 | `suggestedPrice` | 中古相場の大まかな目安（100 円単位・300〜9,999,999 円）。わからなければ `null` |
 | `confidence` | 項目ごとの自信（`high` / `medium` / `low`） |
 | `checkFields` | 出品者に確かめてほしい項目（自信が `low`・空になった・マスタにないコードを捨てた）。画面で黄色く目立たせる |
+| `safety` | 出品してよい物かの AI の確認（同じ Gemini の呼び出しで一緒に答えさせる。動画の下書きも同じ）。`level` は `ok` / `caution`（疑い。出品はできる）/ `block`（使用済みの下着・武器・成人向け・服靴以外・明らかな偽物。出品できない）。`reasons` は `counterfeit_suspected` `used_underwear` `not_clothing` `weapon_or_dangerous` `personal_info_visible` `adult_content` `other` のうち当てはまるもの、`note` は短い日本語 1 文。答えがない・選択肢にない `level` は `ok`、選択肢にないコードは捨てる。個人情報・`other` だけの `block` は `caution` に下げる |
 | `usedMediaIds` | 実際に Gemini に見せた写真 |
 
 エラー：400（`mediaIds` が空 `photo_required`・11 個以上 `too_many_photos`・形が違う `invalid`・重複 `duplicate`・動画 `photo_only`・アップロード未完了 `not_uploaded`）、403 `FORBIDDEN`（他人の・ない写真）、403 `USER_NOT_REGISTERED`、429 `RATE_LIMITED`、502 `AI_UNAVAILABLE`（Gemini の失敗・時間切れ・読めない答え。画面は「もう一度」ボタンと手入力を出す）
 
 - 呼ぶたびに `ai_jobs` に 1 行（`listing_draft_photo`）。Gemini を呼ぶ直前に `running` で作り、終わったら `succeeded` / `failed`、トークン数、かかった時間を書く（入力のチェックで断ったときは記録しない）。
 - 下書きを使って出品するときは、画面が `jobId` を `POST /items` の `aiJobId` に入れる。
+- `safety.level` が `block` の下書きの `jobId` で `POST /items` すると、**422 `LISTING_BLOCKED`**（商品は作らない）。判断は `ai_jobs.output.draft.safety` を読むだけで、DB の追加はない。`aiJobId` を付けずに API を直接呼べば止まらない（画面の出品ボタンを止める対策と合わせた、画面経由の出品を守るための仕組み）。
 
 #### `POST /ai/listing-drafts/video` — しゃべるだけ出品（同期。2026-10-31 に非同期の案から変更）
 

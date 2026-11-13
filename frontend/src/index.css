@@ -1101,6 +1101,49 @@ textarea[aria-invalid='true'] {
   background: var(--danger-soft);
   color: var(--danger);
 }
+/* 出品物の AI の確認（SafetyNotice）。注意は黄色（.ai-check と同じ）、止めるときは .warn の赤 */
+.ai-banner.caution {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.ai-banner.safety ul {
+  margin: 2px 0 0;
+  padding-left: 1.2em;
+}
+.ai-banner.safety li,
+.ai-banner.safety span:not(.ai-tag) {
+  font-size: var(--fs-s);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ai-banner.safety.caution span:not(.ai-tag),
+.ai-banner.safety.caution li {
+  color: var(--warn-ink);
+}
+.ai-banner.safety.warn span:not(.ai-tag),
+.ai-banner.safety.warn li {
+  color: var(--ink);
+}
+.ai-banner.safety .ai-tag {
+  flex: none;
+}
+.ai-banner.safety .safety-note {
+  font-weight: 700;
+}
+/* 需要チェックの結果に出す、AI の確認の小さな 1 行 */
+.safety-line {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-s);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-size: var(--fs-s);
+  line-height: 1.6;
+}
+.safety-line b {
+  margin-right: 6px;
+}
 /* 項目を囲む fieldset は、まとめて無効にする（解析中）ためだけに使う。見た目は付けない */
 .ai-fields {
   border: 0;

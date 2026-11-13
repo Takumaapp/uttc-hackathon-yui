@@ -432,6 +432,36 @@ func TestCategoryTree(t *testing.T) {
 	}
 }
 
+// AI の安全チェックが block の下書きでの出品は 422 で止まり、商品は作られない
+func TestCreateItemBlockedBySafety(t *testing.T) {
+	e := newTestEnv()
+	h := NewHandler(e.uc)
+	blocked, fine := uuid.New(), uuid.New()
+	e.aiJobs.usable[blocked], e.aiJobs.usable[fine] = e.alice, e.alice
+	e.aiJobs.blocked = map[uuid.UUID]uuid.UUID{blocked: e.alice}
+	e.aiJobs.blockNote = "使用済みの下着は出品できません。"
+
+	body := func(jobID uuid.UUID) string {
+		return strings.TrimSuffix(listedBody(e.repo.addUploadedMedia(e.alice, MediaPhoto)), "}") + `,"aiJobId":"` + jobID.String() + `"}`
+	}
+
+	status, resp := call(t, h.Create, "POST", "uid-alice", body(blocked), nil)
+	if code, _ := errorOf(t, resp); status != http.StatusUnprocessableEntity || code != "LISTING_BLOCKED" {
+		t.Fatalf("blocked: %d %v", status, resp)
+	}
+	if msg, _ := resp["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "使用済みの下着は出品できません。") {
+		t.Errorf("message should include the AI note: %q", msg)
+	}
+	if len(e.repo.created) != 0 {
+		t.Fatalf("blocked listing must not be created: %d", len(e.repo.created))
+	}
+
+	// block ではない下書きは通る
+	if status, resp := call(t, h.Create, "POST", "uid-alice", body(fine), nil); status != http.StatusCreated {
+		t.Fatalf("fine: %d %v", status, resp)
+	}
+}
+
 func TestCreateItemWithAIJob(t *testing.T) {
 	e := newTestEnv()
 	h := NewHandler(e.uc)

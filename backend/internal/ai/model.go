@@ -69,6 +69,8 @@ type Draft struct {
 	Confidence map[string]string `json:"confidence"`
 	// CheckFields は「出品者に確かめてほしい」項目（自信が low・空になった・マスタにないコードを捨てた）。画面で目立たせる
 	CheckFields []string `json:"checkFields"`
+	// Safety は出品してよい物かの AI の確認（ok / caution / block）。block のとき、出品は 422 で止まる（item の CreateItem）
+	Safety Safety `json:"safety"`
 }
 
 // DraftResult は POST /api/ai/listing-drafts/photos のレスポンス。

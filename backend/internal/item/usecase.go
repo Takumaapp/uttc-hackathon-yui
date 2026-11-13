@@ -89,6 +89,8 @@ type AIJobs interface {
 	ListingDraftUsable(ctx context.Context, userID, jobID uuid.UUID) (bool, error)
 	// ReferencePriceFor は jobID が「userID 本人の・成功した・参考価格のジョブ」で、価格があるなら、その答えを返す（なければ found = false）。
 	ReferencePriceFor(ctx context.Context, userID, jobID uuid.UUID) (ref ReferencePrice, found bool, err error)
+	// ListingBlocked は jobID が「userID 本人の・成功した下書き」で、AI の安全チェックが block（出品禁止物）なら true。note は AI の説明。
+	ListingBlocked(ctx context.Context, userID, jobID uuid.UUID) (blocked bool, note string, err error)
 }
 
 type Usecase struct {
@@ -455,6 +457,16 @@ func (u *Usecase) CreateItem(ctx context.Context, uid string, in ItemInput) (Det
 		}
 		if !ok {
 			return Detail{}, &ValidationError{Fields: map[string]string{"aiJobId": "invalid"}}
+		}
+		// AI の安全チェックが block（使用済みの下着・武器・偽物など）の下書きから出品しようとしたら 422 で止める。
+		// 画面でも出品ボタンを止めるが、画面を通らずに API を直接呼ばれても出品されないよう、サーバーでも確かめる
+		blocked, note, err := u.aiJobs.ListingBlocked(ctx, sellerID, *aiJobID)
+		if err != nil {
+			return Detail{}, fmt.Errorf("check ai safety: %w", err)
+		}
+		if blocked {
+			slog.Info("listing blocked by ai safety", "sellerId", sellerID, "aiJobId", *aiJobID)
+			return Detail{}, &ProhibitedError{Note: note}
 		}
 		f.SourceAIJobID = aiJobID
 	}

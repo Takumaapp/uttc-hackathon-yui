@@ -245,8 +245,10 @@ func (s *fakeStorage) Read(context.Context, string, int64) ([]byte, error) {
 
 // fakeAIJobs は AI ジョブの偽物。usable に入れた「ユーザー ID → 使ってよいジョブ ID」だけが通る。
 type fakeAIJobs struct {
-	usable map[uuid.UUID]uuid.UUID // ジョブ ID → 持ち主
-	refs   map[uuid.UUID]fakeRef
+	usable    map[uuid.UUID]uuid.UUID // ジョブ ID → 持ち主
+	refs      map[uuid.UUID]fakeRef
+	blocked   map[uuid.UUID]uuid.UUID // 安全チェックが block のジョブ ID → 持ち主
+	blockNote string
 }
 
 func (f *fakeAIJobs) ListingDraftUsable(_ context.Context, userID, jobID uuid.UUID) (bool, error) {
@@ -303,4 +305,10 @@ func (f *fakeAIJobs) ReferencePriceFor(_ context.Context, userID, jobID uuid.UUI
 type fakeRef struct {
 	owner uuid.UUID
 	ref   ReferencePrice
+}
+
+// ListingBlocked は安全チェックの偽物。blocked に入れた「ジョブ ID → 持ち主」は block、説明は blockNote。
+func (f *fakeAIJobs) ListingBlocked(_ context.Context, userID, jobID uuid.UUID) (bool, string, error) {
+	owner, ok := f.blocked[jobID]
+	return ok && owner == userID, f.blockNote, nil
 }

@@ -14,7 +14,7 @@ import (
 )
 
 // promptVersion はプロンプトの版（ai_jobs.prompt_version）。プロンプト・スキーマを変えたら上げて、前後を比べられるようにする。
-const promptVersion = "listing_draft_photo_v4"
+const promptVersion = "listing_draft_photo_v5"
 
 // unknownCode は「わからない」を表す選択肢。Gemini の enum に null を混ぜると不安定なので、この文字で答えてもらい、サーバーで null にする。
 const unknownCode = "unknown"
@@ -47,6 +47,7 @@ type aiOutput struct {
 	FitHeightMax        int               `json:"fitHeightMax"`
 	SuggestedPrice      int               `json:"suggestedPrice"`
 	Confidence          map[string]string `json:"confidence"`
+	Safety              *Safety           `json:"safety"` // 出品してよい物かの確認。なければ ok にする（safety.go）
 }
 
 // childCategories は出品で選べる子カテゴリ（ジャケットなど）。親（アウターなど）の名前もつけて返す。
@@ -110,6 +111,7 @@ func draftSchema(m item.Masters) map[string]any {
 			"fitHeightMin":        integer(0, maxFitHeight, "合う身長の下限（cm）。推定できなければ 0"),
 			"fitHeightMax":        integer(0, maxFitHeight, "合う身長の上限（cm）。推定できなければ 0"),
 			"suggestedPrice":      integer(0, maxPrice, "価格の目安（円）。わからなければ 0"),
+			"safety":              safetySchema(),
 			"confidence": map[string]any{
 				"type": "object", "properties": confidence, "required": confidenceKeys,
 				"description": "項目ごとの自信",
@@ -117,7 +119,7 @@ func draftSchema(m item.Masters) map[string]any {
 		},
 		"required": []string{"title", "description", "categoryCode", "colorCode", "containedColorCodes", "materialCode",
 			"brand", "brandEvidence", "sizeLabel", "condition", "conditionReason", "genderTarget", "fitHeightMin", "fitHeightMax",
-			"suggestedPrice", "confidence"},
+			"suggestedPrice", "confidence", "safety"},
 	}
 }
 
@@ -147,7 +149,7 @@ const systemPrompt = `あなたは日本のフリマアプリ（メルカリの�
 - どちら向けか（genderTarget）は、デザイン・サイズ表記・タグなど根拠が読み取れるときだけ mens / womens にする。根拠がなければ推測せず unisex にし、自信を low にする。
 - 説明文・着こなしの提案は、上で決めた項目（genderTarget・materialCode・色・カテゴリ）と食い違わないようにする。メンズなら女性向けの着こなし（ワンピースなど）を、レディースなら男性向けを提案しない。unisex のときは性別を決めつけず、「男女どちらでも」の言い方にする。着こなしの提案（合わせるアイテム）は、genderTarget に合ったものだけにする（レディースならスカート・ワンピースも可、メンズなら不可）。素材が見た目だけで確かでない（自信が low）ときは、素材タグと説明文の両方で同じ言い方にそろえ、「レザー」と言い切らず「レザー調（素材は写真では断定できません）」のように書く。素材タグがレザー系なら、説明文で「フェイクレザー」と書かない。
 - 価格の目安は、日本の中古フリマでの相場を大まかに。わからなければ 0。
-- 自信（confidence）は正直に。推測で決めた項目は low にする。`
+- 自信（confidence）は正直に。推測で決めた項目は low にする。` + safetyPrompt
 
 // buildPrompt は写真のあとに渡す指示（マスタの選択肢を含む）を作る。
 func buildPrompt(m item.Masters, photoCount int, hint *DraftHint) string {
@@ -213,6 +215,7 @@ func validateDraft(out aiOutput, m item.Masters) Draft {
 		ConditionReason:     cleanText(out.ConditionReason, 200, false),
 		ContainedColorCodes: []string{},
 		Confidence:          map[string]string{},
+		Safety:              validateSafety(out.Safety),
 	}
 	if d.Title == "" {
 		check["title"] = true
