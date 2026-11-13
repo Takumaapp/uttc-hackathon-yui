@@ -1352,7 +1352,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 
 #### `GET /demand/seekers?category=jacket&color=navy&gender=mens&heightMin=165&heightMax=175`（○）— 出品フォームの「この条件を探している人」
 
-`category` は必須。`gender` は省くと `unisex`。`heightMin`・`heightMax` は 100〜230（両方あるときだけ身長で絞る）。**自分の行動は数えない**。
+`category` は必須。`gender` は省くと `unisex`。`heightMin`・`heightMax` は 100〜230（両方あるときだけ身長で絞る）。**自分の行動は数えない**。ただし `includeMe=true` を付けると自分も数える（さがす画面の「この条件を探している人」。検索した本人も需要の 1 人で、ホット・商品の札と同じ「出品者以外の全員」の数え方にそろえるため。2026-11）。
 
 ```json
 { "peopleCount": 7, "peopleLabel": "7人", "budgetCenter": 5000 }

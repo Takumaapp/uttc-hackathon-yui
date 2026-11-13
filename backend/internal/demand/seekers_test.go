@@ -2,6 +2,7 @@ package demand
 
 import (
 	"context"
+	"net/url"
 	"testing"
 
 	"github.com/google/uuid"
@@ -184,5 +185,53 @@ func TestListSeekerIDsMatchesCountDB(t *testing.T) {
 		if id == ids[1] {
 			t.Error("opted-out user must be excluded")
 		}
+	}
+}
+
+// fakeSeekerRepo は、数えるときに除いた人（exclude）を覚える偽物。
+type fakeSeekerRepo struct{ exclude uuid.UUID }
+
+func (f *fakeSeekerRepo) CountSeekersForCondition(_ context.Context, _ SeekerCondition, exclude uuid.UUID) (SeekerCount, error) {
+	f.exclude = exclude
+	return SeekerCount{People: 5}, nil
+}
+
+func (f *fakeSeekerRepo) MyGenreHints(context.Context, uuid.UUID) ([]GenreHint, error) {
+	return nil, nil
+}
+
+// includeMe のときだけ自分も数える（さがす画面）。ふだんの出品フォームは自分を除く。
+func TestSeekersIncludeMe(t *testing.T) {
+	taro := newUser("taro", nil, "male", false)
+	repo := &fakeSeekerRepo{}
+	uc := NewUsecase(nil, fakeUsers{taro.ID: taro})
+	uc.UseSeekers(repo)
+	ctx := context.Background()
+
+	if _, err := uc.Seekers(ctx, "uid-taro", SeekerCondition{CategoryCode: "jacket", GenderTarget: "unisex"}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.exclude != taro.ID {
+		t.Errorf("ふだんは自分を除くはず: %v", repo.exclude)
+	}
+	if _, err := uc.Seekers(ctx, "uid-taro", SeekerCondition{CategoryCode: "jacket", GenderTarget: "unisex", IncludeMe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.exclude != uuid.Nil {
+		t.Errorf("includeMe は誰も除かないはず: %v", repo.exclude)
+	}
+}
+
+func TestParseSeekerConditionIncludeMe(t *testing.T) {
+	c, errs := parseSeekerCondition(url.Values{"category": {"jacket"}, "includeMe": {"true"}})
+	if len(errs) > 0 || !c.IncludeMe {
+		t.Errorf("includeMe=true: %+v %v", c, errs)
+	}
+	c, errs = parseSeekerCondition(url.Values{"category": {"jacket"}})
+	if len(errs) > 0 || c.IncludeMe {
+		t.Errorf("省略は false: %+v %v", c, errs)
+	}
+	if _, errs = parseSeekerCondition(url.Values{"category": {"jacket"}, "includeMe": {"yes"}}); len(errs) == 0 {
+		t.Error("includeMe=yes は不正")
 	}
 }

@@ -237,3 +237,21 @@ func TestRecommendations(t *testing.T) {
 		}
 	})
 }
+
+// カテゴリが読めず、色とキーワードしかない検索：全部外した段（＝何でも出る段）は作らない
+func TestRelaxStepsNeverDropEverything(t *testing.T) {
+	parentOf := func(string) (string, bool) { return "", false }
+	steps := relaxSteps(SearchParams{Colors: []string{"purple"}, Keywords: []string{"ヴィンテージ", "ポンチョ"}}, parentOf)
+	if len(steps) != 1 || !slices.Equal(steps[0].relaxed, []string{"color"}) || len(steps[0].params.Keywords) == 0 {
+		t.Fatalf("色だけ外してキーワードは残すはず: %+v", steps)
+	}
+	// 色だけの検索：色を外すと何でも出るので、段を作らない
+	if got := relaxSteps(SearchParams{Colors: []string{"purple"}}, parentOf); len(got) != 0 {
+		t.Fatalf("色だけの検索は段なし: %+v", got)
+	}
+	// カテゴリが読めているときは、キーワードを外してもカテゴリが残る
+	steps = relaxSteps(SearchParams{Category: ptr("poncho"), Keywords: []string{"ヴィンテージ"}}, parentOf)
+	if len(steps) != 1 || steps[0].params.Category == nil {
+		t.Fatalf("カテゴリは残るはず: %+v", steps)
+	}
+}

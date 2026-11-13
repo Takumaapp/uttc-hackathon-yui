@@ -22,6 +22,8 @@ type SeekerCondition struct {
 	GenderTarget string // mens / womens / unisex
 	FitHeightMin *int
 	FitHeightMax *int
+	// IncludeMe が true なら、見ている本人の検索も数える（さがす画面。ホット・商品の札と同じく「出品者以外の全員」）。出品フォームは false（自分は数えない）
+	IncludeMe bool
 }
 
 // SeekerCount は DB から読んだ正確な値（外に出す前に toSeekers を通す）。
@@ -94,7 +96,8 @@ func toSeekers(c SeekerCount) Seekers {
 	return out
 }
 
-// Seekers は出品フォームの条件を探している人を数える（GET /api/demand/seekers）。自分の行動は数えない。
+// Seekers は条件を探している人を数える（GET /api/demand/seekers）。ふつう自分の行動は数えない（出品フォーム）。
+// c.IncludeMe のときだけ自分も数える（さがす画面。検索した本人も需要の 1 人で、ホット・商品の札の数え方と同じ）。
 func (u *Usecase) Seekers(ctx context.Context, uid string, c SeekerCondition) (Seekers, error) {
 	v, err := u.viewer(ctx, uid)
 	if err != nil {
@@ -106,7 +109,11 @@ func (u *Usecase) Seekers(ctx context.Context, uid string, c SeekerCondition) (S
 	if u.seekers == nil {
 		return Seekers{}, nil
 	}
-	n, err := u.seekers.CountSeekersForCondition(ctx, c, v.UserID)
+	exclude := v.UserID
+	if c.IncludeMe {
+		exclude = uuid.Nil // 誰も除かない（nil の UUID の人はいない）
+	}
+	n, err := u.seekers.CountSeekersForCondition(ctx, c, exclude)
 	if err != nil {
 		return Seekers{}, fmt.Errorf("count seekers: %w", err)
 	}
