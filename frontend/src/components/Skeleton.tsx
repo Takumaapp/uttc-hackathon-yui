@@ -66,3 +66,20 @@ export function SkeletonCards({ count = 1 }: { count?: number }) {
     </div>
   )
 }
+
+/** 画面まるごとの形（見出しの棒 + カード 3 枚）。画面の部品を読み込んでいる間・ログイン状態を確かめている間に出す */
+export function SkeletonScreen() {
+  return (
+    <div className="skel-screen" aria-busy="true">
+      <span className="visually-hidden">読み込み中…</span>
+      <span className="skel skel-head" aria-hidden="true" />
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="skel-block" aria-hidden="true">
+          <span className="skel skel-line" style={{ width: '35%' }} />
+          <span className="skel skel-line" style={{ width: '85%', height: 16 }} />
+          <span className="skel skel-line" style={{ width: '60%' }} />
+        </div>
+      ))}
+    </div>
+  )
+}

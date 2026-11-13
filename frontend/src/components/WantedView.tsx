@@ -1,5 +1,5 @@
 // ホットの「探してます」：受付中の投稿を新しい順に（GET /api/wanted-posts）。カテゴリで絞れる（?wcat=jacket）。
-// 上に「探してますを投稿」。各カードの「持っている → 出品する」で、その条件を入れた出品フォームへ。
+// 上に「「探してます」を投稿」。各カードの「持っている → 出品する」で、その条件を入れた出品フォームへ。
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMasters } from '../lib/masters'
@@ -60,7 +60,7 @@ export function WantedView() {
           買いたい人が「こんな服を探しています」と書いた投稿です。名前は出ません。持っていたら、そのまま出品できます。
         </p>
         <Link to="/wanted/new" className="btn primary block">
-          探してますを投稿
+          「探してます」を投稿
         </Link>
       </div>
 

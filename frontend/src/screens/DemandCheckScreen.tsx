@@ -279,6 +279,15 @@ function Intro({ onPick }: { onPick: () => void }) {
 }
 
 function Working({ previewUrl, step }: { previewUrl: string; step: 'upload' | 'ai' }) {
+  // 手順は 1.2 秒ごとに次へ進めて、3 つが順番に点く。最後の「探している人を数える」は、結果が出るまで「進行中」のまま
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => Math.min(n + 1, 2)), 1200)
+    return () => clearInterval(t)
+  }, [])
+  // 実際の進み（upload → ai）より遅れて見えないよう、時間の進みと実際の進みの大きいほうを使う
+  const cur = Math.max(tick, step === 'ai' ? 1 : 0)
+  const steps = ['写真を送る', '色・形・カテゴリ・合う身長を読み取り', '探している人を数える']
   return (
     <section className="dc-working" role="status" aria-live="polite">
       <img className="dc-working-img" src={previewUrl} alt="選んだ写真" />
@@ -288,10 +297,14 @@ function Working({ previewUrl, step }: { previewUrl: string; step: 'upload' | 'a
         </div>
         <p className="ai-analyzing-t">{step === 'upload' ? '写真を送っています…' : 'AIが服を読み取っています…'}</p>
         <ol className="ai-steps">
-          <li className={step === 'upload' ? 'doing' : 'done'}>写真を送る</li>
-          <li className={step === 'ai' ? 'doing' : ''}>色・形・カテゴリ・合う身長を読み取り</li>
-          <li>探している人を数える</li>
+          {steps.map((s, i) => (
+            <li key={s} className={i < cur ? 'done' : i === cur ? 'doing' : ''}>
+              {s}
+            </li>
+          ))}
         </ol>
+        {/* 終わりの見えない細い進行バー（光が流れる。視差効果を減らす設定では止まって見える） */}
+        <span className="ai-bar" aria-hidden="true" />
       </div>
     </section>
   )
@@ -577,7 +590,7 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
       </section>
 
       <p className="dc-note">
-        探している人の数は、過去30日にこの条件で探した人の数です（名前は出ません）。3人未満は「少数」と表示します。
+        この人数は、過去30日にこの条件を探している人の数です（名前は出ません）。3人未満は「少数」と表示します。
       </p>
 
       <div className="dc-cta">

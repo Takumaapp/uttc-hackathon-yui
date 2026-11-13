@@ -370,7 +370,7 @@ function ZeroResult({
       <div className="wanted-cta">
         <p className="note">「探してます」を投稿すると、条件と予算が公開され、持っている人に届きます（名前は出ません）。</p>
         <Link to={wantedNewPath(toQuery(state))} className="btn primary block">
-          探してますを投稿
+          「探してます」を投稿
         </Link>
         <button type="button" className="btn secondary block" onClick={onClear}>
           条件を変える
@@ -383,21 +383,28 @@ function ZeroResult({
 /** 何も入れていないとき：よく探されている条件（ホットの上位）をワンタップで試せるようにする */
 function PopularConditions({ onPick }: { onPick: (f: Filters) => void }) {
   const [genres, setGenres] = useState<DemandGenre[]>([])
+  // 読み込み中は同じ高さのスケルトンを出しておく（届いてから「すべての商品」が下に押されない。CLS 対策）
+  const [loading, setLoading] = useState(true)
   useEffect(() => {
     let alive = true
     api<RankingsResponse>('GET', '/demand/rankings?limit=4').then(
-      (r) => alive && setGenres(r.items),
-      () => {}, // 出せなくても検索はできるので、気にしない
+      (r) => {
+        if (!alive) return
+        setGenres(r.items)
+        setLoading(false)
+      },
+      () => alive && setLoading(false), // 出せなくても検索はできるので、気にしない
     )
     return () => {
       alive = false
     }
   }, [])
-  if (genres.length === 0) return null
+  if (!loading && genres.length === 0) return null
   return (
-    <section className="stack-s">
+    <section className="stack-s search-pop">
       <h2 className="sec-h">よく探されている条件</h2>
       <div className="chips">
+        {loading && [0, 1, 2, 3].map((i) => <span key={i} className="skel chip-skel" aria-hidden="true" />)}
         {genres.map((g) => (
           <button
             key={g.label}
