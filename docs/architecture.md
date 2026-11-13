@@ -133,7 +133,7 @@ docker run --rm -v "$(pwd):/src" -w /src sqlc/sqlc:1.30.0 generate
 
 ## 追記（2026-10-29）：AI の下書きの PR で決めたこと
 
-- **`platform/gemini`**：Vertex AI の Go SDK（`google.golang.org/genai`）を包んだ道具。`Generator` インターフェース（`GenerateJSON`・`Model`）だけを外に見せるので、ai モジュールのテストは偽物で動く。1 回 30 秒で打ち切り、一時的な失敗（429・5xx・通信切れ）なら 1 回だけやり直す。構造化出力は `ResponseJsonSchema`（JSON Schema の `map`）で渡す。
+- **`platform/gemini`**：Vertex AI の Go SDK（`google.golang.org/genai`）を包んだ道具。`Generator` インターフェース（`GenerateJSON`・`Model`）だけを外に見せるので、ai モジュールのテストは偽物で動く。1 回 15 秒で打ち切り、一時的な失敗（429・5xx・通信切れ）か打ち切りなら、別のリージョン（`GEMINI_FALLBACK_LOCATION`、既定 `global`）で 1 回だけやり直す。構造化出力は `ResponseJsonSchema`（JSON Schema の `map`）で渡す。
 - **モデルとリージョン**：既定は `gemini-3.5-flash` を `asia-northeast1`（東京）で。2026-10 にこのプロジェクトで実際に呼べることを確かめた（`gemini-2.5-flash` などは 404 で使えなかった）。環境変数 `GEMINI_MODEL`・`GOOGLE_CLOUD_LOCATION` で変えられる（より新しい `gemini-3.6-flash`・`gemini-3.7-flash` は `global` でだけ呼べた）。
 - **ai と item の向き**：ai は item を使う（マスタと `item_media` の行を item の usecase から読む＝`Catalog` インターフェース）。item は「aiJobId が使えるか」だけを ai に頼むが、item の usecase を作る時点では ai の usecase はまだないので、ai の小さな部品 `ai.JobChecker`（ai_jobs を読むだけ）を `item.AIJobs` インターフェースとして渡す。こうして依存の向きは **ai → item の一方通行**のまま。
 - **写真の読み出し**：`platform/storage` に `Read(key, maxBytes)` を足した（local はディスクから、gcs はバケットから。gcs はまだ本物で試していない）。写真は小さいので Go が読んでバイトで Gemini に渡す。

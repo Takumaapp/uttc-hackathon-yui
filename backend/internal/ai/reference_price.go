@@ -38,7 +38,7 @@ const (
 	referencePricePromptVersion = "reference-price-v1"
 	referencePricePerUserHour   = 20
 	referencePricePerDay        = 50
-	referencePriceTimeout       = 15 * time.Second
+	referencePriceTimeout       = 35 * time.Second // 検索 15 秒 + 待ち 1 秒 + 別のリージョンで 15 秒（gemini.searchAttemptTimeout）
 	minReferencePrice           = 500
 	maxReferencePrice           = 2_000_000
 	maxReferenceTitle           = 40 // 画面の「参考：○○」に出す題名の長さ

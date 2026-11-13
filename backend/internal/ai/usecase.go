@@ -44,6 +44,13 @@ type ObjectReader interface {
 	Read(ctx context.Context, key string, maxBytes int64) ([]byte, error)
 }
 
+// 写真の下書きの時間の決まり。Gemini は 1 回 15 秒で見切り、別のリージョンでやり直す（15 + 待ち 1 + 15 = 31 秒）。
+// 全体の上限はそれより少し長い 34 秒にして、DB・写真の読み込みを足しても最悪 40 秒以内に収める。
+const (
+	photoGeminiTimeout = 15 * time.Second
+	photoDraftTimeout  = 34 * time.Second
+)
+
 type Usecase struct {
 	repo    Repository
 	users   UserDirectory
@@ -114,13 +121,16 @@ func (u *Usecase) DraftFromPhotos(ctx context.Context, uid string, rawIDs []stri
 		"storagePaths": pathsOf(used),
 		"hint":         hint,
 	})
+	ctx, cancel := context.WithTimeout(ctx, photoDraftTimeout)
+	defer cancel()
 	out, err := u.runDraft(ctx, draftCall{
 		userID: userID, jobType: JobListingDraftPhoto, promptVersion: promptVersion, input: input,
 		req: gemini.Request{
-			System: systemPrompt,
-			Prompt: buildPrompt(masters, len(images), hint),
-			Images: images,
-			Schema: draftSchema(masters),
+			System:  systemPrompt,
+			Prompt:  buildPrompt(masters, len(images), hint),
+			Images:  images,
+			Schema:  draftSchema(masters),
+			Timeout: photoGeminiTimeout,
 		},
 		parse: func(raw string) (Draft, string, error) {
 			d, err := parseDraft(raw, masters, hint)

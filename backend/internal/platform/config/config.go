@@ -29,9 +29,10 @@ type Config struct {
 
 	// AI（Vertex AI の Gemini）。GoogleCloudProject が空なら AI を使わずに起動し、AI の API は 502 を返す
 	// （AI を使わない作業なら、gcloud の準備なしで手元で動かせるように）。
-	GoogleCloudProject  string // GCP のプロジェクト ID
-	GoogleCloudLocation string // Vertex AI のリージョン（既定 asia-northeast1）
-	GeminiModel         string // 使うモデル（既定 DefaultGeminiModel）
+	GoogleCloudProject     string // GCP のプロジェクト ID
+	GoogleCloudLocation    string // Vertex AI のリージョン（既定 asia-northeast1）
+	GeminiModel            string // 使うモデル（既定 DefaultGeminiModel）
+	GeminiFallbackLocation string // やり直し用のリージョン（既定 global。空ならやり直しも同じリージョン）
 
 	// 内部ジョブ（Cloud Scheduler から呼ぶ API）を呼んでよい相手。空なら手元では誰でも呼べ、Cloud Run の上では全部断る
 	JobAudience     string // Cloud Scheduler が付ける ID トークンの宛先（このサーバーの URL）
@@ -63,9 +64,10 @@ func Load() (Config, error) {
 		LocalMediaDir:  getEnv("LOCAL_MEDIA_DIR", ".local-media"),
 		PublicBaseURL:  strings.TrimRight(getEnv("PUBLIC_BASE_URL", "http://localhost:"+port), "/"),
 
-		GoogleCloudProject:  os.Getenv("GOOGLE_CLOUD_PROJECT"),
-		GoogleCloudLocation: getEnv("GOOGLE_CLOUD_LOCATION", "asia-northeast1"),
-		GeminiModel:         getEnv("GEMINI_MODEL", DefaultGeminiModel),
+		GoogleCloudProject:     os.Getenv("GOOGLE_CLOUD_PROJECT"),
+		GoogleCloudLocation:    getEnv("GOOGLE_CLOUD_LOCATION", "asia-northeast1"),
+		GeminiModel:            getEnv("GEMINI_MODEL", DefaultGeminiModel),
+		GeminiFallbackLocation: lookupEnv("GEMINI_FALLBACK_LOCATION", "global"),
 
 		JobAudience:     os.Getenv("JOB_AUDIENCE"),
 		JobInvokerEmail: os.Getenv("JOB_INVOKER_EMAIL"),
@@ -105,6 +107,14 @@ func checkStorage(cfg Config, kService string) error {
 		return fmt.Errorf("STORAGE_BACKEND must be %q or %q, got %q", StorageLocal, StorageGCS, cfg.StorageBackend)
 	}
 	return nil
+}
+
+// lookupEnv は、設定されていなければ fallback、設定されていて空なら空を返す（空で「使わない」を表すため）。
+func lookupEnv(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return fallback
 }
 
 func getEnv(key, fallback string) string {

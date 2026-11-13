@@ -985,7 +985,7 @@ DM は「購入前の非公開の相談」と「購入後のやりとり」に�
 - Gemini には**構造化出力（JSON スキーマ指定）**を使い、カテゴリ・色はマスタのコードの中からしか選べないようにする（`enum` 指定）。
 - **写真**は Go が置き場所（`platform/storage` の `Read`）から読んで、画像のバイトとして Gemini に渡す（画面で長い辺 1600px に縮めてあり小さいため。手元の `local` でも同じ形で動く）。**動画**は大きいので、本番は Cloud Storage の `gs://` の場所をそのまま渡す（Go がダウンロードしない）。手元の `local` だけ、20MB までの動画を中身で渡す。
 - 使いすぎ防止：1 人 1 時間あたり写真の下書き 30 回・動画の下書き 10 回まで（超えたら 429。`ai_jobs` の行数で数える。失敗した回も数える）。
-- モデルは環境変数 `GEMINI_MODEL`（既定 `gemini-3.5-flash`）、リージョンは `GOOGLE_CLOUD_LOCATION`（既定 `asia-northeast1`）。1 回 30 秒（動画の下書きだけ 110 秒）で打ち切り、一時的な失敗（429・5xx・通信切れ）なら 1 回だけやり直す。
+- モデルは環境変数 `GEMINI_MODEL`（既定 `gemini-3.5-flash`）、リージョンは `GOOGLE_CLOUD_LOCATION`（既定 `asia-northeast1`）。1 回 15 秒（動画の下書きだけ 110 秒）で打ち切り、一時的な失敗（429・5xx・通信切れ）か打ち切りなら、別のリージョン（`GEMINI_FALLBACK_LOCATION`、既定 `global`）で 1 回だけやり直す。
 - `GOOGLE_CLOUD_PROJECT` がない設定で起動したときは、AI の API は 502 `AI_UNAVAILABLE` を返す。
 
 #### `POST /ai/listing-drafts/photos` — 写真から出品の下書き（同期）

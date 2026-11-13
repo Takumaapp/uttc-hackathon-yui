@@ -45,6 +45,8 @@ JOB_AUDIENCE: "https://uttc-backend-839981065378.asia-northeast1.run.app"
 JOB_INVOKER_EMAIL: "uttc-scheduler@project-9bad7b0d-7763-4f5a-b88.iam.gserviceaccount.com"
 ```
 
+**Gemini のやり直し（2026-11-13）**：本番で、`asia-northeast1` の Gemini が約 29.5 秒固まって `500 INTERNAL` を返すことがあった。そこで AI の 1 回の呼び出しは 15 秒（動画の下書きだけ 110 秒）で見切り、一時的な失敗か見切りなら、1 秒待って別のリージョンで 1 回だけやり直す。やり直し先は環境変数 `GEMINI_FALLBACK_LOCATION`（未設定なら `global`、空文字にすると無効）。`global` で `gemini-3.5-flash` が呼べることは 2026-11-13 に確かめた。サービスアカウントは同じものでリージョンをまたいで使えるので、権限（IAM）の追加はいらない。写真の下書きは最悪でも約 34 秒（ログに `gemini ok` / `gemini attempt failed` と回・リージョンが出る）。
+
 画面は `main` に取り込むと Vercel が自動で作り直す。Vercel の環境変数は `frontend/.env.example` の 5 つ（`VITE_API_BASE_URL` は上のサーバーのアドレス）。
 
 ## 本番の DB に表を作る

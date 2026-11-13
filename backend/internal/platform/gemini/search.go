@@ -58,35 +58,17 @@ type Searcher interface {
 	Model() string
 }
 
-// searchAttemptTimeout は検索つきの 1 回の上限。検索してから答えるので、ふつうの呼び出し（30 秒）より少し長くする。
-const searchAttemptTimeout = 45 * time.Second
+// searchAttemptTimeout は検索つきの 1 回の上限。検索してから答えるが、ふつうは 5〜10 秒なので 15 秒で見切り、別のリージョンでやり直す。
+const searchAttemptTimeout = 15 * time.Second
 
-// SearchWeb は Google 検索を道具として渡して答えてもらう。一時的な失敗なら 1 回だけやり直す（GenerateJSON と同じ）。
+// SearchWeb は Google 検索を道具として渡して答えてもらう。一時的な失敗・打ち切りなら、別のリージョンで 1 回だけやり直す（GenerateJSON と同じ）。
 func (c *Client) SearchWeb(ctx context.Context, req SearchRequest) (SearchResult, error) {
 	contents, config := buildSearchCall(req)
 	timeout := c.searchTimeout
 	if timeout == 0 { // テストで作った Client（timeout だけ決めてある）
 		timeout = c.timeout
 	}
-
-	call := func() (*genai.GenerateContentResponse, error) {
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		res, err := c.generate(ctx, c.model, contents, config)
-		if err != nil {
-			return nil, fmt.Errorf("gemini search (%s): %w", c.model, err)
-		}
-		return res, nil
-	}
-	res, err := call()
-	if err != nil && isTransient(err) && ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-			return SearchResult{}, ctx.Err()
-		case <-time.After(c.wait):
-		}
-		res, err = call()
-	}
+	res, err := c.do(ctx, "search", timeout, contents, config)
 	if err != nil {
 		return SearchResult{}, err
 	}
