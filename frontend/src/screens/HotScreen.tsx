@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { CondText } from '../components/CondText'
 import { CountUp } from '../components/CountUp'
 import { DemandMap, type MapGender } from '../components/DemandMap'
 import { DemandTag } from '../components/DemandTag'
@@ -177,7 +178,7 @@ function RankRow({ genre: g, growthMode }: { genre: DemandGenre; growthMode: boo
       </span>
       <span className="rank-body">
         <span className="rank-label">
-          {g.label}
+          <CondText text={g.label} />
           {g.matchesMe && <span className="you-chip">あなたに合う</span>}
         </span>
         {/* 需要の見た目はホームと同じ丸い札にそろえる（オーナー決定 2026-11-01） */}
@@ -234,7 +235,7 @@ function LikelySection() {
             <span className="rank-badge">人気{g.rank}位</span>
             {growthText(g) && <span className={`trend ${growthText(g)!.cls}`}>{growthText(g)!.text}</span>}
           </div>
-          <h3 className="mine-label">{g.label}</h3>
+          <h3 className="mine-label"><CondText text={g.label} /></h3>
           <p className="note">{message}</p>
           <div className="mine-stats">
             <div>

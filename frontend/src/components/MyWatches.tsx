@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { fetchWatches, removeWatch, type Watch } from '../lib/watch'
 import { showToast } from '../lib/toast'
 import { trendMark } from '../lib/trend'
+import { CondText } from './CondText'
 import { FlameIcon } from './Icons'
 
 
@@ -55,7 +56,7 @@ export function MyWatches() {
               {w.photoUrl ? <img src={w.photoUrl} alt="" loading="lazy" /> : <span className="bought-noimg">写真なし</span>}
             </Link>
             <div className="bought-main">
-              <p className="bought-title">{w.conditionLabel}</p>
+              <p className="bought-title"><CondText text={w.conditionLabel} /></p>
               <p className="watch-now">
                 <FlameIcon size={14} />
                 <span>いま探している人</span>

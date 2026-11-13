@@ -75,12 +75,11 @@ function Sparkline({ series }: { series: DemandIndexResponse['series'] }) {
 
 function Change({ rate }: { rate: number }) {
   const cls = rate > 0 ? 'up' : 'flat' // 下がっても赤にしない（ふつうのグレー）
-  const mark = rate > 0 ? '▲' : rate < 0 ? '▼' : '→'
   const aria = rate > 0 ? `先週より${rate}%増えています` : rate < 0 ? `先週より${-rate}%減っています` : '先週と同じです'
   return (
     <span className={`dix-chip ${cls}`} role="img" aria-label={aria}>
-      {mark}
-      {Math.abs(rate)}% 先週比
+      {/* 増えたときだけ緑の ▲。減ったときは矢印も赤も使わず、数字だけを静かに出す（数は変えない） */}
+      {rate > 0 ? `▲${rate}% 先週比` : rate < 0 ? `先週比 −${-rate}%` : '先週と同じ'}
     </span>
   )
 }

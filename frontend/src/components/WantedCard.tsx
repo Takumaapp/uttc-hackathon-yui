@@ -3,6 +3,7 @@
 // 「持っている → 出品する」で、投稿の条件を入れた出品フォームへ。自分の投稿では代わりに「閉じる」。
 import { Link } from 'react-router-dom'
 import { yen } from '../lib/labels'
+import { CondText } from './CondText'
 import { daysAgo, daysLeft, wantedSellPath, type WantedPost } from '../lib/wanted'
 import { DemandTag } from './DemandTag'
 
@@ -26,7 +27,7 @@ export function WantedCard({ post: p, onClose, closing }: Props) {
           {p.mine && <> ・ {open ? daysLeft(p.expiresAt) : statusText[p.status]}</>}
         </span>
       </div>
-      <h3 className="wanted-label">{p.label}</h3>
+      <h3 className="wanted-label"><CondText text={p.label} /></h3>
       <p className="wanted-budget">
         予算 <b>{p.budgetMax != null ? `〜${yen(p.budgetMax)}` : '指定なし'}</b>
       </p>
