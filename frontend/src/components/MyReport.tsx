@@ -9,7 +9,7 @@ import { yen } from '../lib/labels'
 import { closetValue, monthlySales, seekersChange, topChance } from '../lib/mypage'
 import type { Loaded } from '../lib/useLoad'
 import type { BalanceResponse, InsightsOverview, LikelyItemsResponse, Transaction } from '../lib/types'
-import { FlameIcon } from './Icons'
+import { CameraIcon, FlameIcon } from './Icons'
 
 type Props = {
   insights: Loaded<InsightsOverview>
@@ -39,11 +39,23 @@ export function MyReport({ insights, balance, sellerTx, likely, hideSales = fals
     <section className="report" aria-label="あなたの需要レポート">
       <h2 className="report-h">あなたの需要レポート</h2>
 
-      <div className="rep-main">
+      {/* 出品がないときは「0」を大きく見せず、最初の一歩（撮るだけ需要チェック）を主なボタンにする */}
+      {insights.status === 'ok' && !hasListing && (
+        <div className="rep-cta">
+          <span className="rep-cta-ic" aria-hidden="true">
+            <CameraIcon size={24} />
+          </span>
+          <p className="rep-cta-t">持っている服を撮るだけで、探している人の数がわかります</p>
+          <Link to="/check" className="btn primary block rep-cta-b">
+            撮るだけ<wbr />需要チェック
+          </Link>
+        </div>
+      )}
+      <div className="rep-main" hidden={insights.status === 'ok' && !hasListing}>
         <p className="rep-label">あなたの出品を探している人</p>
         {insights.status === 'loading' && <Skel w={40} />}
         {insights.status === 'error' && <Unavailable />}
-        {insights.status === 'ok' && (
+        {insights.status === 'ok' && hasListing && (
           <>
             <p className="rep-big">
               <FlameIcon size={22} />
@@ -98,12 +110,15 @@ export function MyReport({ insights, balance, sellerTx, likely, hideSales = fals
           </span>
         </Link>
       )}
-      <Link to="/check" className="rep-check">
-        <span>持っている服を撮って、探している人をチェック</span>
-        <span className="rep-go" aria-hidden="true">
-          撮る ›
-        </span>
-      </Link>
+      {/* 出品がないときは、上の大きなボタンが同じ役目なので出さない */}
+      {!(insights.status === 'ok' && !hasListing) && (
+        <Link to="/check" className="rep-check">
+          <span>持っている服を撮って、<span className="nowrap">需要チェック</span></span>
+          <span className="rep-go" aria-hidden="true">
+            撮る ›
+          </span>
+        </Link>
+      )}
     </section>
   )
 }

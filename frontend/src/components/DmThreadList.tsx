@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
+import { EmptyState } from './EmptyState'
+import { ChatIcon } from './Icons'
 import { chatTime } from '../lib/dm'
 import type { DmThread, Page } from '../lib/types'
 
@@ -56,7 +58,16 @@ export function DmThreadList({ itemId, limit = 20, showMore = true }: Props) {
     <>
       {error && <p className="error">{error}</p>}
       {items === null && !error && <p className="muted">読み込み中…</p>}
-      {items?.length === 0 && <p className="muted">まだメッセージはありません。</p>}
+      {items?.length === 0 && !showMore && <p className="muted">まだメッセージはありません。</p>}
+      {items?.length === 0 && showMore && (
+        <EmptyState
+          icon={<ChatIcon size={28} />}
+          title="まだメッセージはありません"
+          text="気になる服の持ち主へは、商品ページからメッセージを送れます。"
+          actionTo="/hot"
+          actionLabel="いま探されている服を見る"
+        />
+      )}
       {items && items.length > 0 && (
         <ul className="tx-list">
           {items.map((t) => (

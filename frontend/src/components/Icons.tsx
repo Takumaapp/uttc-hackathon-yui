@@ -173,3 +173,12 @@ export function VideoIcon({ size }: { size?: number }) {
     </Svg>
   )
 }
+
+/** 右向きの矢印（›）。文字の「>」の代わり */
+export function ChevronRightIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="m9 6 6 6-6 6" />
+    </Svg>
+  )
+}

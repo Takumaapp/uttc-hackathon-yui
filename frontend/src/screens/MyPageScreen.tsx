@@ -52,6 +52,9 @@ export function MyPageScreen({ me }: { me: Me }) {
       </section>
       {editing && <ProfileEditor me={me} onClose={() => setEditing(false)} />}
 
+      {/* ショートカットのタイルは、プロフィールのすぐ下（最初の画面に収める） */}
+      <MyTiles dealsCount={dealsCount} />
+
       {isGuest && <GuestUpgrade />}
 
       <MyReport insights={insights} balance={balance} sellerTx={sellerTx} likely={likely} hideSales={isGuest} />
@@ -63,8 +66,6 @@ export function MyPageScreen({ me }: { me: Me }) {
 
       {/* 見張っている服（需要チェックの「この服を見張る」。なければ出さない） */}
       <MyWatches />
-
-      <MyTiles dealsCount={dealsCount} />
 
       {!isGuest && (
         <Disclosure title="売上金の履歴・売上金で買い物" hint="売上金の動き">

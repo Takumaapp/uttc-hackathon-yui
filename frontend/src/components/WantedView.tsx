@@ -8,6 +8,9 @@ import { FlameIcon } from './Icons'
 import { SkeletonRows } from './Skeleton'
 import { WantedCard } from './WantedCard'
 
+/** 「探してます」カード 1 枚の高さ（px）。スケルトンをこれに合わせる（CLS 対策） */
+const WANTED_CARD_H = 226
+
 export function WantedView() {
   const [sp, setSp] = useSearchParams()
   const category = sp.get('wcat')
@@ -61,25 +64,28 @@ export function WantedView() {
         </Link>
       </div>
 
-      {masters && (
-        <div className="chips wanted-cats" role="group" aria-label="カテゴリで絞る">
-          <button type="button" className="cchip txt" aria-pressed={!category} onClick={() => pick(null)}>
-            すべて
-          </button>
-          {masters.categories.map((c) => (
-            <button key={c.code} type="button" className="cchip txt" aria-pressed={category === c.code} onClick={() => pick(c.code)}>
-              {c.nameJa}
+      {/* マスタが届く前から 1 行ぶんの高さを取っておく（カテゴリの行が後から入って、下の一覧が動かないように） */}
+      <div className="chips wanted-cats" role="group" aria-label="カテゴリで絞る">
+        {masters && (
+          <>
+            <button type="button" className="cchip txt" aria-pressed={!category} onClick={() => pick(null)}>
+              すべて
             </button>
-          ))}
-        </div>
-      )}
+            {masters.categories.map((c) => (
+              <button key={c.code} type="button" className="cchip txt" aria-pressed={category === c.code} onClick={() => pick(c.code)}>
+                {c.nameJa}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
 
       {current?.error && (
         <p className="error" role="alert">
           {current.error}
         </p>
       )}
-      {!current && <SkeletonRows count={3} />}
+      {!current && <SkeletonRows count={3} rowHeight={WANTED_CARD_H} />}
       {current && !current.error && current.items.length === 0 && (
         <div className="empty-state">
           <span className="empty-ic" aria-hidden="true">
