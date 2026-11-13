@@ -326,11 +326,11 @@ func openGemini(ctx context.Context, cfg config.Config) (gemini.Generator, error
 		slog.Warn("GOOGLE_CLOUD_PROJECT is not set; AI drafts are disabled (POST /api/ai/... returns 502)")
 		return nil, nil
 	}
-	g, err := gemini.New(ctx, cfg.GoogleCloudProject, cfg.GoogleCloudLocation, cfg.GeminiModel)
+	g, err := gemini.New(ctx, cfg.GoogleCloudProject, cfg.GoogleCloudLocation, cfg.GeminiFallbackLocation, cfg.GeminiModel)
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("using gemini", "model", cfg.GeminiModel, "location", cfg.GoogleCloudLocation)
+	slog.Info("using gemini", "model", cfg.GeminiModel, "location", cfg.GoogleCloudLocation, "fallbackLocation", cfg.GeminiFallbackLocation)
 	return g, nil
 }
 

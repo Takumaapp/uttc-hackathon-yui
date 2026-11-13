@@ -4,8 +4,10 @@
 //
 //   - 認証：Application Default Credentials（Cloud Run ならサービスアカウント、
 //     手元なら `gcloud auth application-default login`）。鍵ファイルはいらない
-//   - 1 回の呼び出しは 30 秒で打ち切る（attemptTimeout）。動画のように長くかかるものは Request.Timeout で延ばす
-//   - 混み合っている・一時的な失敗（429・500・502・503・504）なら 1 回だけやり直す
+//   - 1 回の呼び出しは 15 秒で打ち切る（attemptTimeout）。動画のように長くかかるものは Request.Timeout で延ばす
+//   - 混み合っている・一時的な失敗（429・500・502・503・504）や、こちらの 15 秒の打ち切りなら 1 回だけやり直す。
+//     やり直しは別のリージョン（GEMINI_FALLBACK_LOCATION。既定 global）で行う（本番で、東京だけ 30 秒近く固まって 500 を返すことがあったため）。
+//     呼び出し全体の ctx が切れていたら、やり直さない
 //
 // 使う側（ai モジュール）は Generator インターフェースだけを知っているので、テストでは偽物に差し替えられる。
 package gemini
@@ -14,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -22,7 +25,7 @@ import (
 
 // 呼び出しの時間の決まり。
 const (
-	attemptTimeout = 30 * time.Second // 1 回の呼び出しの上限
+	attemptTimeout = 15 * time.Second // 1 回の呼び出しの上限（ふつうは 3 秒前後。固まったときに早く見切るため短くする）
 	retryWait      = 1 * time.Second  // やり直す前に少し待つ
 )
 
@@ -48,7 +51,7 @@ type Request struct {
 	Schema map[string]any // 返してほしい JSON の形（JSON Schema）。enum で選択肢を絞れる
 	// Fast は「ほとんど考えさせず、すぐ答えてもらう」（キーワードの正規化のように、検索の途中で待たせたくない短い仕事用）
 	Fast bool
-	// Timeout は 1 回の呼び出しの上限。0 なら 30 秒（attemptTimeout）。動画の解析のように長くかかるものだけ延ばす
+	// Timeout は 1 回の呼び出しの上限。0 なら 15 秒（attemptTimeout）。動画の解析のように長くかかるものだけ延ばす
 	Timeout time.Duration
 }
 
@@ -80,11 +83,16 @@ type Client struct {
 	timeout       time.Duration
 	searchTimeout time.Duration // Google 検索つきの呼び出しの上限（search.go）
 	wait          time.Duration
+
+	location         string       // 1 回目のリージョン（ログ用）
+	fallback         generateFunc // やり直し用（別のリージョン）。nil なら同じリージョンでやり直す
+	fallbackLocation string
 }
 
 // New は Vertex AI につなぐクライアントを作る。project・location は GCP のプロジェクト ID とリージョン
 // （環境変数 GOOGLE_CLOUD_PROJECT・GOOGLE_CLOUD_LOCATION）、model は GEMINI_MODEL。
-func New(ctx context.Context, project, location, model string) (*Client, error) {
+// fallbackLocation（GEMINI_FALLBACK_LOCATION）は、やり直すときに使う別のリージョン。空ならやり直しも同じリージョン。
+func New(ctx context.Context, project, location, fallbackLocation, model string) (*Client, error) {
 	if project == "" || location == "" || model == "" {
 		return nil, errors.New("gemini: project, location and model are required")
 	}
@@ -96,14 +104,26 @@ func New(ctx context.Context, project, location, model string) (*Client, error) 
 	if err != nil {
 		return nil, fmt.Errorf("create genai client: %w", err)
 	}
-	return &Client{model: model, generate: c.Models.GenerateContent, timeout: attemptTimeout,
-		searchTimeout: searchAttemptTimeout, wait: retryWait}, nil
+	cl := &Client{model: model, generate: c.Models.GenerateContent, timeout: attemptTimeout,
+		searchTimeout: searchAttemptTimeout, wait: retryWait, location: location}
+	if fallbackLocation != "" && fallbackLocation != location {
+		fc, err := genai.NewClient(ctx, &genai.ClientConfig{
+			Backend:  genai.BackendVertexAI,
+			Project:  project,
+			Location: fallbackLocation,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("create genai fallback client: %w", err)
+		}
+		cl.fallback, cl.fallbackLocation = fc.Models.GenerateContent, fallbackLocation
+	}
+	return cl, nil
 }
 
 func (c *Client) Model() string { return c.model }
 
 // GenerateJSON は画像と指示を渡し、Schema の形の JSON を返してもらう。
-// 一時的な失敗なら 1 回だけやり直す。こちらの 30 秒の打ち切りではやり直さない（さらに 30 秒待たせないため）。
+// 一時的な失敗か、こちらの打ち切り（ふつう 15 秒）なら、少し待って別のリージョンで 1 回だけやり直す（do を参照）。
 func (c *Client) GenerateJSON(ctx context.Context, req Request) (Result, error) {
 	contents, config := buildCall(req)
 
@@ -111,30 +131,70 @@ func (c *Client) GenerateJSON(ctx context.Context, req Request) (Result, error) 
 	if req.Timeout > 0 {
 		timeout = req.Timeout
 	}
-	res, err := c.attempt(ctx, contents, config, timeout)
-	if err != nil && isTransient(err) && ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-			return Result{}, ctx.Err()
-		case <-time.After(c.wait):
-		}
-		res, err = c.attempt(ctx, contents, config, timeout)
-	}
+	res, err := c.do(ctx, "generate", timeout, contents, config)
 	if err != nil {
 		return Result{}, err
 	}
 	return parseResponse(res)
 }
 
-// attempt は 1 回だけ呼ぶ（timeout で打ち切り。ふつうは 30 秒）。
-func (c *Client) attempt(ctx context.Context, contents []*genai.Content, config *genai.GenerateContentConfig, timeout time.Duration) (*genai.GenerateContentResponse, error) {
+// do は 1 回目を呼び、一時的な失敗かこちらの打ち切りなら、wait だけ待って fallback のリージョンでもう 1 回呼ぶ
+// （fallback がなければ同じリージョン）。呼び出し全体の ctx が切れていたらやり直さない。
+// どの回・どのリージョンで成功・失敗したかをログに出す（Cloud Run のログで追えるように）。
+func (c *Client) do(ctx context.Context, op string, timeout time.Duration, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+	start := time.Now()
+	res, err := c.attempt(ctx, op, 1, c.location, c.generate, timeout, contents, config)
+	if err == nil {
+		slog.Info("gemini ok", "op", op, "attempt", 1, "location", c.location, "ms", time.Since(start).Milliseconds())
+		return res, nil
+	}
+	slog.Warn("gemini attempt failed", "op", op, "attempt", 1, "location", c.location, "ms", time.Since(start).Milliseconds(), "err", err)
+	if !canRetry(ctx, err, timeout) {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, err
+	case <-time.After(c.wait):
+	}
+	gen, loc := c.generate, c.location
+	if c.fallback != nil {
+		gen, loc = c.fallback, c.fallbackLocation
+	}
+	start = time.Now()
+	res, err2 := c.attempt(ctx, op, 2, loc, gen, timeout, contents, config)
+	if err2 != nil {
+		slog.Warn("gemini attempt failed", "op", op, "attempt", 2, "location", loc, "ms", time.Since(start).Milliseconds(), "err", err2)
+		return nil, err2
+	}
+	slog.Info("gemini ok", "op", op, "attempt", 2, "location", loc, "ms", time.Since(start).Milliseconds())
+	return res, nil
+}
+
+// attempt は 1 回だけ呼ぶ（timeout で打ち切り）。
+func (c *Client) attempt(ctx context.Context, op string, n int, location string, gen generateFunc, timeout time.Duration, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	res, err := c.generate(ctx, c.model, contents, config)
+	res, err := gen(ctx, c.model, contents, config)
 	if err != nil {
-		return nil, fmt.Errorf("gemini generate (%s): %w", c.model, err)
+		return nil, fmt.Errorf("gemini %s (%s, attempt %d, %s): %w", op, c.model, n, location, err)
 	}
 	return res, nil
+}
+
+// canRetry は、失敗のあとにやり直してよいか。呼び出し全体の ctx が切れていたら、やり直さない。
+// こちらの打ち切り（DeadlineExceeded）でやり直すのは、全体の期限まで attemptTimeout の半分以上残っているときだけ
+// （動画のように 1 回が全体の期限に近いものは、やり直しても間に合わない）。
+func canRetry(ctx context.Context, err error, timeout time.Duration) bool {
+	if ctx.Err() != nil || !isTransient(err) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		if dl, ok := ctx.Deadline(); ok && time.Until(dl) < timeout/2 {
+			return false
+		}
+	}
+	return true
 }
 
 // buildCall は Request を genai の形にする。画像を先に、指示を後ろに置く（画像についての質問は、この順のほうが答えが安定する）。
@@ -199,7 +259,7 @@ func isTransient(err error) bool {
 		}
 		return false // 400（頼み方がおかしい）・403（権限がない）・404（モデルがない）などは、やり直しても同じ
 	}
-	// こちらの 30 秒の打ち切り（context.DeadlineExceeded）はやり直さない。
-	// それ以外の通信の失敗（接続が切れた、など）は 1 回だけやり直す。
-	return !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled)
+	// こちらの打ち切り（context.DeadlineExceeded）や接続が切れた、などはやり直す（全体の ctx が切れていないかは canRetry が見る）。
+	// context.Canceled（呼んだ側が取り消した）だけはやり直さない。
+	return !errors.Is(err, context.Canceled)
 }

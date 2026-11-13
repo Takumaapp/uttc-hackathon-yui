@@ -71,7 +71,7 @@ func TestGenerateJSONGivesUpAfterSecondFailure(t *testing.T) {
 }
 
 func TestGenerateJSONDoesNotRetryPermanentErrors(t *testing.T) {
-	for _, err := range []error{genai.APIError{Code: 400}, genai.APIError{Code: 404}, context.DeadlineExceeded} {
+	for _, err := range []error{genai.APIError{Code: 400}, genai.APIError{Code: 404}, context.Canceled} {
 		c, calls := fakeClient(func() (*genai.GenerateContentResponse, error) { return nil, err })
 		if _, got := c.GenerateJSON(context.Background(), Request{Prompt: "p"}); got == nil {
 			t.Errorf("%v: want error", err)
@@ -199,5 +199,118 @@ func TestSearchWebEmptyAnswer(t *testing.T) {
 	})
 	if _, err := c.SearchWeb(context.Background(), SearchRequest{Prompt: "p"}); !errors.Is(err, ErrEmptyResponse) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// fakeClientWithFallback は、1 回目（primary）と やり直し（fallback）を別々の偽物にした Client。
+func fakeClientWithFallback(primary, fallback func(ctx context.Context) (*genai.GenerateContentResponse, error)) (*Client, *[]string) {
+	var order []string
+	c := &Client{model: "test-model", timeout: time.Second, wait: time.Millisecond, location: "primary", fallbackLocation: "fb"}
+	c.generate = func(ctx context.Context, _ string, _ []*genai.Content, _ *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+		order = append(order, "primary")
+		return primary(ctx)
+	}
+	c.fallback = func(ctx context.Context, _ string, _ []*genai.Content, _ *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+		order = append(order, "fallback")
+		return fallback(ctx)
+	}
+	return c, &order
+}
+
+func TestGenerateJSONFallsBackAfterPrimary500(t *testing.T) {
+	c, order := fakeClientWithFallback(
+		func(context.Context) (*genai.GenerateContentResponse, error) {
+			return nil, genai.APIError{Code: 500, Status: "INTERNAL"}
+		},
+		func(context.Context) (*genai.GenerateContentResponse, error) { return okResponse(`{"a":1}`), nil },
+	)
+	res, err := c.GenerateJSON(context.Background(), Request{Prompt: "p"})
+	if err != nil || res.JSON != `{"a":1}` {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	if len(*order) != 2 || (*order)[0] != "primary" || (*order)[1] != "fallback" {
+		t.Errorf("order = %v", *order)
+	}
+}
+
+func TestGenerateJSONFallsBackAfterAttemptTimeout(t *testing.T) {
+	// 1 回目が固まって、こちらの打ち切り（Request.Timeout）で切れたら、全体の ctx に余裕がある限り fallback でやり直す
+	c, order := fakeClientWithFallback(
+		func(ctx context.Context) (*genai.GenerateContentResponse, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+		func(context.Context) (*genai.GenerateContentResponse, error) { return okResponse(`{}`), nil },
+	)
+	parent, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := c.GenerateJSON(parent, Request{Prompt: "p", Timeout: 30 * time.Millisecond}); err != nil {
+		t.Fatalf("want success on fallback: %v", err)
+	}
+	if len(*order) != 2 || (*order)[1] != "fallback" {
+		t.Errorf("order = %v", *order)
+	}
+}
+
+func TestGenerateJSONNoRetryWhenParentCancelled(t *testing.T) {
+	c, order := fakeClientWithFallback(
+		func(ctx context.Context) (*genai.GenerateContentResponse, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+		func(context.Context) (*genai.GenerateContentResponse, error) { return okResponse(`{}`), nil },
+	)
+	parent, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(20 * time.Millisecond); cancel() }()
+	if _, err := c.GenerateJSON(parent, Request{Prompt: "p", Timeout: 5 * time.Second}); err == nil {
+		t.Fatal("want error")
+	}
+	if len(*order) != 1 {
+		t.Errorf("order = %v, want primary only", *order)
+	}
+}
+
+func TestGenerateJSONNoRetryWhenParentDeadlineExpired(t *testing.T) {
+	// 全体の期限が切れた（こちらの打ち切りと同時）ときも、やり直さない
+	c, order := fakeClientWithFallback(
+		func(ctx context.Context) (*genai.GenerateContentResponse, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+		func(context.Context) (*genai.GenerateContentResponse, error) { return okResponse(`{}`), nil },
+	)
+	parent, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := c.GenerateJSON(parent, Request{Prompt: "p", Timeout: 5 * time.Second}); err == nil {
+		t.Fatal("want error")
+	}
+	if len(*order) != 1 {
+		t.Errorf("order = %v, want primary only", *order)
+	}
+}
+
+func TestGenerateJSONNoFallbackOn400(t *testing.T) {
+	c, order := fakeClientWithFallback(
+		func(context.Context) (*genai.GenerateContentResponse, error) { return nil, genai.APIError{Code: 400} },
+		func(context.Context) (*genai.GenerateContentResponse, error) { return okResponse(`{}`), nil },
+	)
+	if _, err := c.GenerateJSON(context.Background(), Request{Prompt: "p"}); err == nil {
+		t.Fatal("want error")
+	}
+	if len(*order) != 1 {
+		t.Errorf("order = %v, want primary only", *order)
+	}
+}
+
+func TestSearchWebFallsBackAfterPrimary500(t *testing.T) {
+	c, order := fakeClientWithFallback(
+		func(context.Context) (*genai.GenerateContentResponse, error) {
+			return nil, genai.APIError{Code: 500, Status: "INTERNAL"}
+		},
+		func(context.Context) (*genai.GenerateContentResponse, error) { return okResponse("答え"), nil },
+	)
+	res, err := c.SearchWeb(context.Background(), SearchRequest{Prompt: "p"})
+	if err != nil || res.Text != "答え" || len(*order) != 2 || (*order)[1] != "fallback" {
+		t.Errorf("got %+v, %v, order=%v", res, err, *order)
 	}
 }
