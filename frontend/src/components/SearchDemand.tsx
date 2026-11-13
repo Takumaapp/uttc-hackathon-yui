@@ -8,6 +8,7 @@ import type { Masters } from '../lib/masters'
 import type { SearchState } from '../lib/search'
 import { searchDemandCondition, searchDemandLabel, searchDemandQuery } from '../lib/searchDemand'
 import type { Normalized, Seekers } from '../lib/types'
+import { CondText } from './CondText'
 import { FlameIcon } from './Icons'
 
 type Props = {
@@ -72,7 +73,7 @@ export function SearchDemand({ kind, state, masters, normalized, mine }: Props) 
           </>
         ) : (
           <>
-            {label} を探している人 <b className="hot-n">{n}人</b>
+            <CondText text={label} /> を探している人 <b className="hot-n">{n}人</b>
             {s.budgetCenter != null && <>・予算の中心 {yen(s.budgetCenter)}</>}
           </>
         )}

@@ -5,6 +5,7 @@
 // 「この内容で出品する」は、送り済みの写真と AI の下書きをそのまま出品フォーム（/sell/photo）に渡す（もう一度送らない・AI を呼び直さない）。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { CondText } from '../components/CondText'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { useAuth } from '../auth/AuthContext'
@@ -389,7 +390,8 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
   // 価格の目安は 1 つだけ出す。似た出品の中央値があればそれ、なければ上の「予算の中心」に任せて出さない。
   // 市場のデータが何もないときだけ、AI が写真から推定した値を「推定」と断って出す
   const marketPrice = rivalPrice ?? (budget == null ? draft?.suggestedPrice ?? null : null)
-  const marketLabel = rivalPrice != null ? '似た出品の中央値' : 'AIが写真から推定（相場データなし）'
+  // 「似た出品の／中央値」の 2 行にきれいに折り返す（言葉の途中で切らない）
+  const marketLabel = rivalPrice != null ? <><span className="cond-seg">似た出品の</span><span className="cond-seg">中央値</span></> : 'AIが写真から推定（相場データなし）'
   const showFacts = head != null && (trend != null || justStarted || (marketPrice != null && marketPrice > 0) || (data?.rivals.count ?? 0) > 0)
 
   return (
@@ -422,7 +424,7 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
             )}
           </div>
         </div>
-        <p className="dc-cond">{conditionLabel(cond, names)}</p>
+        <p className="dc-cond"><CondText text={conditionLabel(cond, names)} /></p>
         <SafetyNotice safety={draft?.safety} compact />
         {(fromProfile.height || fromProfile.gender) && (
           <p className="dc-from">
@@ -443,7 +445,7 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
         )}
         {aiCond && (
           <button type="button" className="dc-near ai" onClick={onBackToAi}>
-            <span>AIの読み取り（{conditionLabel(aiCond, names)}）</span>
+            <span>AIの読み取り（<CondText text={conditionLabel(aiCond, names)} />）</span>
             <span className="dc-near-go" aria-hidden="true">この条件で見る ›</span>
           </button>
         )}

@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { genreQuery, growthText } from '../lib/demand'
 import { yen } from '../lib/labels'
 import type { DemandGenre, RankingsResponse } from '../lib/types'
+import { CondText } from './CondText'
 import { FlameIcon } from './Icons'
 
 const MAX_CARDS = 8
@@ -77,8 +78,8 @@ export function HotCarousel({ variant = 'page' }: { variant?: 'page' | 'overlay'
 
 function cardText(g: DemandGenre) {
   const t = growthText(g)
-  const rising = t?.cls === 'up' || t?.cls === 'new'
-  const title = rising ? `${g.label}が今ホットです！` : `${g.label}が探されています`
+  // 見出しは条件の名前だけ（長い文にすると 3 行になって「す！」だけ残るため）。「いま探されている人」は下の行に出す
+  const title = g.label
   const growth = !t ? null : t.cls === 'new' ? '新しく出てきました' : t.cls === 'up' ? `先週より${t.text}` : null
   return { title, growth }
 }
@@ -185,14 +186,13 @@ function HotTrack({ genres, variant }: { genres: DemandGenre[]; variant: 'page' 
               >
                 <span className="hotc-title">
                   <FlameIcon size={18} />
-                  <span>{title}</span>
+                  <span className="hotc-t"><CondText text={title} /></span>
                 </span>
                 <span className="hotc-meta">
                   <span className="hotc-n">{g.peopleLabel}</span>が探しています
                   {growth && (
                     <>
-                      {' ・ '}
-                      <span className="hotc-n">{growth}</span>
+                      ・<span className="hotc-n">{growth}</span>
                     </>
                   )}
                 </span>

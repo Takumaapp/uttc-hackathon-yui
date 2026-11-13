@@ -3,7 +3,7 @@
 // 一番上に「撮るだけ需要チェック」（出品しなくても、持っている服を探している人がわかる。/check）。
 // 「このジャンルを出品します」と見せ、選んだ出品のしかたにそのまま条件を引き継ぐ（requirements.md「動画か写真かを選べる」）。
 import { Link, useSearchParams } from 'react-router-dom'
-import { FlameIcon } from '../components/Icons'
+import { CameraIcon, FlameIcon, VideoIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 
 export function SellMenuScreen() {
@@ -37,7 +37,7 @@ export function SellMenuScreen() {
       <div className="opts">
         <Link to={`/sell/video${suffix}`} className="opt feature">
           <span className="oi" aria-hidden="true">
-            🎥
+            <VideoIcon size={26} />
           </span>
           <span>
             <span className="opt-t">
@@ -48,7 +48,7 @@ export function SellMenuScreen() {
         </Link>
         <Link to={`/sell/photo${suffix}`} className="opt">
           <span className="oi" aria-hidden="true">
-            📷
+            <CameraIcon size={26} />
           </span>
           <span>
             <span className="opt-t">写真で出品</span>

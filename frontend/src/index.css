@@ -627,6 +627,19 @@ textarea[aria-invalid='true'] {
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+/* 一覧のカード：札の行と、タイトル 2 行ぶんの高さを空けておく（札やタイトルの長さが違っても、横に並べた下の行がそろう） */
+.card-chip {
+  display: flex;
+  align-items: flex-start;
+  height: 22px;
+}
+.item-card.grid .card-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: calc(1.45em * 2);
+}
 .status-tag {
   align-self: flex-start;
   font-size: var(--fs-2xs);
@@ -643,6 +656,11 @@ textarea[aria-invalid='true'] {
 .status-tag.sold {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+/* 条件の名前（「ブラック／ジャケット／…」）：言葉の途中では切らず、「／」のところだけで折り返す（components/CondText.tsx） */
+.cond-seg {
+  white-space: nowrap;
 }
 
 /* ＋出品の選択肢 */
@@ -667,9 +685,20 @@ textarea[aria-invalid='true'] {
   opacity: 0.55;
   box-shadow: none;
 }
+/* 出品の選択肢の線のアイコン（「撮るだけ需要チェック」の .check-ic と同じ 44px の丸） */
 .oi {
-  font-size: 24px;
-  line-height: 1;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ph);
+  color: var(--ink);
+}
+.opt.feature .oi {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .opt-t {
   display: block;
@@ -1791,6 +1820,25 @@ dl {
   color: var(--accent-ink);
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+/* 一覧のカードのいいね・保存は、枠のない軽い形にする（♡ と数、しおり）。押せる範囲は 40px 以上のまま */
+.reacts:not(.lg) {
+  gap: 0;
+  justify-content: space-between;
+  margin: -2px 0 0 -8px;
+}
+.reacts:not(.lg) .react {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.reacts:not(.lg) .react.like.on,
+.reacts:not(.lg) .react.save.on {
+  background: transparent;
 }
 .reacts.lg .react {
   min-height: 44px;
@@ -3866,6 +3914,26 @@ dl {
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
+/* 右にまだ続きがあるあいだ、右の端にうすい影を出す（スクロールできるとわかるように） */
+.dmap-wrap {
+  position: relative;
+}
+.dmap-wrap::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 32px;
+  border-radius: 0 var(--r-l) var(--r-l) 0;
+  background: linear-gradient(to right, transparent, var(--surface));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur);
+}
+.dmap-wrap.more::after {
+  opacity: 1;
+}
 .dmap-scroll {
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -3922,12 +3990,13 @@ dl {
   border: 1px solid var(--line);
 }
 .dmap-row {
-  min-width: 80px;
-  max-width: 88px;
+  min-width: 112px;
+  max-width: 120px;
   padding: 0 var(--sp-2) 0 var(--sp-1);
 }
 .dmap-row-name {
   display: block;
+  word-break: keep-all;
   font-size: var(--fs-xs);
   line-height: 1.3;
   color: var(--ink);
@@ -5615,6 +5684,19 @@ body:has(.sticky-bar) .celebrate {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* 見た目は 28px のまま、押せる範囲を 40px にする（‹ › は画面の端なので、内側へだけ広げる） */
+.hotc-nav::after,
+.hotc-pp::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.hotc-nav.prev::after {
+  inset: -6px -12px -6px 0;
+}
+.hotc-nav.next::after {
+  inset: -6px 0 -6px -12px;
+}
 .hotc-nav.prev {
   left: -14px;
 }
@@ -5679,6 +5761,10 @@ body:has(.sticky-bar) .celebrate {
   flex: none;
   margin-top: 2px;
 }
+/* 条件の名前は「／」のところで折り返し、最後の行に 1 文字だけ残らないようにする */
+.hotc-t {
+  text-wrap: balance;
+}
 .hotc-meta {
   font-size: var(--fs-s);
   font-weight: 700;
@@ -5716,8 +5802,8 @@ body:has(.sticky-bar) .celebrate {
 }
 .hotc-dots button {
   position: relative;
-  width: 20px;
-  height: 24px;
+  width: 32px;
+  height: 40px;
   border: 0;
   background: none;
   padding: 0;
@@ -5743,6 +5829,7 @@ body:has(.sticky-bar) .celebrate {
   background: var(--accent);
 }
 .hotc-pp {
+  position: relative;
   width: 28px;
   height: 28px;
   border: 0;
@@ -6411,6 +6498,7 @@ body:has(.sticky-bar) .celebrate {
 .dix-chip.flat {
   background: var(--line);
   color: var(--ink-2);
+  font-weight: 600;
 }
 .dix-spark {
   display: block;
@@ -6484,7 +6572,7 @@ body:has(.sticky-bar) .celebrate {
 }
 .profile-edit {
   flex: none;
-  min-height: 36px;
+  min-height: 40px;
   padding: 4px 12px;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
@@ -7194,15 +7282,15 @@ body:has(.sticky-bar) .celebrate {
 /* 出品・やり直しのボタンは、下のタブの上にくっつけておく（長い画面でも押せる） */
 .dc-cta {
   position: sticky;
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 8px);
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
   flex-direction: row;
   gap: 8px;
-  padding: 10px;
-  margin: 0 -8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
+  padding: 10px 16px;
+  margin: 0 -16px;
+  border-top: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  /* 下のタブにぴったりくっつけた帯（浮かせない）。上の内容は、この帯の上で終わる */
+  box-shadow: 0 -6px 12px -8px rgba(10, 12, 20, 0.2);
 }
 .dc-cta .btn {
   padding: 6px 10px;
@@ -7543,9 +7631,9 @@ body:has(.sticky-bar) .celebrate {
   line-height: 1.6;
 }
 
-/* 需要チェック：プロフィールから入れた印・近い条件のすすめ・下のバーに隠れない余白（2026-11-09） */
+/* 需要チェック：プロフィールから入れた印・近い条件のすすめ・下のタブに貼りつく出品の帯（内容の一番下で、帯がぴったり下のタブの上に収まる） */
 .screen.tabbed.dc-screen {
-  padding-bottom: calc(var(--tabbar-h) + 96px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
 }
 .dc-from {
   margin: 0;
