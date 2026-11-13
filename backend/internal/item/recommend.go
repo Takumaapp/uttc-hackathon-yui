@@ -131,7 +131,9 @@ type relaxStep struct {
 // relaxSteps は条件をゆるめる順番を作る。前の段で外した条件は外したまま、次の段でさらに外す：
 //  1. サイズ・身長  2. 色・素材  3. 価格・状態  4. カテゴリを親カテゴリに  5. キーワードの残りの言葉
 //
-// 何も外せない段（その条件を入れていない）は飛ばす。どちら向けの服（メンズ・レディース）は外さない（着られない服を出さないため）。
+// 何も外せない段（その条件を入れていない）は飛ばす。
+// カテゴリ・キーワード・色・素材のどれも残らない段も飛ばす（「ヴィンテージ 紫 ポンチョ」でカテゴリが読めないとき、全部外すと関係のない黒いジャケットが出てしまうため）。
+// カテゴリは外さず、広げても親カテゴリまで（ジャケット → アウター。ポンチョなら同じ仲間）。どちら向けの服（メンズ・レディース）は外さない（着られない服を出さないため）。
 // parentOf は子カテゴリの親（親カテゴリ・知らないカテゴリなら ok = false）。
 func relaxSteps(p SearchParams, parentOf func(code string) (parent string, ok bool)) []relaxStep {
 	var steps []relaxStep
@@ -142,6 +144,9 @@ func relaxSteps(p SearchParams, parentOf func(code string) (parent string, ok bo
 			return
 		}
 		relaxed = append(relaxed, names...)
+		if cur.Category == nil && len(cur.Keywords) == 0 && len(cur.Colors) == 0 && len(cur.Materials) == 0 {
+			return // 何を探していたのかわからなくなる段は出さない
+		}
 		steps = append(steps, relaxStep{relaxed: append([]string(nil), relaxed...), params: cur})
 	}
 

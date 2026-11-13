@@ -7,6 +7,7 @@ import { FilterSheet } from '../components/FilterSheet'
 import { ItemCard } from '../components/ItemCard'
 import { PageHeader } from '../components/PageHeader'
 import { RelaxedSimilar } from '../components/RelaxedSimilar'
+import { SearchDemand } from '../components/SearchDemand'
 import { SearchSuggest } from '../components/SearchSuggest'
 import { VoiceSearch } from '../components/VoiceSearch'
 import { api } from '../lib/api'
@@ -165,7 +166,7 @@ export function SearchScreen({ me }: { me: Me }) {
 
       {zero && searching ? (
         <>
-          <ZeroResult state={state} masters={masters} normalized={current?.normalized ?? null} recorded={current?.recorded ?? false} onClear={() => go({ q: '', sort: state.sort, filters: emptyFilters })} />
+          <ZeroResult state={state} masters={masters} normalized={current?.normalized ?? null} recorded={current?.recorded ?? false} optOut={me.demandOptOut} onClear={() => go({ q: '', sort: state.sort, filters: emptyFilters })} />
           {/* 0 件のときは、条件を少しゆるめた似た商品を下に出す（見つからなければ何も出ない） */}
           <RelaxedSimilar state={state} masters={masters} normalized={current?.normalized ?? null} />
         </>
@@ -187,6 +188,10 @@ export function SearchScreen({ me }: { me: Me }) {
               </select>
             </label>
           </div>
+          {/* この条件を探している人（需要が見える）。検索したときだけ。3 人未満は「少数」 */}
+          {searching && current && (
+            <SearchDemand kind="strip" state={state} masters={masters} normalized={current.normalized} mine={current.recorded && !me.demandOptOut} />
+          )}
           <p className="note sort-note" id="sort-note">
             {sortInfo.note}
           </p>
@@ -309,6 +314,7 @@ function ZeroResult({
   masters,
   normalized,
   recorded,
+  optOut,
   onClear,
 }: {
   state: SearchState
@@ -316,6 +322,8 @@ function ZeroResult({
   normalized: Normalized | null
   /** サーバーが「探している需要」として記録したか（読み取れない言葉・未ログインは false） */
   recorded: boolean
+  /** 「需要に含めない」設定（あなたの検索は数えない） */
+  optOut: boolean
   onClear: () => void
 }) {
   const tags: string[] = []
@@ -343,6 +351,8 @@ function ZeroResult({
         <br />
         {recorded ? 'この条件を探している需要として、売り手に届けました。' : '言葉や条件を変えて、もう一度探してみてください。'}
       </p>
+      {/* この条件を探している人の数（3 人未満は「少数」）。自分の検索が記録されたときだけ「あなたを含む」と言う */}
+      <SearchDemand kind="zero" state={state} masters={masters} normalized={normalized} mine={recorded && !optOut} />
       {recorded && tags.length > 0 && (
         <div className="sent">
           <span className="sent-h">売り手に届く内容</span>

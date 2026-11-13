@@ -164,14 +164,18 @@ func parseSeekerCondition(q url.Values) (SeekerCondition, httpx.FieldErrors) {
 	}
 	c.FitHeightMin = httpx.QueryInt(q, "heightMin", 100, 230, errs)
 	c.FitHeightMax = httpx.QueryInt(q, "heightMax", 100, 230, errs)
+	if v := httpx.QueryEnum(q, "includeMe", []string{"true", "false"}, errs); v != nil {
+		c.IncludeMe = *v == "true"
+	}
 	if c.FitHeightMin != nil && c.FitHeightMax != nil && *c.FitHeightMin > *c.FitHeightMax {
 		errs["heightMax"] = "invalid"
 	}
 	return c, errs
 }
 
-// Seekers は GET /api/demand/seekers?category=&color=&gender=&heightMin=&heightMax=（出品フォームの
+// Seekers は GET /api/demand/seekers?category=&color=&gender=&heightMin=&heightMax=&includeMe=（出品フォームの
 // 「この条件を探している人 ○人／予算の中心 ¥○」）。RequireAuth の後ろで動く。自分の行動は数えない。
+// includeMe=true を付けると自分も数える（さがす画面の「探している人」。ホット・商品の札と同じ数え方）。
 func (h *Handler) Seekers(w http.ResponseWriter, r *http.Request) {
 	uid, ok := auth.UID(r.Context())
 	if !ok {
