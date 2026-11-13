@@ -123,3 +123,37 @@ func TestPhotoSizeWithoutHighConfidenceIsDropped(t *testing.T) {
 		t.Errorf("size %v title %q description %q", d.SizeLabel, d.Title, d.Description)
 	}
 }
+
+// プロフィール由来のゆるいヒント：AI が対象を high と言い切っていればそのまま、そうでなければプロフィールで直す。
+func TestApplySoftHint(t *testing.T) {
+	soft := &DraftHint{GenderTarget: "mens", FitHeightMin: 165, FitHeightMax: 175, Soft: true}
+
+	// AI が medium：プロフィールで直し、文章も合わせる
+	d := Draft{
+		Title: "レディース レザー ジャケット", Description: womenyDescription, GenderTarget: "womens",
+		Confidence: map[string]string{"genderTarget": "medium"}, CheckFields: []string{"genderTarget"},
+	}
+	applyHint(&d, soft)
+	if d.GenderTarget != "mens" || d.FitHeight == nil || d.FitHeight.Min != 165 {
+		t.Errorf("medium は直す: %+v %+v", d.GenderTarget, d.FitHeight)
+	}
+	if strings.Contains(d.Description, "フェミニン") || strings.Contains(d.Title, "レディース") {
+		t.Errorf("文章も合わせる: %q / %s", d.Title, d.Description)
+	}
+
+	// AI が high（身長にも自信あり）：何も変えない
+	d = Draft{
+		Title: "レディース ワンピース", Description: "ワンピースです。", GenderTarget: "womens",
+		FitHeight:  &FitHeight{Min: 150, Max: 160, Source: "ai"},
+		Confidence: map[string]string{"genderTarget": "high", "fitHeight": "medium"},
+	}
+	applyHint(&d, soft)
+	if d.GenderTarget != "womens" || d.FitHeight.Min != 150 || d.Title != "レディース ワンピース" {
+		t.Errorf("high は変えない: %+v %+v %q", d.GenderTarget, d.FitHeight, d.Title)
+	}
+
+	// 指示（プロンプト）には足さない
+	if p := buildPrompt(testMasters(), 1, soft); strings.Contains(p, "出品者が確認した条件") {
+		t.Errorf("ゆるいヒントは指示に入れない: %s", p)
+	}
+}

@@ -753,6 +753,20 @@ func (q *Queries) InsertSearchEvent(ctx context.Context, arg InsertSearchEventPa
 	return err
 }
 
+const itemSellerID = `-- name: ItemSellerID :one
+SELECT seller_id FROM items WHERE id = $1
+`
+
+// 商品の出品者。商品ごとの「探している人」（CountSeekersForItems）は出品者の行動だけを数えないので、
+// 商品詳細の価格の目安（price-insight の itemId）も、見ている人ではなく出品者を外して数えて、同じ人数にする。
+// items は別のモジュールの表なので、読み取り専用の JOIN の例外（architecture.md）。
+func (q *Queries) ItemSellerID(ctx context.Context, itemID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, itemSellerID, itemID)
+	var seller_id uuid.UUID
+	err := row.Scan(&seller_id)
+	return seller_id, err
+}
+
 const latestSnapshotAt = `-- name: LatestSnapshotAt :one
 SELECT snapshot_at
 FROM demand_snapshots

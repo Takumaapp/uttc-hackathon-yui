@@ -50,13 +50,14 @@ func (h *Handler) DraftFromVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		MediaID string `json:"mediaId"`
+		MediaID string     `json:"mediaId"`
+		Hint    *DraftHint `json:"hint"` // 任意。プロフィール由来のゆるいヒント（写真と同じ）
 	}
 	if errs := httpx.ReadJSON(w, r, &body); errs != nil {
 		httpx.WriteValidationError(w, errs)
 		return
 	}
-	res, err := h.uc.DraftFromVideo(r.Context(), uid, body.MediaID)
+	res, err := h.uc.DraftFromVideo(r.Context(), uid, body.MediaID, body.Hint)
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, res)

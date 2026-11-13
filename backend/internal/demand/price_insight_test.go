@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/uttc-hackathon/backend/internal/user"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
@@ -245,5 +247,41 @@ func TestOutlookTrendUsesWeekTrend(t *testing.T) {
 		if o.Trend != c.want {
 			t.Errorf("outlook trend(%d,%d) = %q, want %q", c.people, c.before, o.Trend, c.want)
 		}
+	}
+}
+
+// 商品詳細：itemId があるときは、見ている人ではなく出品者を外して数える（商品の札と同じ人数にする）。
+type fakeItemInsight struct{ exclude uuid.UUID }
+
+func (f *fakeItemInsight) PriceInsightData(_ context.Context, _ SeekerCondition, exclude uuid.UUID) (PriceInsightRaw, error) {
+	f.exclude = exclude
+	return PriceInsightRaw{}, nil
+}
+
+func (f *fakeItemInsight) ItemSeller(_ context.Context, _ uuid.UUID) (uuid.UUID, bool, error) {
+	return f.seller(), true, nil
+}
+
+var fakeSeller = uuid.New()
+
+func (f *fakeItemInsight) seller() uuid.UUID { return fakeSeller }
+
+func TestPriceInsightForItemExcludesSellerNotViewer(t *testing.T) {
+	viewer := newUser("hanako", nil, user.GenderFemale, false)
+	uc := NewUsecase(nil, fakeUsers{viewer.ID: viewer})
+	f := &fakeItemInsight{}
+	uc.insight = f
+	uc.sellers = f
+	if _, err := uc.PriceInsightForItem(context.Background(), "uid-hanako", uuid.New(), SeekerCondition{CategoryCode: "jacket", GenderTarget: "mens"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.exclude != fakeSeller {
+		t.Errorf("外すのは出品者: got %v", f.exclude)
+	}
+	if _, err := uc.PriceInsight(context.Background(), "uid-hanako", SeekerCondition{CategoryCode: "jacket", GenderTarget: "mens"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.exclude != viewer.ID {
+		t.Errorf("itemId なしは見ている人を外す: got %v", f.exclude)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/google/uuid"
+
 	"github.com/uttc-hackathon/backend/internal/platform/auth"
 	"github.com/uttc-hackathon/backend/internal/platform/httpx"
 )
@@ -206,6 +208,7 @@ func (h *Handler) Highlight(w http.ResponseWriter, r *http.Request) {
 
 // PriceInsight は GET /api/demand/price-insight?category=&color=&gender=&heightMin=&heightMax=&price=
 // （出品フォームの価格のグラフと 3 つの作戦。2026-11-01）。条件は Seekers と同じ。RequireAuth の後ろで動く。
+// itemId（任意）を付けると、その商品の出品者だけを外して数える（商品の札の「探している人」と同じ人数。2026-11）。
 // 自分の行動・自分の出品は数えない。price（300〜9,999,999）は入れた価格で、送れば「¥X なら ○人に届く」を返す。
 func (h *Handler) PriceInsight(w http.ResponseWriter, r *http.Request) {
 	uid, ok := auth.UID(r.Context())
@@ -220,7 +223,19 @@ func (h *Handler) PriceInsight(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteValidationError(w, errs)
 		return
 	}
-	result, err := h.uc.PriceInsight(r.Context(), uid, c, price)
+	// itemId があれば、その商品の「探している人」と同じ数え方にする（商品詳細。PriceInsightForItem）
+	var result PriceInsight
+	var err error
+	if raw := q.Get("itemId"); raw != "" {
+		itemID, perr := uuid.Parse(raw)
+		if perr != nil {
+			httpx.WriteValidationError(w, httpx.FieldErrors{"itemId": "invalid"})
+			return
+		}
+		result, err = h.uc.PriceInsightForItem(r.Context(), uid, itemID, c, price)
+	} else {
+		result, err = h.uc.PriceInsight(r.Context(), uid, c, price)
+	}
 	if err != nil {
 		writeError(w, r, err)
 		return

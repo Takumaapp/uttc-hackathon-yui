@@ -120,21 +120,26 @@ func buildVideoPrompt(m item.Masters, durationSec *int) string {
 }
 
 // parseVideoDraft は Gemini の答えを読み、写真と同じルールで下書きにする。聞き取った内容も返す。
-func parseVideoDraft(raw string, m item.Masters) (Draft, string, error) {
+func parseVideoDraft(raw string, m item.Masters, hint *DraftHint) (Draft, string, error) {
 	var out videoOutput
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return Draft{}, "", fmt.Errorf("parse gemini json: %w", err)
 	}
-	return validateDraft(out.aiOutput, m), cleanText(out.Transcript, maxTranscriptLength, true), nil
+	d := validateDraft(out.aiOutput, m)
+	applyHint(&d, hint) // 写真と同じ（プロフィール由来のゆるいヒントは、AI が high と言っていなければ直す）
+	return d, cleanText(out.Transcript, maxTranscriptLength, true), nil
 }
 
 // DraftFromVideo は動画から出品の下書きを作る（POST /api/ai/listing-drafts/video）。
+//
+// hint は任意（プロフィール由来のゆるいヒント。DraftHint.Soft）。
 //
 //  1. 動画の ID を確かめる（自分の・アップロード済みの・動画）
 //  2. 使いすぎ防止（1 人 1 時間 10 回まで）
 //  3. ai_jobs に「実行中」で記録してから Gemini を呼ぶ（最大 120 秒。リクエストの中で待つ）
 //  4. 答えをマスタと照らして下書きにし、ai_jobs に結果を書く
-func (u *Usecase) DraftFromVideo(ctx context.Context, uid, rawMediaID string) (VideoDraftResult, error) {
+func (u *Usecase) DraftFromVideo(ctx context.Context, uid, rawMediaID string, hint *DraftHint) (VideoDraftResult, error) {
+	hint = hint.normalize()
 	if strings.TrimSpace(rawMediaID) == "" {
 		return VideoDraftResult{}, &ValidationError{Fields: map[string]string{"mediaId": "required"}}
 	}
@@ -215,7 +220,7 @@ func (u *Usecase) DraftFromVideo(ctx context.Context, uid, rawMediaID string) (V
 	defer cancel()
 	out, err := u.runDraft(ctx, draftCall{
 		userID: userID, jobType: JobListingDraftVideo, promptVersion: promptVersionVideo, input: input, req: req,
-		parse: func(raw string) (Draft, string, error) { return parseVideoDraft(raw, masters) },
+		parse: func(raw string) (Draft, string, error) { return parseVideoDraft(raw, masters, hint) },
 	})
 	if err != nil {
 		return VideoDraftResult{}, err

@@ -56,7 +56,7 @@ func TestDraftFromVideoOnGCSPassesURI(t *testing.T) {
 	e.gen.json = goodVideoAnswer
 	video := e.addVideo(e.alice, "uploaded")
 
-	res, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", video.String())
+	res, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", video.String(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestDraftFromVideoOnLocalSendsBytes(t *testing.T) {
 	e := newTestEnv() // fakeStore は GSURI を持たない（手元の Local と同じ）
 	e.gen.json = goodVideoAnswer
 	video := e.addVideo(e.alice, "uploaded")
-	if _, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", video.String()); err != nil {
+	if _, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", video.String(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.gen.got.Images) != 1 || e.gen.got.Images[0].MIMEType != "video/mp4" || len(e.gen.got.Files) != 0 {
@@ -109,7 +109,7 @@ func TestDraftFromVideoOnLocalSendsBytes(t *testing.T) {
 	// 手元で 20MB を超える動画は、Gemini を呼ばずに 502
 	e2 := newTestEnv()
 	e2.uc.store = tooLargeStore{}
-	_, err := e2.uc.DraftFromVideo(context.Background(), "uid-alice", e2.addVideo(e2.alice, "uploaded").String())
+	_, err := e2.uc.DraftFromVideo(context.Background(), "uid-alice", e2.addVideo(e2.alice, "uploaded").String(), nil)
 	if !errors.Is(err, ErrUnavailable) || len(e2.repo.starts) != 0 {
 		t.Errorf("got %v (jobs=%d)", err, len(e2.repo.starts))
 	}
@@ -139,7 +139,7 @@ func TestDraftFromVideoInputErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := e.uc.DraftFromVideo(context.Background(), tt.uid, tt.mediaID)
+			_, err := e.uc.DraftFromVideo(context.Background(), tt.uid, tt.mediaID, nil)
 			var verr *ValidationError
 			switch {
 			case tt.wantErr != nil && !errors.Is(err, tt.wantErr):
@@ -157,7 +157,7 @@ func TestDraftFromVideoInputErrors(t *testing.T) {
 func TestDraftFromVideoRateLimit(t *testing.T) {
 	e := newTestEnv()
 	e.repo.recent = videoRateLimitPerHour
-	_, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", e.addVideo(e.alice, "uploaded").String())
+	_, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", e.addVideo(e.alice, "uploaded").String(), nil)
 	if !errors.Is(err, ErrVideoRateLimited) || len(e.repo.starts) != 0 {
 		t.Errorf("got %v (jobs=%d)", err, len(e.repo.starts))
 	}
@@ -171,7 +171,7 @@ func TestDraftFromVideoGeminiFailureIsRecorded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newTestEnv()
 			e.uc.gen = gen
-			_, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", e.addVideo(e.alice, "uploaded").String())
+			_, err := e.uc.DraftFromVideo(context.Background(), "uid-alice", e.addVideo(e.alice, "uploaded").String(), nil)
 			if !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("got %v, want ErrUnavailable", err)
 			}

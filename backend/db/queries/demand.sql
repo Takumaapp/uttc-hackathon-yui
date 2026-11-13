@@ -852,3 +852,9 @@ LEFT JOIN demand_snapshots prev
  AND prev.height_bucket IS NOT DISTINCT FROM cur.height_bucket
  AND prev.gender_target IS NOT DISTINCT FROM cur.gender_target
 WHERE i.id = ANY (sqlc.arg(item_ids)::uuid[]);
+
+-- name: ItemSellerID :one
+-- 商品の出品者。商品ごとの「探している人」（CountSeekersForItems）は出品者の行動だけを数えないので、
+-- 商品詳細の価格の目安（price-insight の itemId）も、見ている人ではなく出品者を外して数えて、同じ人数にする。
+-- items は別のモジュールの表なので、読み取り専用の JOIN の例外（architecture.md）。
+SELECT seller_id FROM items WHERE id = sqlc.arg(item_id);

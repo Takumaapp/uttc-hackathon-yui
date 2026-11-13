@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError } from '../lib/api'
+import { insightBudgetCenter, insightPeople, useItemInsight } from '../lib/itemInsight'
 import { yen } from '../lib/labels'
 import {
   minOfferPrice,
@@ -12,18 +13,21 @@ import {
   postOffer,
   type Offer,
 } from '../lib/offers'
+import type { ItemDetail } from '../lib/types'
 
 type Props = {
   itemId: string
   title: string
   listingPrice: number
+  /** 商品の条件（あれば「この条件の予算の中心」を出す） */
+  item?: ItemDetail
   /** いま出している提案があれば、その値段を入れておく */
   initialPrice?: number
   onClose: () => void
   onSent: (offer: Offer) => void
 }
 
-export function OfferSheet({ itemId, title, listingPrice, initialPrice, onClose, onSent }: Props) {
+export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, onClose, onSent }: Props) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const min = minOfferPrice(listingPrice)
   const [price, setPrice] = useState(initialPrice != null ? String(initialPrice) : '')
@@ -44,6 +48,18 @@ export function OfferSheet({ itemId, title, listingPrice, initialPrice, onClose,
       document.body.style.overflow = prevOverflow
     }
   }, [onClose])
+
+  // 「着なくなったら」（ResaleCard）と同じ price-insight。3 人未満・予算なしなら出さない（k = 3）
+  const insight = useItemInsight(item)
+  const seekers = insightPeople(insight)
+  const center = insightBudgetCenter(insight)
+  const showBudget = seekers != null && center != null
+  const chips = offerSuggestions(listingPrice)
+  // 予算の中心に一番近い金額のめやすに、目印を付ける（出品価格より高い・範囲の外の予算なら付けない）
+  const nearest =
+    showBudget && center < listingPrice && center >= (min ?? Infinity)
+      ? chips.reduce<number | null>((best, p) => (best == null || Math.abs(p - center) < Math.abs(best - center) ? p : best), null)
+      : null
 
   const n = price.trim() === '' ? null : Number(price)
   let problem: string | null = null
@@ -106,9 +122,20 @@ export function OfferSheet({ itemId, title, listingPrice, initialPrice, onClose,
                 : 'この価格の商品は値下げ交渉できません'}
             </span>
             {problem && <span className="field-error">{problem}</span>}
+            {showBudget && (
+              <p className="offer-budget">
+                この条件の予算の中心 <b>{yen(center)}</b>（探している人 {seekers}人）
+              </p>
+            )}
             <div className="offer-chips" role="group" aria-label="金額のめやす">
-              {offerSuggestions(listingPrice).map((p) => (
-                <button key={p} type="button" className="chip" onClick={() => setPrice(String(p))}>
+              {chips.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className={p === nearest ? 'chip near-budget' : 'chip'}
+                  title={p === nearest ? '予算の中心にいちばん近い金額' : undefined}
+                  onClick={() => setPrice(String(p))}
+                >
                   {yen(p)}
                 </button>
               ))}

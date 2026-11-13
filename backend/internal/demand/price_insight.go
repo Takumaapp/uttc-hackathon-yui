@@ -12,12 +12,14 @@ package demand
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/uttc-hackathon/backend/internal/demand/demanddb"
 )
@@ -43,6 +45,11 @@ type PriceInsightRaw struct {
 // priceInsightReader は価格のグラフ用の DB の頼みごと（PostgresRepository が満たす）。
 type priceInsightReader interface {
 	PriceInsightData(ctx context.Context, c SeekerCondition, exclude uuid.UUID) (PriceInsightRaw, error)
+}
+
+// itemSellerReader は商品の出品者を引く頼みごと（PostgresRepository が満たす）。
+type itemSellerReader interface {
+	ItemSeller(ctx context.Context, itemID uuid.UUID) (uuid.UUID, bool, error)
 }
 
 // PriceInsight は GET /api/demand/price-insight のレスポンス。
@@ -117,6 +124,9 @@ const outlookNote = "過去14日の「その日に探した人の数」に、ま
 func (u *Usecase) usePriceInsight(repo any) {
 	if r, ok := repo.(priceInsightReader); ok {
 		u.insight = r
+	}
+	if r, ok := repo.(itemSellerReader); ok {
+		u.sellers = r
 	}
 	// 需要マップも同じ repo で読む（demand_map.go）
 	if r, ok := repo.(mapReader); ok {
@@ -452,3 +462,47 @@ func (r *PostgresRepository) PriceInsightData(ctx context.Context, c SeekerCondi
 }
 
 var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
+
+// PriceInsightForItem は商品詳細の「着なくなったら」「値下げ交渉」用（GET /api/demand/price-insight?itemId=）。
+// 数え方は PriceInsight と同じだが、外す人を「見ている人」ではなく「その商品の出品者」にする。
+// 商品の札の「探している人」（CountSeekersForItems）は出品者だけを外すので、見ている人が自分で探していても同じ人数になる
+// （見ている人を外すと、札が 20 人・カードが 19 人のようにずれる）。商品が見つからなければ PriceInsight と同じ（見ている人を外す）。
+func (u *Usecase) PriceInsightForItem(ctx context.Context, uid string, itemID uuid.UUID, c SeekerCondition, price *int) (PriceInsight, error) {
+	v, err := u.viewer(ctx, uid)
+	if err != nil {
+		return PriceInsight{}, err
+	}
+	if v == nil {
+		return PriceInsight{}, ErrNotRegistered
+	}
+	if u.insight == nil {
+		return toPriceInsight(PriceInsightRaw{}, price, u.now()), nil
+	}
+	exclude := v.UserID
+	if u.sellers != nil {
+		seller, found, err := u.sellers.ItemSeller(ctx, itemID)
+		if err != nil {
+			return PriceInsight{}, fmt.Errorf("item seller: %w", err)
+		}
+		if found {
+			exclude = seller
+		}
+	}
+	raw, err := u.insight.PriceInsightData(ctx, c, exclude)
+	if err != nil {
+		return PriceInsight{}, fmt.Errorf("price insight: %w", err)
+	}
+	return toPriceInsight(raw, price, u.now()), nil
+}
+
+// ItemSeller は商品の出品者の ID（商品がなければ found = false）。
+func (r *PostgresRepository) ItemSeller(ctx context.Context, itemID uuid.UUID) (uuid.UUID, bool, error) {
+	id, err := r.q.ItemSellerID(ctx, itemID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return id, true, nil
+}
