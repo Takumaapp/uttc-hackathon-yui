@@ -63,8 +63,9 @@ export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, on
     const label = `みんなの予算 ${yen(center)}`
     const at = chips.findIndex((c) => c.price === center)
     if (at >= 0) chips[at] = { price: center, label }
-    else chips.unshift({ price: center, label })
+    else chips.push({ price: center, label })
   }
+  chips.sort((a, b) => b.price - a.price) // 高い順に並べる（「みんなの予算」も金額の位置に入る）
 
   const n = price.trim() === '' ? null : Number(price)
   let problem: string | null = null
