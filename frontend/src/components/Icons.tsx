@@ -153,3 +153,23 @@ export function MicIcon({ size }: { size?: number }) {
     </Svg>
   )
 }
+
+// 写真で出品（カメラ）
+export function CameraIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.3-2h6l1.3 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
+      <circle cx="12" cy="13" r="3.4" />
+    </Svg>
+  )
+}
+
+// 動画でしゃべって出品（ビデオカメラ）
+export function VideoIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <rect x="3.5" y="6.5" width="12.5" height="11" rx="2" />
+      <path d="m16 10.5 4.5-2.5v8L16 13.5" />
+    </Svg>
+  )
+}

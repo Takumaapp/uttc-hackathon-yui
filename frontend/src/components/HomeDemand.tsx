@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { genreQuery, growthText, sellPath } from '../lib/demand'
 import { yen } from '../lib/labels'
 import type { DemandGenre, DemandHighlight, ItemSummary, Page, RankingsResponse } from '../lib/types'
+import { CondText } from './CondText'
 import { CountUp } from './CountUp'
 import { DemandTag } from './DemandTag'
 import { FlameIcon } from './Icons'
@@ -104,7 +105,7 @@ export function SeekingTop3() {
               <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="seek-row">
                 <span className="rank-n">{g.rank}</span>
                 <span className="seek-body">
-                  <span className="seek-label">{g.label}</span>
+                  <span className="seek-label"><CondText text={g.label} /></span>
                   <DemandTag showFew label={g.peopleLabel} hint="過去30日にこの条件で探した人の数（名前は出ません）" countUp />
                 </span>
                 {a && (

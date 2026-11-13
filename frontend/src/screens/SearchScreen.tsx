@@ -3,6 +3,7 @@
 // 0 件のときも、条件は需要として売り手に届く（サーバーが search_events に記録する）。
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { CondText } from '../components/CondText'
 import { FilterSheet } from '../components/FilterSheet'
 import { ItemCard } from '../components/ItemCard'
 import { PageHeader } from '../components/PageHeader'
@@ -412,7 +413,7 @@ function PopularConditions({ onPick }: { onPick: (f: Filters) => void }) {
               })
             }
           >
-            {g.label}
+            <CondText text={g.label} />
           </button>
         ))}
       </div>

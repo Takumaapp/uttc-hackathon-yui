@@ -1,5 +1,5 @@
 // 出品者向けの需要マップ（ホットの「需要マップ」。GET /api/demand/map）。
-// 「いま何を出品すれば売れそうか」を 1 画面で：行 ＝ カテゴリ、列 ＝ 色か身長、マス ＝ 探している人（オレンジが濃いほど多い）。
+// 「いま何を出品すれば売れそうか」を 1 画面で：行 ＝ カテゴリ、列 ＝ 色か身長、マス ＝ 探している人（緑が濃いほど多い）。
 // 「品薄」は探している人に比べて出品が少ないマス（きまりは docs/requirements.md「需要マップ」）。
 // 人数の言葉（3 人未満は「少数」）・品薄・濃さはサーバーが決める。マスを押すと小さなシートで中身と「この条件で出品する」。
 import { useEffect, useRef, useState } from 'react'
@@ -30,6 +30,18 @@ export function DemandMap({ dim, gender, onChange }: Props) {
   const data = res?.key === key ? (res.data ?? null) : null
   const error = res?.key === key ? (res.error ?? null) : null
   const [picked, setPicked] = useState<Picked | null>(null)
+  // 右にまだ続きがあるか（あれば右の端にうすい影を出して、横にスクロールできると伝える）
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  const checkMore = () => {
+    const el = scrollRef.current
+    if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+  }
+  useEffect(() => {
+    checkMore()
+    window.addEventListener('resize', checkMore)
+    return () => window.removeEventListener('resize', checkMore)
+  }, [data])
 
   useEffect(() => {
     let alive = true
@@ -49,7 +61,7 @@ export function DemandMap({ dim, gender, onChange }: Props) {
     <section className="stack">
       <div>
         <h2 className="sec-h">需要マップ</h2>
-        <p className="sec-sub">オレンジが濃いほど、探している人が多い条件です。「品薄」は探している人に比べて出品が少ない条件。</p>
+        <p className="sec-sub">緑が濃いほど、探している人が多い条件です。「品薄」は探している人に比べて出品が少ない条件。</p>
       </div>
       <div className="dmap-controls">
         <div className="hseg" role="group" aria-label="列の分け方">
@@ -85,7 +97,8 @@ export function DemandMap({ dim, gender, onChange }: Props) {
       )}
       {data && data.rows.length > 0 && (
         <>
-          <div className="dmap-scroll" tabIndex={0} aria-label="需要マップ（横にスクロールできます）" role="region">
+          <div className={`dmap-wrap${more ? ' more' : ''}`}>
+          <div className="dmap-scroll" ref={scrollRef} onScroll={checkMore} tabIndex={0} aria-label="需要マップ（横にスクロールできます）" role="region">
             <table className="dmap">
               <thead>
                 <tr>
@@ -120,6 +133,7 @@ export function DemandMap({ dim, gender, onChange }: Props) {
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
           <div className="dmap-legend" aria-hidden="true">
             <span>少ない</span>

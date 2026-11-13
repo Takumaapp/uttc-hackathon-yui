@@ -30,7 +30,7 @@ type Props = {
 
 export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, showStatus, badge, reactions, demandLabel, discountPercent, priority }: Props) {
   return (
-    <div className="item-card">
+    <div className={`item-card${reactions ? ' grid' : ''}`}>
       <Link to={`/items/${id}`} className="item-link">
         <span className="ph">
           {thumbnailUrl ? (
@@ -51,7 +51,12 @@ export function ItemCard({ id, title, price, thumbnailUrl, hasVideo, status, sho
           {status === 'sold' && <span className="ph-sold">SOLD</span>}
           {status !== 'sold' && <DealTag percent={discountPercent} />}
         </span>
-        {badge ?? <LiveDemandTag itemId={id} label={demandLabel} live={demandLabel !== undefined} />}
+        {/* 一覧（いいねの付くカード）では、札が無くても同じ高さの行を空けて、横に並べたカードの高さをそろえる */}
+        {reactions ? (
+          <span className="card-chip">{badge ?? <LiveDemandTag itemId={id} label={demandLabel} live={demandLabel !== undefined} />}</span>
+        ) : (
+          (badge ?? <LiveDemandTag itemId={id} label={demandLabel} live={demandLabel !== undefined} />)
+        )}
         {showStatus && status && <span className={`status-tag ${status}`}>{statusLabels[status]}</span>}
         <span className="card-t">{title}</span>
       </Link>
