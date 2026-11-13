@@ -33,6 +33,7 @@ import { useMasters, type Masters } from '../lib/masters'
 import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '../lib/upload'
 import { fetchWatch, removeWatch, saveWatch, type Watch } from '../lib/watch'
 import { showToast } from '../lib/toast'
+import SafetyNotice from '../components/SafetyNotice'
 import type { AIDraft, GenderTarget, Me, PriceInsight } from '../lib/types'
 
 type Phase =
@@ -424,6 +425,7 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
           </div>
         </div>
         <p className="dc-cond"><CondText text={conditionLabel(cond, names)} /></p>
+        <SafetyNotice safety={draft?.safety} compact />
         {(fromProfile.height || fromProfile.gender) && (
           <p className="dc-from">
             {[fromProfile.height && '身長', fromProfile.gender && '対象'].filter(Boolean).join('・')}はプロフィールから入れています

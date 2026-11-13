@@ -160,6 +160,19 @@ export type ItemInput = {
 
 export type Confidence = 'high' | 'medium' | 'low'
 
+/** 出品物の AI の確認の理由（バックエンドの safetyReasonCodes と同じ） */
+export type AISafetyReason =
+  | 'counterfeit_suspected'
+  | 'used_underwear'
+  | 'not_clothing'
+  | 'weapon_or_dangerous'
+  | 'personal_info_visible'
+  | 'adult_content'
+  | 'other'
+
+/** ok：問題なし / caution：疑い（出品はできる）/ block：出品できない */
+export type AISafety = { level: 'ok' | 'caution' | 'block'; reasons: AISafetyReason[]; note: string }
+
 /** 写真から作った出品の下書き。わからなかった項目は null */
 export type AIDraft = {
   title: string
@@ -179,6 +192,8 @@ export type AIDraft = {
   confidence: Record<string, Confidence>
   /** 出品者に確かめてほしい項目（自信が低い・空になった項目） */
   checkFields: string[]
+  /** 出品してよい物かの AI の確認。block のとき出品は止まる（古い下書きにはない） */
+  safety?: AISafety
 }
 
 /** POST /api/ai/listing-drafts/photos のレスポンス */

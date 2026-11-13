@@ -15,6 +15,7 @@ import { OfficialInfoPanel } from './OfficialInfoPanel'
 import { PriceInsightPanel } from './PriceInsightPanel'
 import { ReferencePricePanel } from './ReferencePricePanel'
 import { SeekersLine } from './SeekersLine'
+import SafetyNotice from './SafetyNotice'
 import type { AIDraft, GenderTarget, ItemDetail, ItemInput, PriceNegotiation, ShippingMethod } from '../lib/types'
 import {
   completeUpload,
@@ -631,6 +632,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   const fieldClass = (field: AIField, base = 'field') => (aiCheck.has(field) ? `${base} ai-check` : base)
 
   const aiRunning = ai.status === 'running'
+  const blocked = aiDraft?.safety?.level === 'block' // AI の確認が block なら、出品ボタンを止める（サーバーも 422 で止める）
   const colorName = (code: string) => masters.colors.find((c) => c.code === code)?.nameJa ?? code
 
   return (
@@ -738,6 +740,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
         {err('photos')}
       </section>
 
+      <SafetyNotice safety={aiDraft?.safety} />
       {enableAIDraft && (
         <AIPanel
           mode={mode}
@@ -990,9 +993,10 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
       )}
 
       <div className="cta-bar col">
-        <button type="submit" className="btn primary block" disabled={busy || aiRunning}>
+        <button type="submit" className="btn primary block" disabled={busy || aiRunning || blocked}>
           {busy ? '保存中…' : submitLabel}
         </button>
+        {blocked && <p className="hint center-text">AIの確認で出品できない写真と判断されました。写真を差しかえてください。</p>}
       </div>
     </form>
   )

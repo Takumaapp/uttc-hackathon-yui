@@ -234,11 +234,14 @@ func (h *Handler) Materials(w http.ResponseWriter, r *http.Request) {
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
 	var cerr *ConflictError
+	var perr *ProhibitedError
 	switch {
 	case errors.As(err, &verr):
 		httpx.WriteValidationError(w, verr.Fields)
 	case errors.As(err, &cerr):
 		httpx.WriteError(w, http.StatusConflict, cerr.Code, cerr.Message, nil)
+	case errors.As(err, &perr):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "LISTING_BLOCKED", perr.Message(), nil)
 	case errors.Is(err, ErrNotRegistered):
 		httpx.WriteError(w, http.StatusForbidden, "USER_NOT_REGISTERED", "ユーザー登録がまだ済んでいません", nil)
 	case errors.Is(err, ErrForbidden):

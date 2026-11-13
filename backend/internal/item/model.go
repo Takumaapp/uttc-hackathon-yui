@@ -520,6 +520,20 @@ type ConflictError struct {
 
 func (e *ConflictError) Error() string { return e.Code }
 
+// ProhibitedError は AI の安全チェックで出品禁止物と判断された写真での出品（→ 422 LISTING_BLOCKED）。Note は AI の説明（なければ空）。
+type ProhibitedError struct{ Note string }
+
+func (e *ProhibitedError) Error() string { return "listing blocked by ai safety" }
+
+// Message は利用者に見せる文。
+func (e *ProhibitedError) Message() string {
+	msg := "AI の確認で、出品できない商品の可能性が高いと判断されました。"
+	if e.Note != "" {
+		msg += e.Note
+	}
+	return msg + "写真を変えて、もう一度お試しください。"
+}
+
 // =========================================================
 // いいね・保存（PUT/DELETE /api/items/{itemId}/like・/save。api-design.md 4.5）
 // =========================================================

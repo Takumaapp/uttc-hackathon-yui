@@ -29,7 +29,7 @@ import (
 //     手元（STORAGE_BACKEND=local）は Gemini が手元のファイルを読めないので、小さな動画（20MB まで）だけ中身を渡す。
 
 // promptVersionVideo は動画の下書きのプロンプトの版（ai_jobs.prompt_version）。
-const promptVersionVideo = "listing_draft_video_v2"
+const promptVersionVideo = "listing_draft_video_v3"
 
 const (
 	videoRateLimitPerHour = 10                // 1 人 1 時間あたりの動画の下書きの回数（写真より重いので少なめ）
@@ -104,7 +104,7 @@ const systemPromptVideo = `あなたは日本のフリマアプリ（メルカ�
 - 合う身長の目安は、出品者が「身長 170cm の自分でちょうど」のように話していればそれを一番の根拠にする（例：前後 5cm）。なければ服の種類・サイズ表記・丈から大まかに推定する。靴や推定できない物は 0。
 - 価格の目安は、日本の中古フリマでの相場を大まかに。出品者が希望の価格を言ったらそれを使う。わからなければ 0。
 - transcript には、出品者が話した言葉を聞き取ったまま書く（話していなければ空文字）。
-- 自信（confidence）は正直に。推測で決めた項目は low にする。`
+- 自信（confidence）は正直に。推測で決めた項目は low にする。` + safetyPrompt
 
 // buildVideoPrompt は動画のあとに渡す指示（マスタの選択肢を含む）を作る。
 func buildVideoPrompt(m item.Masters, durationSec *int) string {
