@@ -37,6 +37,7 @@ export function BuyerActionBar({ item, usable, myOffer, onOffer }: BuyerProps) {
                 itemId={item.id}
                 title={item.title}
                 price={item.price}
+                item={item}
                 offer={myOffer}
                 onOffer={onOffer}
                 className="btn secondary sb-sub"

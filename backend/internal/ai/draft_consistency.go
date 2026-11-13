@@ -12,6 +12,10 @@ type DraftHint struct {
 	GenderTarget string `json:"genderTarget"` // mens / womens / unisex。それ以外・空は指定なし
 	FitHeightMin int    `json:"fitHeightMin"` // 0 なら身長の指定なし
 	FitHeightMax int    `json:"fitHeightMax"`
+	// Soft は、プロフィールから作った「ゆるいヒント」（出品者が画面で確認した条件ではない）。
+	// 指示には足さず、AI が対象を「確か（high）」と言い切っているとき・身長に自信があるときはそのまま使い、
+	// そうでないときだけプロフィールの値で直す（写真だけでは男女を決めきれないため）。
+	Soft bool `json:"soft"`
 }
 
 // normalize はヒントを使える形にする（範囲の外・読めない値は「指定なし」にして捨てる）。使える内容がなければ nil。
@@ -33,11 +37,15 @@ func (h *DraftHint) normalize() *DraftHint {
 	if out.GenderTarget == "" && out.FitHeightMin == 0 {
 		return nil
 	}
+	out.Soft = h.Soft
 	return &out
 }
 
 // promptText は指示に足す一文（出品者が確認した条件を、そのまま使うよう伝える）。
 func (h *DraftHint) promptText() string {
+	if h.Soft {
+		return "" // ゆるいヒントは AI に伝えない（見た目で正直に決めてもらい、あとで直す）
+	}
 	var parts []string
 	if h.GenderTarget != "" {
 		parts = append(parts, "対象は"+genderLabel(h.GenderTarget))
@@ -74,6 +82,47 @@ func applyHint(d *Draft, hint *DraftHint) {
 	if h == nil {
 		return
 	}
+	if h.Soft {
+		h = applySoftHint(d, h)
+		if h == nil {
+			return
+		}
+	} else {
+		applyHardHint(d, h)
+	}
+	d.Description = reconcileDescription(d.Description, h)
+	d.Title = reconcileTitle(d.Title, h)
+}
+
+// applySoftHint はプロフィール由来のヒントを使う。AI が対象を high と言っていなければ対象を、
+// 身長がない・自信が low なら身長を、プロフィールの値に直す。何も直さなければ nil（下書きはそのまま）。
+// 直したときは、文章を合わせる条件（最終的な対象・身長）を返す。
+func applySoftHint(d *Draft, h *DraftHint) *DraftHint {
+	changed := false
+	if h.GenderTarget != "" && d.GenderTarget != h.GenderTarget && d.Confidence["genderTarget"] != "high" {
+		d.GenderTarget = h.GenderTarget
+		d.Confidence["genderTarget"] = "high"
+		d.CheckFields = withoutField(d.CheckFields, "genderTarget")
+		changed = true
+	}
+	if h.FitHeightMin > 0 && (d.FitHeight == nil || d.Confidence["fitHeight"] == "low") {
+		d.FitHeight = &FitHeight{Min: h.FitHeightMin, Max: h.FitHeightMax, Source: "ai"}
+		d.Confidence["fitHeight"] = "high"
+		d.CheckFields = withoutField(d.CheckFields, "fitHeight")
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	eff := &DraftHint{GenderTarget: d.GenderTarget}
+	if d.FitHeight != nil {
+		eff.FitHeightMin, eff.FitHeightMax = d.FitHeight.Min, d.FitHeight.Max
+	}
+	return eff
+}
+
+// applyHardHint は出品者が確認した条件で、対象・合う身長を上書きする。
+func applyHardHint(d *Draft, h *DraftHint) {
 	if h.GenderTarget != "" {
 		d.GenderTarget = h.GenderTarget
 		d.Confidence["genderTarget"] = "high" // 出品者が決めた値
@@ -84,8 +133,6 @@ func applyHint(d *Draft, hint *DraftHint) {
 		d.Confidence["fitHeight"] = "high"
 		d.CheckFields = withoutField(d.CheckFields, "fitHeight")
 	}
-	d.Description = reconcileDescription(d.Description, h)
-	d.Title = reconcileTitle(d.Title, h)
 }
 
 func withoutField(fields []string, k string) []string {

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { buyerStatusLabel, minOfferPrice, type Offer } from '../lib/offers'
 import { yen } from '../lib/labels'
+import type { ItemDetail } from '../lib/types'
 import { OfferSheet } from './OfferSheet'
 
 /** 本文の中に出す、自分の提案のカード（なければ何も出さない） */
@@ -39,13 +40,15 @@ type ButtonProps = {
   itemId: string
   title: string
   price: number
+  /** 商品の条件（シートに「この条件の予算の中心」を出すため） */
+  item?: ItemDetail
   offer: Offer | null
   onOffer: (o: Offer) => void
   className?: string
 }
 
 /** cta-bar に出すボタン（購入ボタンの隣）。値下げ交渉を受け付けない商品では呼び出し側が出さない */
-export function OfferButton({ itemId, title, price, offer, onOffer, className = 'btn ghost block' }: ButtonProps) {
+export function OfferButton({ itemId, title, price, item, offer, onOffer, className = 'btn ghost block' }: ButtonProps) {
   const [open, setOpen] = useState(false)
   if (minOfferPrice(price) == null) return null
   const label =
@@ -60,6 +63,7 @@ export function OfferButton({ itemId, title, price, offer, onOffer, className = 
           itemId={itemId}
           title={title}
           listingPrice={price}
+          item={item}
           initialPrice={offer?.status === 'pending' ? offer.price : undefined}
           onClose={() => setOpen(false)}
           onSent={(o) => {

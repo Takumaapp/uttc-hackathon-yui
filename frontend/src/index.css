@@ -4743,6 +4743,19 @@ dl {
   gap: 8px;
   margin-top: 4px;
 }
+.offer-budget {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+.offer-budget b {
+  color: var(--hot-ink, var(--ink));
+}
+/* 予算の中心にいちばん近い金額のめやす（目立たせすぎず、需要の色の縁だけ） */
+.chip.near-budget {
+  border-color: var(--hot, var(--ink-2));
+  box-shadow: 0 0 0 1px var(--hot, var(--ink-2)) inset;
+}
 .offer-message {
   min-height: 84px;
   resize: vertical;
@@ -7560,6 +7573,7 @@ body:has(.sticky-bar) .celebrate {
   font-family: var(--font-num);
   font-size: var(--fs-l);
   color: var(--ink);
+  white-space: nowrap; /* 「20」と「人」の間で折り返さない */
 }
 .resale-sub {
   display: block;

@@ -71,6 +71,8 @@ type Usecase struct {
 	seekers SeekerRepository
 	// insight は出品フォームの価格のグラフ用（UseSeekers の repo が満たしていれば入る。nil なら空の答え）
 	insight priceInsightReader
+	// sellers は商品の出品者を引く（price-insight の itemId 用。UseSeekers の repo が満たしていれば入る）
+	sellers itemSellerReader
 	// maps は需要マップ用（UseSeekers の repo が満たしていれば入る。nil なら空のマップ）
 	maps mapReader
 	// sellNotifier は売りどきアラートを入れる（UseSellTiming で渡す。nil なら送らない）

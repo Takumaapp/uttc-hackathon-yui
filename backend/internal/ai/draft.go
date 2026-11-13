@@ -154,7 +154,7 @@ func buildPrompt(m item.Masters, photoCount int, hint *DraftHint) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "商品の写真が%d枚あります。次の選択肢から選び、決められた JSON の形で下書きを返してください。\n\n", photoCount)
 	writeChoices(&b, m)
-	if h := hint.normalize(); h != nil {
+	if h := hint.normalize(); h != nil && !h.Soft {
 		b.WriteString(h.promptText())
 	}
 	return b.String()

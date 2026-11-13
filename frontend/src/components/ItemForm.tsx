@@ -6,8 +6,9 @@
 // ブランドを入れると「公式の情報をAIで調べる」（OfficialInfoPanel）が使え、チェックした情報だけを説明文に足せる（編集でも使える）。
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../lib/api'
-import { requestPhotoDraft, requestVideoDraft, type DraftHint } from '../lib/aiDraft'
+import { profileHint, requestPhotoDraft, requestVideoDraft, type DraftHint } from '../lib/aiDraft'
 import { conditionLabels, fieldErrorMessage, genderTargetLabels, shippingLabels, swatch } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import { OfficialInfoPanel } from './OfficialInfoPanel'
@@ -129,6 +130,8 @@ const newKey = () => `p${++keySeq}`
 
 export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, onSubmit, prefill, relist }: Props) {
   const { masters, error: mastersError } = useMasters()
+  const { state: auth } = useAuth()
+  const me = 'me' in auth ? auth.me : null
 
   const [photos, setPhotos] = useState<Photo[]>(
     () =>
@@ -280,12 +283,13 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
       let jobId: string
       if (mode === 'video' && videoMediaId) {
         // 動画の解析は数十秒かかることがある（サーバーは終わるまで待ってから返す）
-        const res = await requestVideoDraft(videoMediaId)
+        const res = await requestVideoDraft(videoMediaId, profileHint(me))
         draft = res.draft
         jobId = res.jobId
         setTranscript(res.transcript || null)
       } else {
-        const res = await requestPhotoDraft(donePhotoIds, prefillHint(prefill))
+        // 先に入れてある条件（ホット・需要チェックから）があればそれ。なければプロフィールの性別・身長（AI が確かと言い切らないときだけ使う）
+        const res = await requestPhotoDraft(donePhotoIds, prefillHint(prefill) ?? profileHint(me))
         draft = res.draft
         jobId = res.jobId
       }
@@ -298,7 +302,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
         err instanceof ApiError && err.status === 429
           ? err.message
           : err instanceof ApiError && err.status === 502
-            ? 'AIの下書きを作れませんでした。もう一度試すか、そのまま入力してください。'
+            ? 'AIの下書きを作れませんでした。もう一度ためすか、そのまま入力してください。'
             : err instanceof Error
               ? err.message
               : 'AIの下書きを作れませんでした。'
@@ -1046,7 +1050,7 @@ function AIPanel({
     <section className="stack-s">
       {body}
       <button type="button" className="btn secondary block" onClick={onRun} disabled={!canRun}>
-        {state.status === 'error' ? 'もう一度AIに頼む' : hasDraft ? 'AIにもう一度下書きしてもらう' : 'AIに下書きしてもらう'}
+        {state.status === 'error' ? 'もう一度ためす' : hasDraft ? 'AIにもう一度下書きしてもらう' : 'AIに下書きしてもらう'}
       </button>
       {!canRun && (
         <p className="hint center-text">{mode === 'video' ? '動画のアップロードが終わると押せます' : '写真のアップロードが終わると押せます'}</p>
