@@ -4,7 +4,7 @@
 // - タブが隠れたら切り、見えたらつなぎ直す。切れたら少しずつ間を空けてつなぎ直す（指数バックオフ）
 // - つながらなくても何も起きない（エラーを出さない）。画面はこれまでどおり REST の値のまま
 // - サーバーが送るのは「3 人未満は少数」の言葉だけ（peopleLabel）。誰が探しているかは届かない
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { auth } from './firebase'
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -306,14 +306,30 @@ function watchSeller(): () => void {
 
 // ---- 画面から使う部品 ----
 
+/** 「19人」→ 19。「少数」・null などは null */
+function peopleOf(label: string | null | undefined): number | null {
+  const m = label ? /^(d+)人$/.exec(label) : null
+  return m ? Number(m[1]) : null
+}
+
 /**
- * 商品の「探している人」の言葉。ライブの値が届いていればそれ、なければ initial（REST の値）をそのまま返す。
- * enabled=false なら何もしない（つながない）。
+ * 商品の「探している人」の言葉。
+ * REST の値（initial）は「見ている人の行動を外した」人数だが、WebSocket が送るのは見ている人を外さない人数。
+ * そのまま差しかえると、自分で探したことのある人には 19人 → 20人 と食い違って見える（2026-11-14 本番で確認）。
+ * そこで、最初に届いたライブの値を基準にして、そこからの増減だけを REST の値に足す（増えたときに光って数え上げるのは今までどおり）。
+ * 数字どうしで比べられないとき（「少数」など）は、ライブの値をそのまま使う。enabled=false なら何もしない（つながない）。
  */
 export function useLiveLabel(itemId: string, initial: string | null | undefined, enabled = true): string | null | undefined {
   useEffect(() => (enabled ? watchItem(itemId) : undefined), [itemId, enabled])
   const live = useSyncExternalStore(subscribe, () => (enabled ? labels.get(itemId) : undefined))
-  return live === undefined ? initial : live
+  const base = useRef<{ itemId: string; n: number | null } | null>(null)
+  if (live === undefined) return initial
+  if (base.current === null || base.current.itemId !== itemId) base.current = { itemId, n: peopleOf(live) }
+  const start = peopleOf(initial)
+  const now = peopleOf(live)
+  if (start === null || now === null || base.current.n === null) return live
+  const n = start + (now - base.current.n)
+  return n >= 3 ? `${n}人` : live // 3 人未満になるときはサーバーの言葉（「少数」など）に任せる
 }
 
 /** 出品者の分析：自分の出品中の商品の合計と商品ごとの人数。まだ届いていなければ data は null */
