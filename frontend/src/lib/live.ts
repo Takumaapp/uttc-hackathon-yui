@@ -308,7 +308,7 @@ function watchSeller(): () => void {
 
 /** 「19人」→ 19。「少数」・null などは null */
 function peopleOf(label: string | null | undefined): number | null {
-  const m = label ? /^(d+)人$/.exec(label) : null
+  const m = label ? /^(\d+)人$/.exec(label) : null
   return m ? Number(m[1]) : null
 }
 
