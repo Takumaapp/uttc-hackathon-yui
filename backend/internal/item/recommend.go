@@ -67,7 +67,7 @@ func (u *Usecase) Recommendations(ctx context.Context, uid, itemID string) (Reco
 			ids = append(ids, it.ID)
 		}
 	}
-	labels := u.seekerLabels(ctx, ids)
+	labels := u.seekerLabelsFor(ctx, ids, viewerID) // 見ている本人は数えない（商品詳細の札と同じ人数）
 	for _, list := range [][]Summary{res.CoViewed, res.Similar} {
 		for i := range list {
 			list[i].DemandPeopleLabel = labels[list[i].ID]

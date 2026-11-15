@@ -128,7 +128,7 @@ func (u *Usecase) VideoFeed(ctx context.Context, uid string, cursor *Cursor, lim
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
-	labels := u.seekerLabels(ctx, ids) // 探している人（1 回の SQL）
+	labels := u.seekerLabelsFor(ctx, ids, p.ViewerID) // 探している人（1 回の SQL。見ている本人は数えない＝商品詳細と同じ人数）
 	items := make([]FeedItem, len(rows))
 	for i, r := range rows {
 		it := r.FeedItem

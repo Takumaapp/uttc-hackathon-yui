@@ -58,8 +58,18 @@ type Rankings interface {
 	Rankings(ctx context.Context, uid string, f demand.RankingFilter) (demand.Rankings, error)
 }
 
+// CountSeekersForItemsExcluding は、見ている人（viewer。未ログインなら uuid.Nil）の行動を外した人数。
+// 商品詳細・検索・ホットと同じ数え方にして、ホームの行だけ 1 人多く見えないようにする。
 type Seekers interface {
-	CountSeekersForItems(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error)
+	CountSeekersForItemsExcluding(ctx context.Context, ids []uuid.UUID, viewer uuid.UUID) (map[uuid.UUID]int, error)
+}
+
+// viewerOrNil は未ログインのとき uuid.Nil（誰も外さない）。
+func viewerOrNil(viewer *uuid.UUID) uuid.UUID {
+	if viewer == nil {
+		return uuid.Nil
+	}
+	return *viewer
 }
 
 // Users は uid → users.id（user の usecase が満たす）。
@@ -151,7 +161,7 @@ func (u *Usecase) Pickups(ctx context.Context, uid string) (Pickups, error) {
 			continue // 広告だけの行にならないよう、PR を足す前の数で決める
 		}
 		items, prID := placePR(items, promoted, t.Category, usedPR, bucket)
-		cards, err := u.cards(ctx, items, prID)
+		cards, err := u.cards(ctx, viewer, items, prID)
 		if err != nil {
 			return Pickups{}, err
 		}
@@ -166,7 +176,7 @@ func (u *Usecase) Pickups(ctx context.Context, uid string) (Pickups, error) {
 		}
 		if len(picks) >= minItems {
 			photoFirst(picks) // 好みの行も、先頭が「写真なし」にならないよう、写真のある商品を先に（似ている順は保つ）
-			cards, err := u.cards(ctx, picks, uuid.Nil)
+			cards, err := u.cards(ctx, viewer, picks, uuid.Nil)
 			if err != nil {
 				return Pickups{}, err
 			}
@@ -202,7 +212,7 @@ func (u *Usecase) themeItems(ctx context.Context, viewer *uuid.UUID, t Theme) ([
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
-	people, err := u.seekers.CountSeekersForItems(ctx, ids)
+	people, err := u.seekers.CountSeekersForItemsExcluding(ctx, ids, viewerOrNil(viewer))
 	if err != nil {
 		return nil, fmt.Errorf("count seekers: %w", err)
 	}
@@ -267,12 +277,12 @@ func placePR(items, promoted []ItemRow, category string, usedPR map[uuid.UUID]bo
 
 // cards は商品を画面に出す形にする。探している人は 1 回の SQL でまとめて数え、3 人未満は出さない（k = 3）。
 // prID の商品だけが「PR」（uuid.Nil なら PR なし）。
-func (u *Usecase) cards(ctx context.Context, items []ItemRow, prID uuid.UUID) ([]Card, error) {
+func (u *Usecase) cards(ctx context.Context, viewer *uuid.UUID, items []ItemRow, prID uuid.UUID) ([]Card, error) {
 	ids := make([]uuid.UUID, len(items))
 	for i, r := range items {
 		ids[i] = r.ID
 	}
-	people, err := u.seekers.CountSeekersForItems(ctx, ids)
+	people, err := u.seekers.CountSeekersForItemsExcluding(ctx, ids, viewerOrNil(viewer))
 	if err != nil {
 		return nil, fmt.Errorf("count seekers: %w", err)
 	}

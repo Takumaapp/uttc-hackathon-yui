@@ -169,7 +169,7 @@ func (f fakeRankings) Rankings(_ context.Context, _ string, r demand.RankingFilt
 
 type fakeSeekers map[uuid.UUID]int
 
-func (f fakeSeekers) CountSeekersForItems(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+func (f fakeSeekers) CountSeekersForItemsExcluding(_ context.Context, ids []uuid.UUID, _ uuid.UUID) (map[uuid.UUID]int, error) {
 	m := map[uuid.UUID]int{}
 	for _, id := range ids {
 		m[id] = f[id]
@@ -540,5 +540,41 @@ func TestPickupsPersonalRowPhotoFirst(t *testing.T) {
 	}
 	if items[0].ID != secondID {
 		t.Errorf("order of photo items must stay as is")
+	}
+}
+
+// viewerSeekers は、見ている人として渡された ID を覚える（ホームの行の人数が本人を外して数えているかの確認用）。
+type viewerSeekers struct {
+	fakeSeekers
+	got []uuid.UUID
+}
+
+func (v *viewerSeekers) CountSeekersForItemsExcluding(ctx context.Context, ids []uuid.UUID, viewer uuid.UUID) (map[uuid.UUID]int, error) {
+	v.got = append(v.got, viewer)
+	return v.fakeSeekers.CountSeekersForItemsExcluding(ctx, ids, viewer)
+}
+
+// ホームの行の「探している人」は、商品詳細・ホットと同じく見ている本人を数えない（2026-11-15。本人が探していると 1 人多く見えていた）。
+// 未ログインのときは誰も外さない（uuid.Nil）。
+func TestPickupsExcludeViewerFromCounts(t *testing.T) {
+	me := uuid.New()
+	for _, tc := range []struct {
+		uid  string
+		want uuid.UUID
+	}{{"me", me}, {"", uuid.Nil}} {
+		repo := &fakeRepo{theme: map[string][]ItemRow{"jacket": rows("jacket", 5)}}
+		s := &viewerSeekers{fakeSeekers: fakeSeekers{}}
+		uc := NewUsecase(repo, fakeRankings{people: []demand.DemandGenre{genre("jacket", "ジャケット", nil, nil, nil, nil, ip(9))}}, s, fakeUsers{"me": me}, fakeMedia{})
+		if _, err := uc.Pickups(context.Background(), tc.uid); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.got) == 0 {
+			t.Fatalf("uid %q: seekers were never counted", tc.uid)
+		}
+		for _, v := range s.got {
+			if v != tc.want {
+				t.Errorf("uid %q: viewer = %v, want %v", tc.uid, v, tc.want)
+			}
+		}
 	}
 }
