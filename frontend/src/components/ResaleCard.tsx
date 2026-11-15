@@ -27,7 +27,7 @@ export function ResaleCard({ item }: { item: ItemDetail }) {
         着なくなったら
       </h2>
       <p className="resale-line">
-        いま 同じ種類・色・身長の服を探している人 <b className="resale-num">{people}人</b>
+        いま 同じ種類・色・身長の服を<span className="nowrap">探している人 <b className="resale-num">{people}人</b></span>
       </p>
       <p className="resale-line">
         売るなら <b className="resale-num">{yen(resale)}前後</b>

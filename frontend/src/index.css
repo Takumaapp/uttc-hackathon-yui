@@ -7916,7 +7916,9 @@ h3 {
 h1,
 h2,
 h3,
-[class*='dc-'] {
+[class*='dc-'],
+.card-t,
+.reel-title {
   word-break: auto-phrase;
 }
 h1,

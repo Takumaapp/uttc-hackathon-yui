@@ -49,7 +49,7 @@ export function DemandHighlightCard() {
         あなたのクローゼットに眠っていませんか？
       </span>
       <p className="demand-hl-ask">
-        <span>『<Phrase text={phraseOf(data.message, g)} />』、持っていませんか？</span>
+        <span>『<Phrase text={phraseOf(data.message, g)} />』、<span className="nowrap">持っていませんか？</span></span>
       </p>
       <p className="demand-hl-main">
         いま{' '}
