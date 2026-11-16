@@ -244,7 +244,7 @@ func TestCountSeekersAnyColorOnDB(t *testing.T) {
 	ctx := context.Background()
 	repo := NewRepository(pool)
 	other := seedUsers(t, pool, 1)[0] // 除外する人（だれでもよい）
-	minH, maxH := 225, 225 // 高さは 5 の倍数だけ（230 のほかのテストとは 223〜227 の幅で重ならない）
+	minH, maxH := 225, 225            // 高さは 5 の倍数だけ（230 のほかのテストとは 223〜227 の幅で重ならない）
 	count := func(color *string) int {
 		t.Helper()
 		got, err := repo.CountSeekersForCondition(ctx, SeekerCondition{CategoryCode: "jacket", ColorCode: color,
