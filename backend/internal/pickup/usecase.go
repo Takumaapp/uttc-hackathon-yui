@@ -256,7 +256,7 @@ func photoFirst(rows []ItemRow) {
 }
 
 // placePR は、カテゴリが合う掲載中の商品を 1 つ選んで、行の 1 番目か 2 番目に入れる（なければそのまま）。
-// 選んだ商品は usedPR に入れ（ほかの行の PR には使わない）、その ID を返す（PR がなければ uuid.Nil）。行にすでに入っていた同じ商品は、元の場所から外す。
+// 選んだ商品は usedPR に入れ（ほかの行の PR には使わない）、その ID を返す（PR がなければ uuid.Nil）。行にすでに入っていた同じ商品は、元の場所から外す（元の場所より後ろには動かさない）。
 // 選ぶ・場所を決めるのは bucket（時間で回す）。
 func placePR(items, promoted []ItemRow, category string, usedPR map[uuid.UUID]bool, bucket int) ([]ItemRow, uuid.UUID) {
 	var pool []ItemRow
@@ -278,13 +278,18 @@ func placePR(items, promoted []ItemRow, category string, usedPR map[uuid.UUID]bo
 	pick := pool[bucket%len(pool)]
 	usedPR[pick.ID] = true
 
+	at := bucket % 2
 	out := make([]ItemRow, 0, len(items)+1)
-	for _, it := range items {
+	for i, it := range items {
 		if it.ID != pick.ID {
 			out = append(out, it)
+		} else {
+			// もともと行に入っていた商品は、元の場所より後ろには動かさない（2026-11-15。条件にぴったり合う唯一の商品が
+			// PR だと、2 番目に回されて先頭が条件に合わない商品になっていた）
+			at = min(at, i)
 		}
 	}
-	return slices.Insert(out, min(bucket%2, len(out)), pick), pick.ID
+	return slices.Insert(out, min(at, len(out)), pick), pick.ID
 }
 
 // cards は商品を画面に出す形にする。探している人は 1 回の SQL でまとめて数え、3 人未満は出さない（k = 3）。
