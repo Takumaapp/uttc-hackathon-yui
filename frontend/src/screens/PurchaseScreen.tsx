@@ -105,7 +105,7 @@ export function PurchaseScreen({ me }: { me: Me }) {
 
   const canBuy = item.status === 'listed' && !item.isMine
   return (
-    <main className="screen tabbed">
+    <main className="screen tabbed has-bar">
       <PageHeader title="購入手続き" back />
       <ItemMini title={item.title} price={price} thumbnailUrl={item.media.find((m) => m.type === 'photo')?.url ?? null} />
 
@@ -153,11 +153,18 @@ export function PurchaseScreen({ me }: { me: Me }) {
       <dl className="kv-list">
         <div className="kv">
           <dt>配送先</dt>
-          <dd>東京都○○区○○ 1-2-3　{me.displayName} 様（デモ用）</dd>
+          <dd>
+            <span className="kv-line">{me.displayName} 様</span>
+            <span className="kv-line">東京都○○区○○ 1-2-3</span>
+            <span className="kv-sub">デモ用の住所です</span>
+          </dd>
         </div>
         <div className="kv">
           <dt>配送方法</dt>
-          <dd>{item.shippingMethod ? shippingLabels[item.shippingMethod] : '—'}（送料は出品者負担）</dd>
+          <dd>
+            <span className="kv-line">{item.shippingMethod ? shippingLabels[item.shippingMethod] : '—'}</span>
+            <span className="kv-sub">送料は出品者が払います</span>
+          </dd>
         </div>
       </dl>
 
@@ -184,10 +191,17 @@ export function PurchaseScreen({ me }: { me: Me }) {
         </p>
       )}
 
-      <div className="cta-bar">
-        <button type="button" className="btn primary block" disabled={busy || !canBuy} onClick={() => void confirm()}>
-          {canBuy ? (busy ? '購入しています…' : '購入を確定する') : 'この商品は購入できません'}
-        </button>
+      {/* 画面の下に貼りつく帯：支払い金額と確定ボタン（スクロールしなくても押せる）。帯が出ている間は下のタブを隠す */}
+      <div className="sticky-bar" role="region" aria-label="購入の確定">
+        <p className="sb-price">
+          <span className="sb-label">支払い金額</span> <b>{yen(price)}</b>
+          {deal && <s className="sb-was">{yen(listPrice)}</s>}
+        </p>
+        <div className="sb-row">
+          <button type="button" className="btn primary sb-main" disabled={busy || !canBuy} onClick={() => void confirm()}>
+            {canBuy ? (busy ? '購入しています…' : '購入を確定する') : 'この商品は購入できません'}
+          </button>
+        </div>
       </div>
     </main>
   )
