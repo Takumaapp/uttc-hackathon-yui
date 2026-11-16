@@ -8392,3 +8392,119 @@ p,
 .mine-card > .btn-row {
   margin-top: auto;
 }
+
+/* ---------- 流れの仕上げ（購入の帯・動画の下のタブ・設定のスイッチ・探してますのジャンル・空の文） ---------- */
+/* 購入手続き：配送先・配送方法を 1 行ずつに分けて、注記は小さく下に */
+.kv-line {
+  display: block;
+}
+.kv-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+
+/* 動画で探す：下のタブも動画と同じ暗い地にして、全画面の動画に溶けこませる */
+body:has(.feed-wrap) .tabbar {
+  background: #05070b;
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+body:has(.feed-wrap) .tab {
+  color: rgba(255, 255, 255, 0.6);
+}
+body:has(.feed-wrap) .tab.active {
+  color: #ffffff;
+}
+body:has(.feed-wrap) .tab-plus {
+  background: #ffffff;
+  color: #0f1a36;
+}
+body:has(.feed-wrap) .tab:focus-visible {
+  outline-color: #ffffff;
+}
+
+/* 設定の「需要に含めない」：四角いチェックではなく、オン・オフのスイッチ */
+.set-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 46px;
+  height: 28px;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-3) 40%, transparent);
+  cursor: pointer;
+  transition: background var(--dur);
+}
+.set-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform var(--dur);
+}
+.set-switch:checked {
+  background: var(--accent);
+}
+.set-switch:checked::after {
+  background: var(--on-accent); /* ダークでは地が白くなるので、丸は濃い色に */
+  transform: translateX(18px);
+}
+.set-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-switch,
+  .set-switch::after {
+    transition: none;
+  }
+}
+
+/* 探してます：ジャンルは折り返さず、横にすべらせる 1 行 */
+.wanted-cats {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  margin-inline: -16px;
+  padding: 2px 16px;
+  scroll-padding-inline: 16px;
+}
+.wanted-cats::-webkit-scrollbar {
+  display: none;
+}
+.wanted-cats .cchip {
+  flex: none;
+}
+
+/* 真ん中寄せの説明文：言葉の途中で折らない（「わかりま／す」にしない） */
+.empty-card .empty-x,
+.empty-state p,
+.txc-empty {
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+
+/* 設定の中の選ぶ欄：中身の幅だけにして、左の説明を細くしない */
+.set-list .set-sel {
+  flex: none;
+  width: auto;
+  max-width: 42%;
+  min-height: 40px;
+  padding: 6px 10px;
+}
+
+/* 動画の上の「購入へ」：暗い動画の上で紺は沈むので、白い地に紺の字 */
+.reel-btns .btn.primary {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0f1a36;
+}

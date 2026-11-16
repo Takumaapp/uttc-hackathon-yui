@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { api } from '../lib/api'
 import type { Gender, Me, NotificationFrequency, UserResponse } from '../lib/types'
-import { PrefectureCard } from './PrefectureCard'
+import { PrefectureRow } from './PrefectureRow'
 
 const genderOptions: { value: Gender; label: string }[] = [
   { value: 'male', label: 'メンズ' },
@@ -140,13 +140,13 @@ export function MySettings({ me, isGuest, onEditProfile }: Props) {
           </label>
           <input id="set-optout" type="checkbox" className="set-switch" role="switch" checked={me.demandOptOut} onChange={(e) => void patchSettings({ demandOptOut: e.target.checked })} />
         </li>
+        <PrefectureRow me={me} onResult={setMessage} />
       </ul>
       {message && (
         <p className={message.ok ? 'note' : 'field-error'} role={message.ok ? 'status' : 'alert'}>
           {message.text}
         </p>
       )}
-      <PrefectureCard me={me} />
       <button type="button" className="btn secondary block" onClick={() => void signOut()}>
         ログアウト
       </button>
