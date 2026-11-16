@@ -163,7 +163,9 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
   const [budgetHint, setBudgetHint] = useState<number | null>(null)
   // AI の下書きの価格（中古相場の目安）。価格の目安（PriceInsightPanel）でデータが足りないときに出す
   const [aiPrice, setAIPrice] = useState<number | null>(null)
-  const [shipping, setShipping] = useState<ShippingMethod>(initial?.shippingMethod ?? 'anonymous_small')
+  // 配送方法：自分で選ぶまでは、カテゴリから決める（アウター・ブーツは大きめ）。null＝まだ選んでいない（2026-11-16）
+  const [shippingChoice, setShipping] = useState<ShippingMethod | null>(initial?.shippingMethod ?? null)
+  const shipping: ShippingMethod = shippingChoice ?? autoShipping(categoryCode)
   // 値下げ交渉（受け付ける / 受け付けない）と「〇円まで」の下限（空欄なら下限なし）
   const [negotiation, setNegotiation] = useState<PriceNegotiation>(initial?.priceNegotiation ?? 'ok')
   const [negotiationMin, setNegotiationMin] = useState(initial?.priceNegotiationMin != null ? String(initial.priceNegotiationMin) : '')
@@ -773,11 +775,18 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
         </details>
       )}
 
+      {/* AI の下書きができたら、まず「この服を探している人」を大きく見せる（押すと価格の欄へ。需要が見えるのがこのアプリの強み） */}
+      {aiDraft != null && !aiRunning && (
+        <SeekersLine variant="hero" categoryCode={categoryCode} colorCode={colorCode} gender={gender} fitMin={fitMin} fitMax={fitMax} />
+      )}
+
       <fieldset className={`stack ai-fields${aiRunning ? ' ai-loading' : ''}`} disabled={aiRunning} aria-busy={aiRunning}>
         <div className={fieldClass('title')}>
           <label htmlFor="title">タイトル{badge('title')}</label>
-          <input id="title" type="text" maxLength={50} value={title}
-            onChange={(e) => { setTitle(e.target.value); touched('title') }}
+          {/* 1 行の入力だと AI のタイトルが途中で切れて読めないので、文字数に合わせて高さが伸びる欄にする（改行は入れない） */}
+          <textarea id="title" className="grow-1" rows={1} maxLength={50} value={title}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
+            onChange={(e) => { setTitle(e.target.value.replace(/\r?\n/g, '')); touched('title') }}
             aria-invalid={!!errors.title} aria-describedby={errors.title ? 'title-error' : undefined} />
           {rewriting && <p className="hint ai-rewriting" role="status">説明文を条件に合わせて書き直しています…</p>}
           {checkNote('title')}
@@ -788,7 +797,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           <label htmlFor="description">
             商品の説明{badge('description')}<span className="hint">1000文字まで</span>
           </label>
-          <textarea id="description" rows={6} value={description}
+          <textarea id="description" className="grow" rows={6} value={description}
             onChange={(e) => { setDescription(e.target.value); touched('description') }}
             aria-invalid={!!errors.description} />
           {rewriting && <p className="hint ai-rewriting" role="status">説明文を条件に合わせて書き直しています…</p>}
@@ -1116,4 +1125,10 @@ function without<T>(s: Set<T>, v: T): Set<T> {
   const next = new Set(s)
   next.delete(v)
   return next
+}
+
+// 配送方法のはじめの値：アウター（ジャケット・コート・ダウン・マウンテンパーカー）とブーツは大きめ、それ以外は小さめ
+const LARGE_PARCEL = new Set(['jacket', 'coat', 'down_jacket', 'mountain_parka', 'boots'])
+function autoShipping(categoryCode: string): ShippingMethod {
+  return LARGE_PARCEL.has(categoryCode) ? 'anonymous_large' : 'anonymous_small'
 }

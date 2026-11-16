@@ -19,6 +19,8 @@ type Props = {
   fitMax: string
   /** 予算の中心がわかったとき（なければ null）。価格の入力欄の目安に使う */
   onBudget?: (center: number | null) => void
+  /** hero：AI の下書きのすぐ下に出す大きなカード（3 人以上のときだけ。押すと価格の欄へ）。ゆるめた条件は探さない */
+  variant?: 'line' | 'hero'
 }
 
 const DEBOUNCE_MS = 400
@@ -31,7 +33,7 @@ function validHeight(s: string): number | null {
 /** ゆるめた条件で見つかった、3 人以上の人数（label は「ジャケット／ブラック」。画面では「全体では」を足す） */
 type Broader = { people: number; label: string }
 
-export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax, onBudget }: Props) {
+export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax, onBudget, variant = 'line' }: Props) {
   const [res, setRes] = useState<{ key: string; data: Seekers | null } | null>(null)
   const [broad, setBroad] = useState<{ key: string; found: Broader | null } | null>(null)
   const { masters } = useMasters()
@@ -73,7 +75,7 @@ export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax, o
 
   // 人数が 3 人未満（0 人・少数）のとき：条件をゆるめて、3 人以上いる一番近い条件を探す（多くても 3 回）
   const s = res?.key === key ? res.data : undefined
-  const sparse = categoryCode !== '' && s != null && (s.peopleCount == null || s.peopleCount < 3)
+  const sparse = variant === 'line' && categoryCode !== '' && s != null && (s.peopleCount == null || s.peopleCount < 3)
   useEffect(() => {
     if (!sparse) return
     let alive = true
@@ -127,6 +129,39 @@ export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax, o
 
   if (!categoryCode) return null
   if (s === null) return null
+  if (variant === 'hero') {
+    if (s === undefined || s.peopleCount == null || s.peopleCount < 3) return null
+    return (
+      <a
+        href="#price"
+        className="seek-hero"
+        onClick={(e) => {
+          e.preventDefault()
+          const el = document.getElementById('price')
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          el?.focus({ preventScroll: true })
+        }}
+      >
+        <span className="seek-hero-k">
+          <FlameIcon size={16} />
+          この服を探している人
+        </span>
+        <span className="seek-hero-row">
+          <b className="seek-hero-n">
+            {s.peopleCount}
+            <small>人</small>
+          </b>
+          {s.budgetCenter != null && (
+            <span className="seek-hero-b">
+              予算の中心
+              <b>{yen(s.budgetCenter)}</b>
+            </span>
+          )}
+        </span>
+        <span className="seek-hero-go">価格を決める ↓</span>
+      </a>
+    )
+  }
   if (s === undefined) {
     return (
       <p className="seek-line muted-line" aria-live="polite">

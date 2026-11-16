@@ -8033,6 +8033,108 @@ body:has(.sticky-bar) .celebrate {
   color: var(--hot-ink);
 }
 
+/* 出品フォーム：AI の下書きのすぐ下の「この服を探している人」（SeekersLine variant=hero）。押すと価格の欄へ */
+.seek-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--hot) 35%, transparent);
+  border-radius: var(--r-l);
+  background: var(--hot-soft);
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+.seek-hero-k {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--hot-ink);
+}
+.seek-hero-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.seek-hero-n {
+  font-family: var(--font-num);
+  font-size: 48px;
+  line-height: 1.05;
+  color: var(--hot-ink);
+  font-variant-numeric: tabular-nums;
+}
+.seek-hero-n small {
+  margin-left: 2px;
+  font-family: var(--font-display);
+  font-size: var(--fs-l);
+}
+.seek-hero-b {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.seek-hero-b b {
+  font-family: var(--font-num);
+  font-size: var(--fs-xl);
+  color: var(--ink);
+}
+.seek-hero-go {
+  align-self: flex-end;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+/* タイトル・説明は、文字数に合わせて高さが伸びる（非対応のブラウザは rows のまま） */
+textarea.grow-1,
+textarea.grow {
+  field-sizing: content;
+  resize: none;
+}
+textarea.grow-1 {
+  min-height: 0;
+  max-height: 8lh;
+}
+textarea.grow {
+  min-height: 6lh;
+  max-height: 12lh;
+}
+/* 価格の目安・見通しの長い説明は、たたんでおく */
+.pi-more {
+  margin: 0;
+}
+.pi-more summary {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--accent-ink);
+  cursor: pointer;
+  list-style: none;
+}
+.pi-more summary::-webkit-details-marker {
+  display: none;
+}
+.pi-more summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--dur-fast);
+}
+.pi-more[open] summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
 /* ---------- 仕上げ（見出しの段・折り返し・読み込み中・押しやすさ） ---------- */
 
 /* 見出しの段：画面の見出し h1 22px/800 → 区切りの見出し h2 17px/700 → カードの見出し h3 15px/700（変数は :root の --fs-h1/h2/h3）。
