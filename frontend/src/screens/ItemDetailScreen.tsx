@@ -150,15 +150,22 @@ export function ItemDetailScreen() {
   const video = item.media.find((m) => m.type === 'video')
   const usable = usableOffer(myOffer) // 承認済みで期限内の提案（あれば、購入ボタンに交渉成立価格を出す）
   return (
-    <main className={`screen tabbed detail has-bar${item.isMine ? ' mine' : ''}`}>
+    <main className={`screen tabbed detail pdp has-bar${item.isMine ? ' mine' : ''}`}>
       <PageHeader title="商品詳細" back />
       <div className="detail-media">
         <Carousel urls={photos.map((p) => p.url)} />
         {item.status === 'sold' && <span className="ph-sold big">SOLD</span>}
       </div>
 
-      {/* 1. 価格・需要の札・おトク札 → 題名・いいね・保存 → 大事な情報（サイズ・状態・色） */}
+      {/* 1. 題名 → 価格・おトク札 → 需要の札 → いいね・保存 → 大事な情報（サイズ・状態・色）。
+            メルカリ・ZOZO と同じく商品名を先に（2026-11-16。前は価格が先で、何の商品かが 3 行目だった） */}
       <section className="stack-s">
+        <h2 className="item-title">{item.title}</h2>
+        {item.inherited && (
+          <span className="inherited-badge" title="このアプリで買った人が、もう一度出品した服です">
+            このアプリで受け継がれた服
+          </span>
+        )}
         <div className="price-row">
           <span className="price">{yen(item.price)}</span>
           <span className="muted">送料込み</span>
@@ -184,12 +191,6 @@ export function ItemDetailScreen() {
         {/* 取り下げ（非公開）・停止中の商品には「探している人」の札を出さない（買える状態でない商品に人気の札が付くと食い違うため。人数は出品の分析で見られる） */}
         {(item.status === 'listed' || item.status === 'sold') && (
           <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
-        )}
-        <h2 className="item-title">{item.title}</h2>
-        {item.inherited && (
-          <span className="inherited-badge" title="このアプリで買った人が、もう一度出品した服です">
-            このアプリで受け継がれた服
-          </span>
         )}
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">
@@ -244,12 +245,21 @@ export function ItemDetailScreen() {
         </section>
       )}
 
-      <Disclosure title="商品の詳細">
+      {/* 商品の情報は最初から開いておく（メルカリの「商品の情報」と同じ。閉じていると、ブランドや配送を見るのに 1 手かかった） */}
+      <Disclosure title="商品の情報" defaultOpen>
         <dl className="spec">
           <dt>カテゴリ</dt>
           <dd>{item.category.nameJa}</dd>
           <dt>ブランド</dt>
-          <dd>{item.brand ?? '—'}</dd>
+          <dd>{item.brand || 'ノーブランド'}</dd>
+          {item.sizeLabel && (
+            <>
+              <dt>サイズ</dt>
+              <dd>{item.sizeLabel}</dd>
+            </>
+          )}
+          <dt>商品の状態</dt>
+          <dd>{conditionLabels[item.condition]}</dd>
           <dt>どちら向け</dt>
           <dd>{genderTargetLabels[item.genderTarget]}</dd>
           <dt>配送</dt>
@@ -262,16 +272,15 @@ export function ItemDetailScreen() {
       {/* 3. 出品者 → 配送 → 取引・メッセージ */}
       <section className="stack-s">
         <h2 className="sec-h">出品者</h2>
-        <div className="seller">
+        <div className="seller seller-card">
           <span className="avatar" aria-hidden="true">
             {item.seller.displayName.charAt(0)}
           </span>
-          <span>
+          <span className="seller-main">
             <span className="li-t">{item.seller.displayName}</span>
-            <span className="muted"> 良い {item.seller.reviewSummary.good} ・ 普通 {item.seller.reviewSummary.normal} ・ 悪い {item.seller.reviewSummary.bad}</span>
+            <SellerReviews r={item.seller.reviewSummary} />
           </span>
         </div>
-        <p className="muted">配送：{item.shippingMethod ? shippingLabels[item.shippingMethod] : '—'}（送料込み）</p>
         {item.transactionId && (
           <Link to={`/transactions/${item.transactionId}`} className="btn secondary block">
             取引画面へ
@@ -401,6 +410,20 @@ function WithdrawSheet({ pickup, busy, onClose, onOk }: { pickup: boolean; busy:
 
 // DM の入口。自分の商品：届いたメッセージがあれば「メッセージ（N）」。他人の商品：「出品者にメッセージ」
 // （出品中か、自分が買った商品か、すでに始めたスレッドがあるときだけ。始めていればそのスレッドを開く）。
+// 出品者の評価。まだ 1 件もないときは「良い 0・普通 0・悪い 0」と並べず、ひとことにする（0 が並ぶと不安に見えるため）
+function SellerReviews({ r }: { r: { good: number; normal: number; bad: number } }) {
+  const total = r.good + r.normal + r.bad
+  if (total === 0) return <span className="seller-rev muted">まだ評価はありません</span>
+  return (
+    <span className="seller-rev">
+      <span className="seller-rev-good">良い {r.good}</span>
+      <span className="muted">
+        {' '}・ 普通 {r.normal} ・ 悪い {r.bad}（{total}件）
+      </span>
+    </span>
+  )
+}
+
 function DmButton({ item, threads }: { item: ItemDetail; threads: DmThread[] }) {
   const unread = threads.reduce((n, t) => n + t.unreadCount, 0)
   const badge = unread > 0 && (
@@ -426,7 +449,7 @@ function DmButton({ item, threads }: { item: ItemDetail; threads: DmThread[] }) 
   }
   if (item.status !== 'listed' && !item.transactionId) return null
   return (
-    <Link to={`/items/${item.id}/dm`} className="btn ghost block">
+    <Link to={`/items/${item.id}/dm`} className="btn secondary block">
       出品者にメッセージ
     </Link>
   )

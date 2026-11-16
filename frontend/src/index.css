@@ -644,11 +644,14 @@ textarea[aria-invalid='true'] {
   align-items: flex-start;
   height: 22px;
 }
-.item-card.grid .card-t {
+/* 商品名は、どの一覧でも 2 行まで（横に流す棚で「…ジャケ / ット」と 3 行目に 1 語だけ落ちていた） */
+.item-card .card-t {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+.item-card.grid .card-t {
   min-height: calc(1.45em * 2);
 }
 .status-tag {
@@ -7872,16 +7875,16 @@ body:has(.sticky-bar) .celebrate {
   font-weight: 700;
 }
 
-/* 商品詳細の「着なくなったら」（ResaleCard。買う人向けの売るときの目安） */
+/* 商品詳細の「着なくなったら」（ResaleCard。買う人向けの売るときの目安）。
+   2 つの数字を枠で並べ、「実質いくらで着られるか」を緑の帯で強く出す */
 .resale-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px var(--sp-4);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--hot);
+  gap: 10px;
+  padding: 14px var(--sp-4) 12px;
+  border: 1px solid color-mix(in srgb, var(--hot) 30%, transparent);
   border-radius: var(--r-l);
-  background: var(--soft);
+  background: var(--hot-soft);
 }
 .resale-title {
   display: flex;
@@ -7895,34 +7898,68 @@ body:has(.sticky-bar) .celebrate {
   flex: none;
   color: var(--hot-ink);
 }
-.resale-line {
-  margin: 0;
-  font-size: var(--fs-m);
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
+.resale-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
-.resale-num {
-  font-family: var(--font-num);
-  font-size: var(--fs-l);
-  color: var(--ink);
-  white-space: nowrap; /* 「20」と「人」の間で折り返さない */
+.resale-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
 }
-.resale-sub {
-  display: block;
+.resale-k {
   font-size: var(--fs-xs);
-  color: var(--ink-3);
-}
-.resale-diff {
-  margin: 0;
-  font-size: var(--fs-s);
+  font-weight: 700;
   color: var(--ink-2);
 }
-/* 「差」の行は 2 行に分けて、金額が行の頭に 1 つだけ落ちないようにする */
-.resale-diff-row {
-  display: block;
-}
-.resale-diff b {
+.resale-v {
+  font-family: var(--font-num);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.resale-v small {
+  margin-left: 2px;
+  font-family: var(--font-display);
+  font-size: var(--fs-s);
+  font-weight: 700;
+}
+.resale-s {
+  font-size: var(--fs-2xs);
+  color: var(--ink-3);
+  line-height: 1.4;
+  word-break: auto-phrase;
+}
+.resale-net {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--hot);
+  color: var(--on-hot);
+}
+.resale-net-l {
+  font-size: var(--fs-xs);
+  opacity: 0.9;
+}
+.resale-net-v {
+  font-size: var(--fs-m);
+  font-weight: 700;
+}
+.resale-net-v b {
+  margin: 0 2px;
+  font-family: var(--font-num);
+  font-size: 24px;
   white-space: nowrap;
 }
 .resale-note {
@@ -7930,6 +7967,67 @@ body:has(.sticky-bar) .celebrate {
   font-size: var(--fs-2xs);
   line-height: 1.6;
   color: var(--ink-3);
+  word-break: auto-phrase;
+}
+
+/* 商品詳細（.pdp）：写真を画面のいちばん上から出し、戻るボタンは写真の上に浮かせる（メルカリ・ZOZO と同じ）。
+   見出し「商品詳細」は読み上げ用に残して見た目は隠す。戻るボタンはスクロールしても左上に残る（sticky・高さ 0） */
+.screen.pdp {
+  padding-top: 0;
+}
+.screen.pdp > .topbar {
+  position: sticky;
+  top: 0;
+  align-items: flex-start;
+  z-index: 6;
+  height: 0;
+  min-height: 0;
+  margin-bottom: -20px; /* .screen の gap（20px）を打ち消して、写真を上につける */
+  overflow: visible;
+}
+.screen.pdp > .topbar h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.screen.pdp > .topbar .icon-btn {
+  position: relative;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: -6px;
+  width: 40px;
+  height: 40px;
+  padding-bottom: 3px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(6px);
+  font-size: 26px;
+}
+.seller-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+.seller-card .avatar {
+  width: 48px;
+  height: 48px;
+  font-size: var(--fs-l);
+}
+.seller-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.seller-rev {
+  font-size: var(--fs-s);
+}
+.seller-rev-good {
+  font-weight: 700;
+  color: var(--hot-ink);
 }
 
 /* ---------- 仕上げ（見出しの段・折り返し・読み込み中・押しやすさ） ---------- */
