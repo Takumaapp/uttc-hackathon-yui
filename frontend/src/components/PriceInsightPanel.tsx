@@ -116,9 +116,15 @@ export function PriceInsightPanel({ categoryCode, colorCode, gender, fitMin, fit
             ))}
           </div>
           <p className="pi-caption">
-            早く売る＝予算を入れた人のおよそ4人に3人に届く価格、バランス＝予算のまん中、高めに粘る＝およそ4人に1人に届く価格です。早く売るはバランスより1割以上安く、高めに粘るは1割以上高く（いちばん高い予算まで）してあります。
             {s.rivals.count >= 5 && '似た商品が多いので、少し下げています。'}押すと価格の欄に入ります。
           </p>
+          {/* 長い説明はたたんでおく（フォームが長くなりすぎていた。2026-11-16） */}
+          <details className="pi-more">
+            <summary>この数字の見方</summary>
+            <p className="pi-caption">
+              早く売る＝予算を入れた人のおよそ4人に3人に届く価格、バランス＝予算のまん中、高めに粘る＝およそ4人に1人に届く価格です。早く売るはバランスより1割以上安く、高めに粘るは1割以上高く（いちばん高い予算まで）してあります。
+            </p>
+          </details>
         </>
       ) : (
         <div className="pi-thin">
@@ -154,9 +160,12 @@ export function PriceInsightPanel({ categoryCode, colorCode, gender, fitMin, fit
         <>
           {s.outlook.summary && <p className="pi-lead">{s.outlook.summary}</p>}
           <OutlookChart days={s.outlook.days} forecast={s.outlook.forecast} />
-          <p className="pi-caption">
-            棒：その日に探した人（薄い棒は1〜2人＝少数）　点線：見通し。{s.outlook.note}
-          </p>
+          <details className="pi-more">
+            <summary>このグラフの見方</summary>
+            <p className="pi-caption">
+              棒：その日に探した人（薄い棒は1〜2人＝少数）　点線：見通し。{s.outlook.note}
+            </p>
+          </details>
         </>
       ) : (
         <p className="pi-thin">探している人が少ないため、見通しはまだ出せません（データが足りません）。</p>
