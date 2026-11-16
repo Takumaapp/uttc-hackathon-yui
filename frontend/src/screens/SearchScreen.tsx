@@ -140,15 +140,15 @@ export function SearchScreen({ me }: { me: Me }) {
         </SearchSuggest>
       </form>
 
-      {/* 検索したのに需要として記録されなかった（意味のない言葉など。demandRecorded が false）ときは、「届きます」と言わない */}
-      {!(searching && current != null && !current.recorded && !me.demandOptOut) && (
+      {/* 「届きます」の説明は、まだ検索していないときだけ（検索したあとは、結果の上の帯が同じことを伝える。結果を上に寄せるため。2026-11-16） */}
+      {!searching && (
         <p className="note seek-note">
           {me.demandOptOut
             ? '「需要に含めない」設定なので、あなたの検索は出品者に届きません。'
             : 'あなたの検索は、名前を伏せて『探している人 1人』として出品者に届きます。'}
         </p>
       )}
-      {!zero && (
+      {!zero && !searching && (
         <Link to={wantedNewPath(toQuery(state))} className="seek-wanted">
           見つからないときは「探してます」を投稿 ›
         </Link>
@@ -193,7 +193,7 @@ export function SearchScreen({ me }: { me: Me }) {
           {searching && current && (
             <SearchDemand kind="strip" state={state} masters={masters} normalized={current.normalized} mine={current.recorded && !me.demandOptOut} />
           )}
-          <p className="note sort-note" id="sort-note">
+          <p className="visually-hidden" id="sort-note">
             {sortInfo.note}
           </p>
           {zero && <p className="muted">まだ商品がありません。</p>}
@@ -223,6 +223,12 @@ export function SearchScreen({ me }: { me: Me }) {
             <button type="button" className="btn secondary block" onClick={() => void more()}>
               もっと見る
             </button>
+          )}
+          {/* 検索したときは、結果を見終わったところで「探してます」に誘う（上に置くと結果が下に押されていた） */}
+          {searching && !loading && !current?.cursor && (
+            <Link to={wantedNewPath(toQuery(state))} className="seek-wanted end">
+              見つからないときは「探してます」を投稿 ›
+            </Link>
           )}
         </section>
       )}

@@ -222,7 +222,7 @@ SELECT
        AND e.category_code IN (i.category_code, c.parent_code)
        AND e.user_id <> i.seller_id
        AND e.user_id <> sqlc.arg(viewer_id)::uuid -- 見ている人も外す（誰も外さないときは nil の UUID）
-       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (i.color_code IS NULL OR cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
             OR e.gender_target = i.gender_target)
        AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
@@ -245,7 +245,7 @@ JOIN search_events e
  AND e.event_type <> 'view'
  AND e.category_code IN (i.category_code, c.parent_code)
  AND e.user_id <> i.seller_id
- AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+ AND (i.color_code IS NULL OR cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
  AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
       OR e.gender_target = i.gender_target)
  AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
@@ -266,7 +266,7 @@ SELECT
        AND e.event_type <> 'view'
        AND e.category_code IN (i.category_code, c.parent_code)
        AND e.user_id <> i.seller_id
-       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (i.color_code IS NULL OR cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
             OR e.gender_target = i.gender_target)
        AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
@@ -291,7 +291,7 @@ WITH per_user AS (
       AND e.category_code IN (sqlc.arg(category_code)::text,
                               (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
       AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
-      AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+      AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
            OR e.gender_target = sqlc.arg(gender_target)::text)
       AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
@@ -339,7 +339,7 @@ WITH per_user AS (
                               (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
       AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
       AND e.user_id <> sqlc.arg(also_exclude_user_id)::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
-      AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+      AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
       AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
            OR e.gender_target = sqlc.arg(gender_target)::text)
       AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
@@ -365,7 +365,7 @@ WHERE e.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') - inte
                           (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
   AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
   AND e.user_id <> sqlc.arg(also_exclude_user_id)::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
-  AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+  AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
   AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
        OR e.gender_target = sqlc.arg(gender_target)::text)
   AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
@@ -384,7 +384,7 @@ WHERE e.created_at >= now() - interval '37 days'
                           (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
   AND e.user_id <> sqlc.arg(exclude_user_id)::uuid
   AND e.user_id <> sqlc.arg(also_exclude_user_id)::uuid -- 商品詳細では、出品者のほかに見ている人も外す（なければ nil の UUID）
-  AND (cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
+  AND (sqlc.narg(color_code)::text IS NULL OR cardinality(e.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (e.color_codes))
   AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
        OR e.gender_target = sqlc.arg(gender_target)::text)
   AND (e.height_bucket IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL
@@ -534,7 +534,7 @@ SELECT
        AND e.event_type <> 'view'
        AND e.category_code IN (i.category_code, c.parent_code)
        AND e.user_id <> sqlc.arg(owner_id)::uuid
-       AND (cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
+       AND (i.color_code IS NULL OR cardinality(e.color_codes) = 0 OR i.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR i.gender_target = 'unisex'
             OR e.gender_target = i.gender_target)
        AND (e.height_bucket IS NULL OR i.fit_height_min IS NULL
@@ -564,7 +564,7 @@ SELECT
        AND e.event_type <> 'view'
        AND e.category_code IN (o.category_code, o.parent_code)
        AND e.user_id <> o.buyer_id
-       AND (cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
+       AND (o.color_code IS NULL OR cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR o.gender_target = 'unisex'
             OR e.gender_target = o.gender_target)
        AND (e.height_bucket IS NULL OR o.fit_height_min IS NULL
@@ -577,7 +577,7 @@ SELECT
        AND e.event_type <> 'view'
        AND e.category_code IN (o.category_code, o.parent_code)
        AND e.user_id <> o.buyer_id
-       AND (cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
+       AND (o.color_code IS NULL OR cardinality(e.color_codes) = 0 OR o.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR o.gender_target = 'unisex'
             OR e.gender_target = o.gender_target)
        AND (e.height_bucket IS NULL OR o.fit_height_min IS NULL
@@ -745,7 +745,7 @@ SELECT
        AND e.event_type <> 'view'
        AND e.category_code IN (w.category_code, c.parent_code)
        AND e.user_id <> w.user_id
-       AND (cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
+       AND (w.color_code IS NULL OR cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR w.gender_target = 'unisex'
             OR e.gender_target = w.gender_target)
        AND (e.height_bucket IS NULL OR w.fit_height_min IS NULL
@@ -758,7 +758,7 @@ SELECT
        AND e.event_type <> 'view'
        AND e.category_code IN (w.category_code, c.parent_code)
        AND e.user_id <> w.user_id
-       AND (cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
+       AND (w.color_code IS NULL OR cardinality(e.color_codes) = 0 OR w.color_code = ANY (e.color_codes))
        AND (e.gender_target IS NULL OR e.gender_target = 'unisex' OR w.gender_target = 'unisex'
             OR e.gender_target = w.gender_target)
        AND (e.height_bucket IS NULL OR w.fit_height_min IS NULL
