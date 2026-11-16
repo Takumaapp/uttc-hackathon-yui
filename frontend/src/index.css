@@ -5692,6 +5692,151 @@ body:has(.sticky-bar) .toast {
   }
 }
 
+/* パソコン・プロジェクター：枠の左右の説明（components/DeskAside）。幅が足りないときは出さない */
+.desk-side {
+  display: none;
+}
+@media (min-width: 1180px) {
+  .desk-side {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: calc((100vw - 430px) / 2 - 48px - 32px); /* 枠との間 48px・画面の端との間 32px */
+    max-width: 380px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 28px;
+    color: var(--ink);
+  }
+  .desk-side.left {
+    right: calc(50% + 215px + 48px);
+  }
+  .desk-side.right {
+    left: calc(50% + 215px + 48px);
+  }
+}
+.desk-lead {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.1vw, 30px);
+  word-break: auto-phrase;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+.desk-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.desk-points li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.desk-points b {
+  display: block;
+  font-size: var(--fs-l);
+}
+.desk-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+}
+.desk-s {
+  display: block;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  line-height: 1.6;
+  word-break: auto-phrase;
+}
+.desk-live {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.desk-live-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--hot-ink);
+}
+.desk-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hot);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hot) 25%, transparent);
+}
+.desk-live ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desk-live li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.desk-rank {
+  flex: none;
+  width: 1.4em;
+  font-family: var(--font-num);
+  font-size: var(--fs-xl);
+  font-weight: 900;
+  color: var(--hot-ink);
+  line-height: 1.2;
+}
+.desk-g {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.desk-g-l {
+  font-weight: 700;
+  line-height: 1.45;
+}
+.desk-g-n {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.desk-g-n b {
+  font-family: var(--font-num);
+  color: var(--hot-ink);
+}
+.desk-qr {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.desk-qr img {
+  flex: none;
+  padding: 8px;
+  border-radius: var(--r-m);
+  background: #ffffff;
+  box-shadow: var(--shadow);
+}
+.desk-qr b {
+  display: block;
+  font-size: var(--fs-l);
+}
+
 body:has(.sticky-bar) .celebrate {
   bottom: calc(170px + env(safe-area-inset-bottom, 0px));
 }

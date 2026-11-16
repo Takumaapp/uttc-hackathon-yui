@@ -45,7 +45,8 @@ export function CountTile({ label, c }: { label: string; c: InsightChange }) {
 export function SeekerTile({ s, label = '探している人', live = false }: { s: InsightSeekers; label?: string; live?: boolean }) {
   const value = s.label ?? '0人'
   const pulse = usePulse(value) // ライブで人数が変わったときだけ光る
-  return <Tile label={label} value={<CountUp value={value} mount={false} />} change={seekerTrendView(s)} pulse={pulse} live={live} />
+  // まだ 0 人のときは「ライブ」の印を出さない（何も動いていないのに「ライブ」と出ていた）
+  return <Tile label={label} value={<CountUp value={value} mount={false} />} change={seekerTrendView(s)} pulse={pulse} live={live && s.label != null} />
 }
 
 export function InsightsScreen() {
