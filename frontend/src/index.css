@@ -7116,6 +7116,99 @@ body:has(.sticky-bar) .celebrate {
   font-weight: 700;
   color: var(--hot-ink);
 }
+/* 写真を選ぶ前の「こんなふうにわかります」：3 つの手順 ＋ 結果の見本（本物の 1 位の人数） */
+.dc-how {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: var(--sp-5);
+}
+.dc-how .dc-h {
+  margin: 0;
+}
+.dc-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.dc-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 6px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+.dc-step-n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-num);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.dc-step-t {
+  font-size: var(--fs-s);
+  line-height: 1.4;
+  word-break: auto-phrase;
+}
+.dc-step-s {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  line-height: 1.4;
+  word-break: auto-phrase;
+}
+.dc-sample {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px dashed color-mix(in srgb, var(--hot) 55%, transparent);
+  border-radius: var(--r-l);
+}
+.dc-sample-tag {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--soft);
+  color: var(--ink-2);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+}
+.dc-n.dc-n-s {
+  font-size: 56px;
+}
+.dc-sample-cond {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-m);
+  font-weight: 700;
+  line-height: 1.45;
+}
+.dc-sample-budget {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.dc-sample-budget b {
+  color: var(--ink);
+  font-family: var(--font-num);
+}
 .dc-working {
   display: flex;
   flex-direction: column;

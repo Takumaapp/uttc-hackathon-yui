@@ -34,7 +34,8 @@ import { completeUpload, downscalePhoto, putFile, requestPhotoUploads } from '..
 import { fetchWatch, removeWatch, saveWatch, type Watch } from '../lib/watch'
 import { showToast } from '../lib/toast'
 import SafetyNotice from '../components/SafetyNotice'
-import type { AIDraft, GenderTarget, Me, PriceInsight } from '../lib/types'
+import type { AIDraft, GenderTarget, Me, PriceInsight, RankingsResponse } from '../lib/types'
+import { useLoad } from '../lib/useLoad'
 
 type Phase =
   | { s: 'idle' }
@@ -203,7 +204,12 @@ export function DemandCheckScreen() {
         }}
       />
       {phase.s === 'idle' && watchRouteId && <p className="muted dc-loading">読み込み中…</p>}
-      {phase.s === 'idle' && !watchRouteId && <Intro onPick={() => fileInput.current?.click()} />}
+      {phase.s === 'idle' && !watchRouteId && (
+        <>
+          <Intro onPick={() => fileInput.current?.click()} />
+          <HowItWorks />
+        </>
+      )}
       {phase.s === 'working' && <Working previewUrl={phase.previewUrl} step={phase.step} />}
       {phase.s === 'error' && (
         <section className="dc-intro">
@@ -274,6 +280,57 @@ function Intro({ onPick }: { onPick: () => void }) {
       </button>
       <p className="hint">写真は、出品するまで他の人には見えません。</p>
       <p className="dc-tagline">「いくらで売れるか」より先に、「誰が探しているか」。</p>
+    </section>
+  )
+}
+
+const HOW_STEPS = [
+  { t: '撮る', s: '持っている服を1枚' },
+  { t: 'AIが読み取る', s: '種類・色・身長・対象' },
+  { t: '人数がわかる', s: '探している人と予算' },
+]
+
+/**
+ * 写真を選ぶ前に見せる「こんなふうにわかります」（2026-11-15。画面の下半分が空いていて、押す前に何が出るか想像しにくかった）。
+ * 3 つの手順と、結果の見本 1 枚。見本の数字は、いま 1 位の条件の本物の人数・予算（ホット・ホームと同じ数字）。
+ * 3 人未満・読めなかったときは見本を出さない（手順だけ）。
+ */
+function HowItWorks() {
+  const state = useLoad(() => api<RankingsResponse>('GET', '/demand/rankings?limit=1&growthBase=7d'))
+  const top = state.status === 'ok' ? state.data.items[0] : undefined
+  return (
+    <section className="dc-how" aria-label="こんなふうにわかります">
+      <h2 className="dc-h">こんなふうにわかります</h2>
+      <ol className="dc-steps">
+        {HOW_STEPS.map((st, i) => (
+          <li key={st.t} className="dc-step">
+            <span className="dc-step-n" aria-hidden="true">{i + 1}</span>
+            <b className="dc-step-t">{st.t}</b>
+            <span className="dc-step-s">{st.s}</span>
+          </li>
+        ))}
+      </ol>
+      {top && top.peopleCount != null && (
+        <div className="dc-sample">
+          <span className="dc-sample-tag">結果の例</span>
+          <p className="dc-eyebrow">
+            <FlameIcon size={14} />
+            この服を探している人
+          </p>
+          <p className="dc-big">
+            <span className="dc-n dc-n-s">{top.peopleCount}</span>
+            <span className="dc-unit">人</span>
+          </p>
+          <p className="dc-sample-cond">
+            <CondText text={top.label} />
+          </p>
+          {top.budgetCenter != null && (
+            <p className="dc-sample-budget">
+              予算の中心 <b>{yen(top.budgetCenter)}</b>
+            </p>
+          )}
+        </div>
+      )}
     </section>
   )
 }

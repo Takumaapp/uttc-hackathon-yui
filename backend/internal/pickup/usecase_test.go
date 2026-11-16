@@ -619,3 +619,21 @@ func TestPickupsStrictMatchesFirst(t *testing.T) {
 		t.Errorf("among relaxed items, more people first: %v", got[2].ID)
 	}
 }
+
+// PR の商品がもともと行の先頭にあるときは、時間で回す位置（2 番目）に下げない。
+func TestPlacePRKeepsOrganicFront(t *testing.T) {
+	items := rows("jacket", 3)
+	pr := items[0]
+	for _, bucket := range []int{0, 1} {
+		out, id := placePR(items, []ItemRow{pr}, "jacket", map[uuid.UUID]bool{}, bucket)
+		if id != pr.ID || out[0].ID != pr.ID || len(out) != 3 {
+			t.Errorf("bucket %d: PR must stay first without duplicates: %v", bucket, out)
+		}
+	}
+	// 行に入っていない PR は、今までどおり bucket で 1 番目・2 番目を回す
+	other := rows("jacket", 1)[0]
+	out, _ := placePR(items, []ItemRow{other}, "jacket", map[uuid.UUID]bool{}, 1)
+	if out[1].ID != other.ID || len(out) != 4 {
+		t.Errorf("new PR should go second on odd bucket: %v", out)
+	}
+}
