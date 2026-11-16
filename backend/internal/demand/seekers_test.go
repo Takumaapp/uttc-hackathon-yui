@@ -244,7 +244,7 @@ func TestCountSeekersAnyColorOnDB(t *testing.T) {
 	ctx := context.Background()
 	repo := NewRepository(pool)
 	other := seedUsers(t, pool, 1)[0] // 除外する人（だれでもよい）
-	minH, maxH := 228, 228
+	minH, maxH := 225, 225 // 高さは 5 の倍数だけ（230 のほかのテストとは 223〜227 の幅で重ならない）
 	count := func(color *string) int {
 		t.Helper()
 		got, err := repo.CountSeekersForCondition(ctx, SeekerCondition{CategoryCode: "jacket", ColorCode: color,
@@ -260,7 +260,7 @@ func TestCountSeekersAnyColorOnDB(t *testing.T) {
 	ids := seedUsers(t, pool, 3)
 	for i, colors := range [][]string{{"black"}, {"navy"}, {}} {
 		if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type, category_code, color_codes,
-			height_bucket, height_source, gender_target) VALUES ($1, 'filtered_search', 'jacket', $2, 228, 'filter', 'mens')`,
+			height_bucket, height_source, gender_target) VALUES ($1, 'filtered_search', 'jacket', $2, 225, 'filter', 'mens')`,
 			ids[i], colors); err != nil {
 			t.Fatal(err)
 		}
