@@ -26,7 +26,9 @@ export function MyPageScreen({ me }: { me: Me }) {
   const [editing, setEditing] = useState(false)
 
   const insights = useLoad(() => api<InsightsOverview>('GET', '/users/me/insights'))
-  const balance = useLoad(() => api<BalanceResponse>('GET', '/users/me/balance'), !isGuest)
+  const balance = useLoad(() => api<BalanceResponse>('GET', '/users/me/balance'))
+  // 売上金はふだんゲストには出さない（試すだけの人には関係が薄い）。ただし実際に売れた・売上金が動いたゲストには出す
+  const showSales = !isGuest || (balance.status === 'ok' && (balance.data.balance > 0 || balance.data.history.length > 0))
   const likely = useLoad(() => api<LikelyItemsResponse>('GET', '/users/me/likely-items'))
   const buyerTx = useLoad(() => fetchAllTransactions('buyer'))
   const sellerTx = useLoad(() => fetchAllTransactions('seller'))
@@ -57,7 +59,7 @@ export function MyPageScreen({ me }: { me: Me }) {
 
       {isGuest && <GuestUpgrade />}
 
-      <MyReport insights={insights} balance={balance} sellerTx={sellerTx} likely={likely} hideSales={isGuest} />
+      <MyReport insights={insights} balance={balance} sellerTx={sellerTx} likely={likely} hideSales={!showSales} />
 
       <MyInProgress buyer={buyerTx} seller={sellerTx} />
 
@@ -67,7 +69,7 @@ export function MyPageScreen({ me }: { me: Me }) {
       {/* 見張っている服（需要チェックの「この服を見張る」。なければ出さない） */}
       <MyWatches />
 
-      {!isGuest && (
+      {showSales && (
         <Disclosure title="売上金の履歴・売上金で買い物" hint="売上金の動き">
           <MyBalance />
         </Disclosure>
