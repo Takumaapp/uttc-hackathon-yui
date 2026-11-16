@@ -11,10 +11,12 @@ type Props = {
   open?: boolean
   onToggle?: (open: boolean) => void
   id?: string
+  /** 最初から開いておく（open を渡さないときだけ効く） */
+  defaultOpen?: boolean
 }
 
-export function Disclosure({ title, hint, children, open, onToggle, id }: Props) {
-  const [own, setOwn] = useState(false)
+export function Disclosure({ title, hint, children, open, onToggle, id, defaultOpen = false }: Props) {
+  const [own, setOwn] = useState(defaultOpen)
   const isOpen = open ?? own
   const panelId = useId()
   return (

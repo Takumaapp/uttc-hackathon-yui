@@ -20,23 +20,39 @@ export function ResaleCard({ item }: { item: ItemDetail }) {
   // 買った値段より売れそうな値段が低いときだけ、差を書く（高いときは書かない。約束に見えるため）
   const diff = item.price != null && item.price > resale ? item.price - resale : null
 
+  // 2 つの数字（探している人・売るなら）を大きな枠で並べ、いちばん伝えたい「実質いくらで着られるか」を下に強く出す（2026-11-16）
   return (
     <section className="resale-card" aria-label="着なくなったら">
       <h2 className="resale-title">
         <FlameIcon size={16} />
         着なくなったら
       </h2>
-      <p className="resale-line">
-        いま 同じ種類・色・身長の服を<span className="nowrap">探している人 <b className="resale-num">{people}人</b></span>
-      </p>
-      <p className="resale-line">
-        売るなら <b className="resale-num">{yen(resale)}前後</b>
-        <span className="resale-sub">（探している人の予算のまん中）</span>
-      </p>
+      <div className="resale-stats">
+        <div className="resale-stat">
+          <span className="resale-k">探している人</span>
+          <b className="resale-v">
+            {people}
+            <small>人</small>
+          </b>
+          <span className="resale-s">同じ種類・色・身長の服</span>
+        </div>
+        <div className="resale-stat">
+          <span className="resale-k">売るなら</span>
+          <b className="resale-v">
+            {yen(resale)}
+            <small>前後</small>
+          </b>
+          <span className="resale-s">探している人の予算のまん中</span>
+        </div>
+      </div>
       {diff != null && item.price != null && (
-        <p className="resale-diff">
-          <span className="resale-diff-row">{yen(item.price)} で買って {yen(resale)} 前後で売れれば、</span>
-          <span className="resale-diff-row">実質 約 <b>{yen(diff)}</b> で着られる計算です</span>
+        <p className="resale-net">
+          <span className="resale-net-l">
+            {yen(item.price)} で買って {yen(resale)} 前後で売れれば
+          </span>
+          <span className="resale-net-v">
+            実質 約<b>{yen(diff)}</b>で着られる
+          </span>
         </p>
       )}
       <p className="resale-note">目安です。服の状態や時期で変わります。送料・手数料はふくみません。</p>
