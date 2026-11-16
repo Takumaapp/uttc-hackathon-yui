@@ -10,7 +10,8 @@
 --   * 流し直すと、デモのユーザーの需要ログ・いいね・保存・閲覧を消して作り直す（時刻は「いま」を基準に取り直す）。
 --     デモの商品は消さずに上書きする（本物のユーザーが付けたいいね・コメント・DM が残るように）。
 --     すでに売れたデモの商品は、売れたままにする（出品中に戻さない）。完全に戻したいときは demo_unseed.sql のあとに流す。
---   * demand_snapshots は全部消さない（dev_seed.sql との大きなちがい）。入れるのは「7 日前・1 日前・いま」の 3 回分だけ。
+--   * demand_snapshots は全部消さない（dev_seed.sql との大きなちがい）。入れるのは「7〜5 日前の 1 時間ごと・1 日前・いま」の回だけ。
+--     ただし急上昇の比べる前の回に選ばれうる範囲（いまの 9〜5 日前）の定期ジョブの回は消す（7. を見ること）。
 --     これは 15 分ごとの定期ジョブが作る行と同じ計算（本物の検索ログ + デモのログ）で、snapshot_at の
 --     マイクロ秒を 777777 にして目印にしてある。流し直すと、この目印の付いた行だけを消して作り直す。
 --     定期ジョブが次に動けば、ランキングはジョブの最新の回に切りかわる。
@@ -532,7 +533,16 @@ CREATE FUNCTION pg_temp.demo_snapshot(as_of timestamptz) RETURNS void AS $$
           AND b.gender_target IS NOT DISTINCT FROM s.gender_target;
 $$ LANGUAGE sql;
 
-SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '7 days' + interval '777777 microseconds');
+-- 急上昇の「1 週間前の回」（GET /demand/rankings の growthBase=7d。いちばん新しい回の 7 日前に、前後 2 日でいちばん近い回）：
+-- 流し直したとき、その範囲に定期ジョブの回が残っていると、それは前回のデモのログを数えた回なので、いまと同じ人数になり
+-- すべて「横ばい」に見えてしまう（2026-11-16 に本番で確認）。そこで、比べる前の回に選ばれうる範囲（いまの 9〜5 日前）の
+-- 回を消し、7〜5 日前に 1 時間ごとのデモの回を作り直す。流してから約 2 日のあいだ、急上昇が正しく見える
+-- （発表の前日に流し直す）。集計回は検索ログから作った「まとめ」なので、消しても本物のユーザーの検索ログは消えない。
+-- 集計回を読むのは「いちばん新しい回」「その前の回」「比べる前の回」だけで、日ごとの履歴を出す画面はない。
+DELETE FROM demand_snapshots
+WHERE snapshot_at BETWEEN now() - interval '9 days' AND now() - interval '5 days';
+SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '7 days' + h * interval '1 hour' + interval '777777 microseconds')
+FROM generate_series(0, 48) AS h;
 SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '1 day'  + interval '777777 microseconds');
 SELECT pg_temp.demo_snapshot(date_trunc('second', now()) - interval '1 second' + interval '777777 microseconds');
 
