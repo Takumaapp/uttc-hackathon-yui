@@ -535,7 +535,7 @@ FROM (
       AND p.author_id <> $1
       AND p.category_code IN ($2::text,
                               (SELECT c.parent_code FROM categories c WHERE c.code = $2::text))
-      AND (cardinality(p.color_codes) = 0 OR $3::text = ANY (p.color_codes))
+      AND ($3::text IS NULL OR cardinality(p.color_codes) = 0 OR $3::text = ANY (p.color_codes))
       AND (p.gender_target IS NULL OR p.gender_target = 'unisex' OR $4::text = 'unisex'
            OR p.gender_target = $4::text)
       AND (p.height_cm IS NULL OR $5::integer IS NULL OR $6::integer IS NULL

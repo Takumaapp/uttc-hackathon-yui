@@ -235,3 +235,40 @@ func TestParseSeekerConditionIncludeMe(t *testing.T) {
 		t.Error("includeMe=yes は不正")
 	}
 }
+
+// 本物の DB：色を指定しない条件（さがすで「ジャケット」だけ、など）は、どの色を探している人も数える（2026-11-16。
+// 前は「色を指定せずに探した人」だけを数えていて、黒のジャケットを探している人が多くても「少数」と出ていた）。
+// 身長を指定しないときと同じ扱い。色を指定したときは、今までどおりその色か色なしの人だけ。
+func TestCountSeekersAnyColorOnDB(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	repo := NewRepository(pool)
+	other := seedUsers(t, pool, 1)[0] // 除外する人（だれでもよい）
+	minH, maxH := 225, 225            // 高さは 5 の倍数だけ（230 のほかのテストとは 223〜227 の幅で重ならない）
+	count := func(color *string) int {
+		t.Helper()
+		got, err := repo.CountSeekersForCondition(ctx, SeekerCondition{CategoryCode: "jacket", ColorCode: color,
+			GenderTarget: "unisex", FitHeightMin: &minH, FitHeightMax: &maxH}, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.People
+	}
+	navy := "navy"
+	beforeAny, beforeNavy := count(nil), count(&navy)
+
+	ids := seedUsers(t, pool, 3)
+	for i, colors := range [][]string{{"black"}, {"navy"}, {}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type, category_code, color_codes,
+			height_bucket, height_source, gender_target) VALUES ($1, 'filtered_search', 'jacket', $2, 225, 'filter', 'mens')`,
+			ids[i], colors); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := count(nil) - beforeAny; d != 3 {
+		t.Errorf("色なしの条件は 3 人とも数えるはず: +%d", d)
+	}
+	if d := count(&navy) - beforeNavy; d != 2 {
+		t.Errorf("navy の条件は navy と色なしの 2 人のはず: +%d", d)
+	}
+}

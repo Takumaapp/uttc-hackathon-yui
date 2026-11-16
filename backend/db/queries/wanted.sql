@@ -182,7 +182,7 @@ FROM (
       AND p.author_id <> sqlc.arg(seller_id)
       AND p.category_code IN (sqlc.arg(category_code)::text,
                               (SELECT c.parent_code FROM categories c WHERE c.code = sqlc.arg(category_code)::text))
-      AND (cardinality(p.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (p.color_codes))
+      AND (sqlc.narg(color_code)::text IS NULL OR cardinality(p.color_codes) = 0 OR sqlc.narg(color_code)::text = ANY (p.color_codes))
       AND (p.gender_target IS NULL OR p.gender_target = 'unisex' OR sqlc.arg(gender_target)::text = 'unisex'
            OR p.gender_target = sqlc.arg(gender_target)::text)
       AND (p.height_cm IS NULL OR sqlc.narg(fit_min)::integer IS NULL OR sqlc.narg(fit_max)::integer IS NULL

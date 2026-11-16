@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { growthText, rankMove, sameGenre, sellPath } from '../lib/demand'
 import { conditionLabels, yen } from '../lib/labels'
 import type { DemandGenre, RankingsResponse } from '../lib/types'
+import { CondText } from '../components/CondText'
 
 export function GenreScreen() {
   const [sp] = useSearchParams()
@@ -52,7 +53,7 @@ export function GenreScreen() {
       <PageHeader title="ジャンルの詳細" back />
       <section className="stack-s">
         <p className="mine-label">
-          {g.label}
+          <CondText text={g.label} />
           {g.matchesMe && <span className="you-chip">あなたに合う</span>}
         </p>
         <div className="mine-stats three">
