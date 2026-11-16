@@ -92,7 +92,7 @@ export async function fetchAllTransactions(role: TransactionRole): Promise<Trans
 export function seekersChange(s: InsightSeekers): { cls: 'up' | 'down' | 'flat'; text: string } | null {
   if (!s.trend) return null
   // 増えた・減ったの判定はサーバーの trend に従う（% から判定し直さない。+5% なのに ▲ と出ないように）。% は増減のときだけ添える
-  const prev = s.previousLabel?.match(/^(d+)人$/)
+  const prev = s.previousLabel?.match(/^(\d+)人$/)
   if (s.trend !== 'flat' && s.count != null && prev && Number(prev[1]) > 0) {
     const pct = Math.round(((s.count - Number(prev[1])) / Number(prev[1])) * 100)
     return { cls: s.trend, text: `${s.trend === 'up' ? '▲' : '▼'} ${Math.abs(pct)}%` }

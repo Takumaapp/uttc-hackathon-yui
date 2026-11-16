@@ -119,7 +119,7 @@ export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, on
                 aria-invalid={problem != null}
                 aria-describedby="offer-price-hint"
                 // カンマつきで見せるので、全角の数字を半角にして、数字だけを残す
-                onChange={(e) => setPrice(e.target.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/D/g, '').slice(0, 9))}
+                onChange={(e) => setPrice(e.target.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\D/g, '').slice(0, 9))}
               />
             </div>
             <span id="offer-price-hint" className="hint">

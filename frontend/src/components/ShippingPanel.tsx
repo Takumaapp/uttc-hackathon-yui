@@ -16,6 +16,8 @@ export function ShippingPanel({ tx, onSaved }: Props) {
   const s = tx.shipping
   const shipped = tx.shippedAt !== null
   const isSeller = tx.myRole === 'seller'
+  // 受け取りが済んだら、追跡番号はもう要らない（入力欄・直すボタン・「登録すると表示されます」を出さない）
+  const inTransit = shipped && tx.receivedAt === null
   const [editing, setEditing] = useState(false)
 
   return (
@@ -25,7 +27,7 @@ export function ShippingPanel({ tx, onSaved }: Props) {
       </h2>
 
       {s.trackingNumber && s.carrierName && !editing && <TrackingInfo s={s} />}
-      {isSeller && shipped && (editing || !s.trackingNumber) && (
+      {isSeller && inTransit && (editing || !s.trackingNumber) && (
         <TrackingForm
           txId={tx.id}
           initialCarrier={s.carrier}
@@ -37,12 +39,12 @@ export function ShippingPanel({ tx, onSaved }: Props) {
           onCancel={s.trackingNumber ? () => setEditing(false) : undefined}
         />
       )}
-      {isSeller && s.trackingNumber && !editing && (
+      {isSeller && inTransit && s.trackingNumber && !editing && (
         <button type="button" className="btn ghost block" onClick={() => setEditing(true)}>
           追跡番号を直す
         </button>
       )}
-      {!isSeller && shipped && !s.trackingNumber && <p className="muted">追跡番号は、出品者が登録するとここに表示されます。</p>}
+      {!isSeller && inTransit && !s.trackingNumber && <p className="muted">追跡番号は、出品者が登録するとここに表示されます。</p>}
 
       <Estimate s={s} shipped={shipped} />
     </section>
