@@ -578,3 +578,44 @@ func TestPickupsExcludeViewerFromCounts(t *testing.T) {
 		}
 	}
 }
+
+// colorRepo は、色で絞ったときは black だけ、色なしのときは全部を返す（条件をゆるめたときの並び順の確認用）。
+type colorRepo struct {
+	*fakeRepo
+	black, other []ItemRow
+}
+
+func (c *colorRepo) ThemeItems(ctx context.Context, q ThemeQuery) ([]ItemRow, error) {
+	c.queries = append(c.queries, q)
+	if q.Color != nil {
+		return append([]ItemRow(nil), c.black...), nil
+	}
+	return append(append([]ItemRow(nil), c.other...), c.black...), nil
+}
+
+// 条件をゆるめて見つけた商品（紺）は、人数が多くても、細かい条件で見つかった商品（黒）より後ろ（2026-11-15。
+// 「ブラックのジャケット」の行の先頭が紺のブルゾンになっていた）。同じ段の中では人数の多い順のまま。
+func TestPickupsStrictMatchesFirst(t *testing.T) {
+	black, other := rows("jacket", 2), rows("jacket", 3)
+	repo := &colorRepo{fakeRepo: &fakeRepo{}, black: black, other: other}
+	seekers := fakeSeekers{other[0].ID: 30, black[1].ID: 5}
+	uc := NewUsecase(repo, fakeRankings{people: []demand.DemandGenre{genre("jacket", "ジャケット", sp("black"), sp("ブラック"), nil, nil, ip(9))}}, seekers, fakeUsers{}, fakeMedia{})
+	uc.now = func() time.Time { return time.Unix(60*10, 0) }
+	res, err := uc.Pickups(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("rows = %+v", res.Rows)
+	}
+	got := res.Rows[0].Items
+	if len(got) != 5 {
+		t.Fatalf("items = %d, want 5 (black 2 + other 3, no duplicates)", len(got))
+	}
+	if got[0].ID != black[1].ID || got[1].ID != black[0].ID {
+		t.Errorf("black items must come first (more people first): %v %v", got[0].ID, got[1].ID)
+	}
+	if got[2].ID != other[0].ID {
+		t.Errorf("among relaxed items, more people first: %v", got[2].ID)
+	}
+}
