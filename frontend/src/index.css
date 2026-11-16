@@ -2002,52 +2002,6 @@ dl {
 .demand-hl .btn.ghost {
   flex: 0 1 auto;
 }
-/* ホームの「いま探されているもの」：ホットの一覧と同じ 1 枚の箱に、線で区切った行 */
-.seek-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
-  overflow: hidden;
-}
-.seek-list > li + li {
-  border-top: 1px solid var(--line);
-}
-.seek-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: 60px;
-  padding: 10px 14px;
-  color: inherit;
-  text-decoration: none;
-}
-.seek-row .rank-n {
-  font-family: var(--font-num);
-  font-size: var(--fs-l);
-  font-weight: 900;
-  color: var(--hot-ink);
-  min-width: 1.2em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.seek-row .seek-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  overflow-wrap: anywhere;
-}
-.seek-label {
-  font-size: var(--fs-m);
-  font-weight: 700;
-  line-height: 1.45;
-}
 .seek-line {
   display: flex;
   align-items: flex-start;
@@ -3955,11 +3909,9 @@ dl {
   transform: scale(0.96);
 }
 /* 一覧の行は押すと色が変わる */
-.seek-row,
 .rank-row {
   transition: background-color var(--dur-fast);
 }
-.seek-row:active,
 .rank-row:active {
   background: var(--ph);
 }
@@ -7644,10 +7596,10 @@ body:has(.sticky-bar) .celebrate {
   display: none;
 }
 .pk-card {
-  flex: 0 0 148px;
+  flex: 0 0 156px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   padding-bottom: var(--sp-3);
   scroll-snap-align: start;
   color: var(--ink);
@@ -7671,51 +7623,40 @@ body:has(.sticky-bar) .celebrate {
   height: 100%;
   object-fit: cover;
 }
-.pk-brand,
-.pk-cat,
-.pk-price,
-.pk-demand {
+.pk-chip,
+.pk-t,
+.pk-brand {
   padding-inline: var(--sp-2);
 }
-.pk-brand {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* 札の行は、札がなくても高さを空ける（横に並んだ商品名の位置がそろう） */
+.pk-chip {
+  display: flex;
+  align-items: flex-start;
+  height: 22px;
 }
-.pk-cat {
+/* 棚のカードは幅がせまいので、札は 1 行に（「人」だけ次の行に落ちて商品名に重なっていた） */
+.pk-chip .dem-tag {
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  padding: 1px 7px 1px 5px;
+}
+.pk-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+}
+.pk-brand {
   font-size: var(--fs-xs);
   color: var(--ink-3);
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.pk-price {
-  margin-top: 2px;
-  font-family: var(--font-num);
-  font-size: var(--fs-l);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-.pk-demand {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  color: var(--hot-ink);
-  line-height: 1.4;
-}
-.pk-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--hot);
 }
 /* 広告の「PR」：写真の左上。広告だとはっきりわかる、小さな黒い札（ステルスマーケティングにしない） */
 .pk-pr {

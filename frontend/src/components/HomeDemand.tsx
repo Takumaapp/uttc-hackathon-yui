@@ -1,17 +1,16 @@
 // ホームの需要まわり（需要の見える化。2026-11-01）：
 //   - あなた向けの需要（GET /api/users/me/demand-highlight）：「持っていませんか？売りませんか？」と出品に誘う。
 //     3 人以上のジャンルがなければ出さない
-//   - いま探されているもの（GET /api/demand/rankings の上位 3 件。先週からの伸び ↑）
+//   - （いま探されているもの の一覧は、上の「いまホット」と同じ中身だったので 2026-11-15 に外した）
 //   - あなたの検索から生まれた新着（GET /api/feed/from-my-searches）
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
-import { genreQuery, growthText, sellPath } from '../lib/demand'
+import { genreQuery, sellPath } from '../lib/demand'
 import { yen } from '../lib/labels'
-import type { DemandGenre, DemandHighlight, ItemSummary, Page, RankingsResponse } from '../lib/types'
+import type { DemandGenre, DemandHighlight, ItemSummary, Page } from '../lib/types'
 import { CondText } from './CondText'
 import { CountUp } from './CountUp'
-import { DemandTag } from './DemandTag'
 import { FlameIcon } from './Icons'
 import { ItemCard } from './ItemCard'
 
@@ -106,46 +105,6 @@ function Phrase({ text }: { text: string }) {
 function phraseOf(message: string | undefined, g: DemandGenre): string {
   const m = message?.match(/『(.+)』/)
   return m ? m[1] : g.label
-}
-
-export function SeekingTop3() {
-  const data = useLoad<RankingsResponse>('/demand/rankings?limit=3&growthBase=7d')
-  if (!data || data.items.length === 0) return null
-  return (
-    <section className="stack-s">
-      <div className="sec-row">
-        <h2 className="sec-h">いま探されているもの</h2>
-        <Link to="/hot" className="sec-link">
-          ホットを見る
-        </Link>
-      </div>
-      <ol className="seek-list">
-        {data.items.map((g) => {
-          const a = growthText(g) // ホット・ホームで同じ形（+216% / 横ばい / NEW）
-          return (
-            <li key={g.label}>
-              <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="seek-row">
-                <span className="rank-n">{g.rank}</span>
-                <span className="seek-body">
-                  <span className="seek-label"><CondText text={g.label} /></span>
-                  <DemandTag showFew label={g.peopleLabel} hint="過去30日にこの条件を探している人の数（名前は出ません）" countUp />
-                </span>
-                {a && (
-                  <span
-                    className={`trend ${a.cls}`}
-                    aria-label={`先週から：${a.aria}`}
-                    title="先週（7日前の集計）からの増え方"
-                  >
-                    {a.text}
-                  </span>
-                )}
-              </Link>
-            </li>
-          )
-        })}
-      </ol>
-    </section>
-  )
 }
 
 export function FromMySearches() {

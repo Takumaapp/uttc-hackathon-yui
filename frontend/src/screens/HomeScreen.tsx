@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { DemandIndex } from '../components/DemandIndex'
 import { HomePickups } from '../components/HomePickups'
 import { HotCarousel, HotChip } from '../components/HotCarousel'
-import { DemandHighlightCard, FromMySearches, SeekingTop3 } from '../components/HomeDemand'
+import { DemandHighlightCard, FromMySearches } from '../components/HomeDemand'
 import { ItemCard } from '../components/ItemCard'
 import { Wordmark } from '../components/Logo'
 import { NotificationBell } from '../components/NotificationBell'
@@ -135,7 +135,6 @@ function PhotoHome({ toggle }: { toggle: ReactNode }) {
       <DemandIndex />
       <HotCarousel />
       <DemandHighlightCard />
-      <SeekingTop3 />
       <HomePickups />
       <FromMySearches />
 

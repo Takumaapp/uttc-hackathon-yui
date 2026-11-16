@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { yen } from '../lib/labels'
 import { fetchPickups, type PickupCard, type PickupRow } from '../lib/pickups'
 import { useLoad } from '../lib/useLoad'
+import { LiveDemandTag } from './LiveDemandTag'
 
 export function HomePickups() {
   const state = useLoad(fetchPickups)
@@ -76,6 +77,8 @@ function PickupSection({ row, firstScreen }: { row: PickupRow; firstScreen: bool
 }
 
 function PickupItem({ card, priority }: { card: PickupCard; priority: boolean }) {
+  // 新着（ItemCard）と同じ形：価格は写真の上、下に「探している人」の札 → 商品名（2 行まで）→ ブランド。
+  // 「ノーブランド / ジャケット」だけでは何の商品かわからなかったので、商品名を出す（2026-11-15）
   return (
     <Link to={`/items/${card.id}`} className="pk-card">
       <span className="pk-ph">
@@ -89,16 +92,13 @@ function PickupItem({ card, priority }: { card: PickupCard; priority: boolean })
             PR
           </span>
         )}
+        <span className="ph-price">{yen(card.price)}</span>
       </span>
-      <span className="pk-brand">{card.brand ?? 'ノーブランド'}</span>
-      <span className="pk-cat">{card.categoryName}</span>
-      <span className="pk-price">{yen(card.price)}</span>
-      {card.demandPeopleLabel && (
-        <span className="pk-demand">
-          <span className="pk-dot" aria-hidden="true" />
-          探している人 {card.demandPeopleLabel}
-        </span>
-      )}
+      <span className="pk-chip">
+        <LiveDemandTag itemId={card.id} label={card.demandPeopleLabel} />
+      </span>
+      <span className="pk-t">{card.title}</span>
+      {card.brand && <span className="pk-brand">{card.brand}</span>}
     </Link>
   )
 }

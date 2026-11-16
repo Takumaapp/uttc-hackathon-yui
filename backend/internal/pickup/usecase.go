@@ -192,17 +192,26 @@ func (u *Usecase) Pickups(ctx context.Context, uid string) (Pickups, error) {
 }
 
 // themeItems はテーマの商品を探す。条件をいちばん細かくした形から読み、goodItems 件に届かなければ
-// 1 段ゆるめて探し直す（最後はカテゴリだけ）。読んだ候補は探している人が多い順 → 新しい順に並べ替えて、最大 10 件。
+// 1 段ゆるめて探し直す（最後はカテゴリだけ）。読んだ候補は、条件に近い順（細かい条件で見つかった商品が先）→
+// 探している人が多い順 → 新しい順に並べ替えて、最大 10 件。
+// 条件に近い順を先にするのは、「ブラックのジャケット」の行の先頭が紺のブルゾン、のように見出しと合わない商品が
+// 人数の多さだけで前に来ないようにするため（2026-11-15）。
 func (u *Usecase) themeItems(ctx context.Context, viewer *uuid.UUID, t Theme) ([]ItemRow, error) {
 	var rows []ItemRow
-	for _, f := range t.relaxed() {
-		var err error
-		rows, err = u.repo.ThemeItems(ctx, ThemeQuery{
+	tier := map[uuid.UUID]int{} // 何段目の条件で最初に見つかったか（0 がいちばん細かい条件）
+	for step, f := range t.relaxed() {
+		got, err := u.repo.ThemeItems(ctx, ThemeQuery{
 			ViewerID: viewer, Category: t.Category, Color: f.Color, Gender: f.Gender, Height: f.Height,
 			PriceMin: f.PriceMin, PriceMax: f.PriceMax, Limit: candidates,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("theme items: %w", err)
+		}
+		for _, r := range got {
+			if _, seen := tier[r.ID]; !seen {
+				tier[r.ID] = step
+				rows = append(rows, r) // 前の段の候補も残す（ゆるめた検索の新しい順 30 件から落ちても消えないように）
+			}
 		}
 		if len(rows) >= goodItems {
 			break
@@ -216,7 +225,7 @@ func (u *Usecase) themeItems(ctx context.Context, viewer *uuid.UUID, t Theme) ([
 	if err != nil {
 		return nil, fmt.Errorf("count seekers: %w", err)
 	}
-	// 新しい順（SQL の順）を保ったまま、写真のある商品を先に、その中で人数の多い順に並べ替える
+	// 新しい順（SQL の順）を保ったまま、写真のある商品を先に、その中で条件に近い順 → 人数の多い順に並べ替える
 	// （古い種データなど写真のない商品が行の先頭に並んで「写真なし」だらけに見えないように。写真なしは行の後ろに回す）
 	slices.SortStableFunc(rows, func(a, b ItemRow) int {
 		if ha, hb := a.ThumbnailPath != "", b.ThumbnailPath != ""; ha != hb {
@@ -224,6 +233,9 @@ func (u *Usecase) themeItems(ctx context.Context, viewer *uuid.UUID, t Theme) ([
 				return -1
 			}
 			return 1
+		}
+		if tier[a.ID] != tier[b.ID] {
+			return tier[a.ID] - tier[b.ID]
 		}
 		return people[b.ID] - people[a.ID]
 	})
