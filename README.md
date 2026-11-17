@@ -1,13 +1,111 @@
 # WantLink ― 需要が見えるフリマ
 
-UTTC ハッカソン（Webコース）提出作品。買い手の検索を匿名の「需要」として集め、売り手に「誰が探しているか」を見せるフリマアプリ。
+**「いくらで売れるか」ではなく「誰が探しているか」が見えるフリマアプリ。**
+買い手の検索・いいね・保存などを匿名の「需要」として集め、売り手に「この服を探している人が 19 人います」と見せて出品を後押しします。
 
-- フロントエンド：React + TypeScript（`frontend/`、Vercel）
-- バックエンド：Go（`backend/`、Cloud Run）
-- DB：PostgreSQL（Cloud SQL）
-- AI：Gemini（Vertex AI）
+UTTC ハッカソン（Webコース）提出作品・個人開発。
 
-設計資料は `docs/` を参照（要件定義・DB設計・API設計・構成・画面の試作）。
+- **公開先**：https://uttc-hackathon-yui.vercel.app （スマホ幅で見る想定。登録なしの「ゲストで試す」で全機能を触れます）
+- **構成**：React + TypeScript（Vercel）／ Go（Cloud Run）／ PostgreSQL 17（Cloud SQL）／ Gemini（Vertex AI）／ Firebase Authentication ／ Cloud Storage
+
+## 解きたい困りごと
+
+| 立場 | 困りごと | WantLink の答え |
+| --- | --- | --- |
+| 買い手 | 「こういう服が欲しい」のに見つからない。見つからなかった検索はどこにも残らない | 検索そのものが需要として売り手に届く。0 件の検索でも「売り手に届けました」と返す |
+| 売り手 | クローゼットの服が売れるのか、いくらなら売れるのか分からず、出品まで進まない | 写真を撮るだけで「探している人の数」と「その人たちの予算」が分かる |
+
+## 主な機能
+
+**需要が見える（いちばんの柱）**
+- 検索・いいね・保存・コメント・交渉などの行動を、重みをつけて匿名の需要として記録し、15 分ごとに集計
+- ホームの「需要インデックス」・いま探されているもの・急上昇ランキング（ホット）・需要マップ
+- 商品ごとの「探している人 ○人」をリアルタイムに更新（WebSocket）。3 人未満は「少数」と表示して人数を出さない
+- 撮るだけ需要チェック：写真を撮ると、探している人の数と予算の中心が分かる
+- 出品フォーム：探している人の数・予算に届く人数・価格の見通し（単純な線形回帰）・3 つの価格の作戦
+- 持っていそうな服の通知・売りどきアラート・ワンタップ再出品（このアプリで買った服が手がかり）
+- 「探してます」の投稿と、探している人へのオファー（売り手から値段を提示）
+- マイページの「あなたの需要レポート」・出品ごとの分析
+
+**動画で出品（サブの柱）**
+- しゃべるだけ出品：服を映しながら話した動画から、AI がタイトル・説明文・条件を下書き
+- 縦スクロールの動画フィード「動画で探す」
+
+**フリマの基本**
+- 写真で出品（AI 下書き）・検索と絞り込み・並び替え・いいね・保存・公開の質問とコメント
+- 購入（疑似決済：カード・コンビニ・売上金）→ 発送・追跡番号・到着の目安 → 受け取り評価 → 完了。受け取りの催促
+- 値下げ交渉（出品価格の半額以上。承認されると 48 時間その値段で買える）・見張りと値下げの提案
+- DM（買い手からだけ始められる）・お知らせ・Google／メール／ゲストのログイン
+
+## Gemini の使いどころ（説明文づくり以外にも）
+
+| 場面 | していること |
+| --- | --- |
+| 写真・動画から出品の下書き | 条件（カテゴリ・色・素材・合う身長の幅）と説明文を作る。同じ呼び出しで**出品禁止物のチェック**もする |
+| 検索キーワード・声で探す | 「ボルドーのライダース」や話した言葉を、色・カテゴリなどの条件に直す（辞書で読めないときだけ呼び、結果は覚えておく） |
+| 価格の相談 | 需要データ（予算・人数・ライバル数）からルールで選んだ作戦の理由を、AI が文章にする。渡した材料にない数字が入った答えは使わない |
+| 新品の参考価格・公式の情報 | Google 検索つきで調べる。検索の根拠と結び付かない行は捨て、出典つきで載せる |
+| DM・質問への自動回答 | 商品のデータにはっきり書かれていることだけ AI が答える（作り話をさせない）。答えられないときは出品者に回す |
+| コメントの見張り | 決まったルールのチェックのあと、あやしい投稿だけ AI が判定する |
+
+AI を呼んだ記録（入力・結果・トークン数・かかった時間）はすべて `ai_jobs` テーブルに残します。1 人あたり 1 時間の回数の上限と、全体の 1 日の上限を設けています。
+
+## 仕組み
+
+```mermaid
+flowchart LR
+  B["スマホのブラウザ<br/>React (Vercel)"] -- "REST + Firebase ID トークン" --> API["Go API サーバー<br/>Cloud Run"]
+  B <-->|"WebSocket<br/>探している人の数"| API
+  B -- "署名付き URL で直接アップロード" --> GCS[("Cloud Storage<br/>写真・動画")]
+  API --> DB[("Cloud SQL<br/>PostgreSQL 17")]
+  API --> AI["Vertex AI<br/>Gemini"]
+  API -. "トークンの確認" .-> FA["Firebase Auth"]
+  SCH["Cloud Scheduler<br/>15 分ごと"] -- "OIDC" --> API
+  GH["GitHub Actions"] -- "Workload Identity<br/>（鍵ファイルなし）" --> API
+```
+
+## 技術の工夫
+
+- **モジュラーモノリス**：サーバーは 1 つ。中は需要・取引・DM などの機能ごとのモジュールに分け、それぞれ `handler → usecase → repository` の 3 層。SQL は `sqlc` で型つきの Go コードにする
+- **需要の匿名性**：見せるのは人数と予算だけで、誰が探しているかは出さない。3 人未満は「少数」と表示する（k = 3）。検索を需要に数えない設定も選べる
+- **リアルタイム更新**：需要が記録されると PostgreSQL の `NOTIFY` → サーバーの `LISTEN` → 約 1 秒まとめて数え直し → 人数が変わった商品だけ、見ている人の画面へ WebSocket で送る
+- **同時購入の防止**：10 人が同時に同じ商品を買っても成功は 1 人だけ。本物の DB を使うテストで確かめている
+- **認証**：Firebase の ID トークン（JWT）を Google の公開鍵で確かめる。定期ジョブの入口は Cloud Scheduler の OIDC トークンだけを受け付ける
+- **CI/CD**：プルリクエストのたびに、本物の PostgreSQL にマイグレーションを当てて Go のテスト・`gofmt`・`go vet`、画面の lint とビルドを実行。main に取り込むと Cloud Run へ自動でデプロイする（DB の変更があるときは止めて、手順どおり DB を先に変える）
+- **AI のコストと安全**：回数の上限・結果のキャッシュ・呼び出しの記録。出品禁止物は下書きと同じ 1 回の呼び出しで判定する
+- **テスト**：Go のテスト関数 380 以上（需要の集計・取引・交渉・AI の応答の解釈など）
+
+## フォルダの構成
+
+```
+backend/                Go の API サーバー
+  internal/demand/        需要の記録・集計・ランキング・価格の見通し
+  internal/item/          出品・検索・商品詳細
+  internal/transaction/   購入・発送・評価・売上金
+  internal/offer/         値下げ交渉・探している人へのオファー
+  internal/ai/            Gemini を使う機能
+  internal/realtime/      WebSocket（探している人の数）
+  internal/…              dm・comment・notification・wanted・insight・shipping・pickup・user
+  internal/platform/      認証・設定・DB・ストレージ・HTTP の共通部品
+  db/migrations/          DB の変更（001〜021）
+  db/queries/             sqlc の SQL
+  db/seed/                サンプルデータ（開発用・発表用）
+frontend/src/           React の画面（screens/）と部品（components/）
+docs/                   設計資料
+.github/workflows/      CI/CD
+```
+
+## 設計資料
+
+- [要件定義](docs/requirements.md)
+- [アーキテクチャ](docs/architecture.md)
+- [DB 設計](docs/db-design.md)
+- [API 設計](docs/api-design.md)
+- [デプロイ手順](docs/deploy.md)
+- [画面の試作](docs/wireframe/index.html)
+
+---
+
 
 ## ローカルでの動かし方（バックエンド）
 
@@ -22,20 +120,12 @@ docker compose up -d db
 **2. テーブルとサンプルデータを入れる**
 
 ```sh
-# テーブル一式（新しい DB に 1 回だけ）
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/001_init.up.sql
-# あとから足した変更（番号順に、それぞれ 1 回だけ）
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/002_more_colors.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/003_user_demand_opt_out.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/004_item_save_weight.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/005_item_hidden_at.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/006_transaction_reviews.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/007_demand_multicolor_likes_saves.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/008_price_and_dm_ai.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/009_official_info.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/010_item_comments.up.sql
-docker compose exec -T db psql -U app -d fleamarket < backend/db/migrations/011_demand_visibility.up.sql
-# サンプルデータ（ユーザー 14 人・商品 19 件・いいね・保存・閲覧・30 日分の検索ログ・需要の集計 3 回分）。何度実行しても同じ状態になる
+# テーブル一式（新しい DB に、001 から番号順に 1 回ずつ。CI と同じ当て方）
+for f in backend/db/migrations/*.up.sql; do
+  echo "== $f"
+  docker compose exec -T db psql -U app -d fleamarket -v ON_ERROR_STOP=1 -q < "$f"
+done
+# 開発用のサンプルデータ（ユーザー 14 人・商品 19 件・いいね・保存・閲覧・30 日分の検索ログ・需要の集計 3 回分）。何度実行しても同じ状態になる
 docker compose exec -T db psql -U app -d fleamarket < backend/db/seed/dev_seed.sql
 ```
 
@@ -84,7 +174,7 @@ Cloud Run では鍵ファイルはいらず、実行用サービスアカウン�
 **需要の集計（手元）**：本番は Cloud Scheduler が 15 分ごとに `POST /api/internal/jobs/refresh-demand` を呼びます。手元では（`JOB_AUDIENCE` などを設定していなければ）誰でも呼べるので、`curl -X POST http://localhost:8080/api/internal/jobs/refresh-demand` で「いま」の集計回を足せます。サンプルデータを入れ直すと、集計回は「7 日前・1 日前・いま」の 3 回分に戻ります（急上昇が見えるように）。
 
 **写真について（手元）**：何も設定しなければ `local` で動き、出品した写真は `backend/.local-media/` に保存されます（Git には載りません。消せば写真も消えます）。アップロード用の URL は起動のたびに変わる鍵で署名しているので、サーバーを再起動すると、それまでに発行した「まだ使っていない URL」は使えなくなります（もう一度選び直せば大丈夫）。
-`gcs` はまだ本物の Cloud Storage で試していません（バケット・CORS・権限の準備が必要。`backend/internal/platform/storage/gcs.go` の注意を参照）。
+本番は `gcs`（Cloud Storage）で動いています。バケット・CORS・権限の準備は [docs/deploy.md](docs/deploy.md) を参照。
 
 ログインの確認は Google が公開している鍵だけで行うので、`gcloud auth` やサービスアカウントの鍵ファイルは**いりません**。
 `docker compose up backend` で動かすときは、いちばん上のフォルダに `.env` を作って `FIREBASE_PROJECT_ID=...` と書いておくと読み込まれます（`.env` は Git に載りません）。
@@ -168,8 +258,8 @@ npm install
 npm run dev
 ```
 
-ブラウザで http://localhost:5173 を開くとログイン画面が出ます。「Google でログイン」か、メールアドレス＋パスワード（「新規登録」）で入り、初回だけ表示名・身長・性別を入れるとホームに進みます。
+ブラウザで http://localhost:5173 を開くと、はじめての案内のあとにログイン画面が出ます。「Google でログイン」・メールアドレス＋パスワード（「新規登録」）・「ゲストで試す（登録なし）」のどれかで入り、初回だけよく着る服（メンズ／レディース／どちらも）と身長を選ぶとホームに進みます。
 
-ホームの下のタブの「＋出品」→「写真で出品」で、写真を選んで（スマホならカメラも使えます）商品の情報を入れると出品できます。写真は送る前に長い辺 1600px の JPEG に小さくしています。写真が上がると AI が自動で 1 回だけ下書きし（フォームが空のときだけ。あとは「AIに下書きしてもらう」ボタン）、AI が入れた項目に「AI」の印が付きます（直すと消えます）。出品した商品は「マイページ」の「自分の出品」に並び、商品ページから編集・出品の取り下げができます（「さがす」「ホット」はまだ仮の画面です）。
+下のタブの「＋出品」→「写真で出品」で、写真を選んで（スマホならカメラも使えます）商品の情報を入れると出品できます。写真は送る前に長い辺 1600px の JPEG に小さくしています。写真が上がると AI が自動で 1 回だけ下書きし（フォームが空のときだけ。あとは「AIに下書きしてもらう」ボタン）、AI が入れた項目に「AI」の印が付きます（直すと消えます）。出品した商品はマイページから見られ、商品ページから編集・出品の取り下げができます。
 
 **確認**：`npm run build`（型のチェックとビルド）、`npm run lint`（書き方のチェック）
