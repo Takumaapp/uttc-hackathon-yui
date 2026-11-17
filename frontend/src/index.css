@@ -8508,3 +8508,29 @@ body:has(.feed-wrap) .tab:focus-visible {
   border-color: #ffffff;
   color: #0f1a36;
 }
+
+/* ---------- 完了画面（出品・購入）：成功の緑の丸・左寄せの商品・「このあと」 ---------- */
+.done .done-ic {
+  background: var(--good-soft);
+  color: var(--good);
+}
+.done .mini {
+  text-align: left;
+}
+.done-next {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.done-next-h {
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--ink-2);
+  margin: 0;
+}
+.done > p {
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
