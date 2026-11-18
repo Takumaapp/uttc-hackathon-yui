@@ -4,7 +4,7 @@
 // 2. PATCH /api/users/me で身長・性別（・通知の頻度）を保存（そろった時点でサーバーが「初期設定済み」にする）
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext'
-import { LockIcon, SparkleIcon } from '../components/Icons'
+import { BellIcon, LockIcon } from '../components/Icons'
 import { Wordmark } from '../components/Logo'
 import { api, ApiError } from '../lib/api'
 import type { Gender, NotificationFrequency, UserResponse } from '../lib/types'
@@ -153,7 +153,7 @@ export function OnboardingScreen() {
           </div>
           <h1 className="onb-title">はじめに、2つだけ教えてください</h1>
           <p className="onb-why">
-            <SparkleIcon size={18} />
+            <BellIcon size={18} />
             <span>あなたが持っていそうな物の需要をお知らせします</span>
           </p>
 

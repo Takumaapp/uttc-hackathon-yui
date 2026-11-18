@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { DemandIndexResponse } from '../lib/types'
 import { usePulse } from '../lib/usePulse'
+import { condParts } from '../lib/cond'
 import { CountUp } from './CountUp'
 import { LiveDot } from './LiveDot'
 
@@ -126,7 +127,7 @@ export function DemandIndex() {
       {data.topGenres.length > 0 && (
         <Link to="/hot" className="dix-genres">
           <span className="dix-genres-k">いま探されている：</span>
-          {data.topGenres.map((g) => g.label).join('・')}
+          {data.topGenres.map((g) => condParts(g.label).main).join('、')}
         </Link>
       )}
     </section>

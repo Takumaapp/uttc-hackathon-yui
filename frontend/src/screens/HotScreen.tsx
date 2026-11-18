@@ -234,14 +234,13 @@ function LikelySection() {
           <p>いまは、あなたの身長・よく着る服に合う需要が少なめです。ランキングが変わったらお知らせします。</p>
         </div>
       )}
-      {data?.items.slice(0, 2).map(({ genre: g, message }) => (
+      {data?.items.slice(0, 2).map(({ genre: g }) => (
         <article key={g.label} className="mine-card">
           <div className="mine-top">
             <span className="rank-badge">人気{g.rank}位</span>
             {growthText(g) && <span className={`trend ${growthText(g)!.cls}`}>{growthText(g)!.text}</span>}
           </div>
           <h3 className="mine-label"><CondText text={g.label} /></h3>
-          <p className="note">{message}</p>
           <div className="mine-stats">
             <div>
               <span className="demand-n">

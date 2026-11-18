@@ -12,7 +12,6 @@ import {
   type PromotionStatus,
 } from '../lib/pickups'
 import { showToast } from '../lib/toast'
-import { SparkleIcon } from './Icons'
 
 export function PickupPromoCard({ itemId }: { itemId: string }) {
   const [st, setSt] = useState<PromotionStatus | null>(null)
@@ -71,7 +70,6 @@ export function PickupPromoCard({ itemId }: { itemId: string }) {
   return (
     <section className={`promo-card${st.active ? ' on' : ''}`} aria-label="ピックアップに載せる">
       <p className="promo-eyebrow">
-        <SparkleIcon size={15} />
         {st.active ? 'ピックアップ掲載中' : 'ピックアップに載せる'}
         {st.active && <span className="promo-left">・{daysLeftLabel(st.daysLeft)}</span>}
       </p>

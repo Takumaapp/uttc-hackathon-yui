@@ -182,3 +182,13 @@ export function ChevronRightIcon({ size }: { size?: number }) {
     </Svg>
   )
 }
+
+/** 棒グラフ（データ分析・出品の分析） */
+export function ChartIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M4 20h16" />
+      <path d="M7 16v-4M12 16V7M17 16v-7" />
+    </Svg>
+  )
+}

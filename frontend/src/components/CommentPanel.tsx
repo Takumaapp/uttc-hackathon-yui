@@ -20,6 +20,7 @@ import {
   reportComment,
 } from '../lib/comments'
 import { showToast } from '../lib/toast'
+import { LockIcon } from './Icons'
 import type { ItemComment } from '../lib/types'
 
 type Props = {
@@ -117,7 +118,7 @@ export function CommentPanel({ itemId, isMine, canPost, source, pageSize = 5, on
         <Composer itemId={itemId} isMine={isMine} source={source} onAdded={added} />
       )}
       <p className="note cm-note">
-        <span aria-hidden="true">🔒</span>
+        <LockIcon size={14} />
         <span>質問とその答えはみんなに公開されます。投稿の前にAIが内容をチェックします。</span>
       </p>
     </div>

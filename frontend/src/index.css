@@ -25,16 +25,17 @@
   /* 押せないボタン（文字 4.5:1 以上。薄くせず、平らな灰色で「押せない」を伝える） */
   --disabled-bg: #e9ecf3;
   --disabled-ink: #4f576b;
-  --shadow: 0 1px 2px rgba(19, 32, 63, 0.05), 0 4px 14px rgba(19, 32, 63, 0.06);
-  --font-display: 'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo',
+  --shadow: 0 1px 2px rgba(19, 32, 63, 0.06);
+  --font-display: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo',
     sans-serif;
   --font-num: 'Space Grotesk', 'Noto Sans JP', system-ui, sans-serif; /* 数・価格・増え方 */
   --font-body: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', system-ui,
     sans-serif;
   --r-xs: 6px; /* 小さな札（AI・あなたに合う） */
-  --r-s: 12px; /* 入力欄・小さなカード */
-  --r-m: 14px; /* 写真 */
-  --r-l: 20px; /* カード・パネル */
+  --r-s: 8px; /* 入力欄・小さなカード */
+  --r-m: 8px; /* 写真 */
+  --r-l: 12px; /* カード・パネル */
+  --r-btn: 8px; /* ボタン・入力欄（カプセル形にしない） */
   --r-pill: 999px; /* ボタン・チップ・需要の札 */
 
   /* 文字の大きさ（この 8 段だけを使う） */
@@ -8533,4 +8534,91 @@ body:has(.feed-wrap) .tab:focus-visible {
 .done > p {
   word-break: auto-phrase;
   text-wrap: balance;
+}
+
+/* ---------- 2026-11-18 「AIっぽさ」を減らす：角を小さく・文字を詰める ----------
+   ボタン・検索欄・切り替えはカプセル形をやめて、小さな角丸の四角に（メルカリ・ZOZO のような落ち着いた形）。
+   チップ・需要の札はカプセル形のまま（小さく並ぶものだけ）。 */
+.btn,
+.sbox,
+.hseg,
+.hseg button,
+.dc-seg button,
+.profile-edit {
+  border-radius: var(--r-btn);
+}
+/* 日本語の見出し・ボタン・ラベルは、かなの左右の空きを詰める（palt）。「ホ ッ ト」のように間延びしない */
+h1,
+h2,
+h3,
+h4,
+.btn,
+.chip,
+.tab,
+.hseg button,
+.page-head h1 {
+  font-feature-settings: 'palt';
+}
+/* 枠を減らす：濃い枠・緑のにじんだ枠をやめる（色の地だけで区切る）。カードの中にカードを入れない */
+.mine-card,
+.opt.feature {
+  border: 1px solid var(--line);
+}
+.check-card,
+.rep-cta,
+.resale-card,
+.demand-hl,
+.seek-hero,
+.dc-intro,
+.dc-hero {
+  border-color: transparent;
+}
+/* マイページのタイル：1 つずつの枠をやめて、細い線で区切った 1 枚の板に */
+.tiles {
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  overflow: hidden;
+}
+.tiles .tile {
+  border: 0;
+  border-radius: 0;
+}
+/* 「あなたの需要レポート」は外側の箱をなくす（中の板だけ残す） */
+.report {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+/* 条件の名前：「ブラックのジャケット」と「170cm前後・メンズ」の間は少し空ける（components/CondText.tsx） */
+.cond-sub {
+  margin-left: 0.4em;
+}
+/* 小見出し（「需要インデックス」「あなたのクローゼットに…」）は字間を広げない。広げた英字風の小見出しは作り物っぽく見える */
+.eyebrow-hot,
+.dix-label,
+.dem-tag.reel,
+.pk-pr {
+  letter-spacing: 0;
+}
+/* ホットの「あなたが持っていそうな物」：説明文をなくしたので、高さをそろえる最小の高さもなくす */
+.mine-card {
+  min-height: 0;
+}
+/* 「大きな丸いアイコン＋中央寄せの文」の案内をやめて、左寄せの落ち着いた案内に（需要チェックの入口・マイページの案内） */
+.dc-intro,
+.rep-cta {
+  align-items: stretch;
+  text-align: left;
+  padding: 20px 16px;
+}
+.dc-intro-ic,
+.rep-cta-ic {
+  display: none;
+}
+/* 出品メニューの需要チェック：塗りつぶしの緑の丸をやめ、白い丸に緑の線のアイコン（ほかの選択肢の丸と同じ重さ） */
+.check-ic {
+  background: var(--app);
+  color: var(--hot-ink);
 }

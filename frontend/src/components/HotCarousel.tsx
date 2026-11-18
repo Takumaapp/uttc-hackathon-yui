@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { genreQuery, growthText } from '../lib/demand'
 import { yen } from '../lib/labels'
 import type { DemandGenre, RankingsResponse } from '../lib/types'
+import { condParts } from '../lib/cond'
 import { CondText } from './CondText'
 import { FlameIcon } from './Icons'
 
@@ -266,7 +267,7 @@ export function HotChip() {
     }
   }, [])
   if (!g) return null
-  const short = g.label.split('／').slice(0, 2).join('／')
+  const short = condParts(g.label).main
   return (
     <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="hotchip" aria-label={`いまホット：${g.label}を探している人 ${g.peopleLabel}`}>
       <FlameIcon size={14} />

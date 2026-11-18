@@ -7,7 +7,7 @@ import { fetchReceivedOffers } from '../lib/offers'
 import { fetchMyWanted } from '../lib/wanted'
 import { useLoad, type Loaded } from '../lib/useLoad'
 import type { Page } from '../lib/types'
-import { BoxIcon, ChevronRightIcon, MailIcon, SearchIcon, SparkleIcon, StarIcon, TagIcon } from './Icons'
+import { BoxIcon, ChartIcon, ChevronRightIcon, MailIcon, SearchIcon, StarIcon, TagIcon } from './Icons'
 import { MyListings } from './MyListings'
 import { MyPurchasedItems } from './MyPurchasedItems'
 import { MyReactedItems } from './MyReactedItems'
@@ -49,7 +49,7 @@ export function MyTiles({ dealsCount }: { dealsCount: string | null }) {
     { key: 'reacted', label: 'いいね・保存', icon: <StarIcon size={22} />, count: reacted },
     { key: 'wanted', label: '探してます', icon: <SearchIcon size={22} />, count: text(wanted) },
     { key: 'offers', label: 'オファー', icon: <MailIcon size={22} />, count: text(offers) },
-    { key: 'insights', label: 'データ分析', icon: <SparkleIcon size={22} />, count: null },
+    { key: 'insights', label: 'データ分析', icon: <ChartIcon size={22} />, count: null },
   ]
 
   return (
