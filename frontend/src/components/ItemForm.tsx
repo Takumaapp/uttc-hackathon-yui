@@ -971,7 +971,7 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           {err('price')}
           {initial?.status === 'listed' && initial.priceDropAudienceLabel && (
             <p className={`pi-drop-note${initial.price != null && Number(price) < initial.price && price.trim() !== '' ? ' on' : ''}`}>
-              🔔 値下げすると、いいね・保存した{initial.priceDropAudienceLabel === '少数' ? '少数の人' : ` ${initial.priceDropAudienceLabel}`}
+              値下げすると、いいね・保存した{initial.priceDropAudienceLabel === '少数' ? '少数の人' : ` ${initial.priceDropAudienceLabel}`}
               にお知らせが届きます
             </p>
           )}
