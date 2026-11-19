@@ -2,6 +2,7 @@
 // 絵は CSS とアプリのアイコンだけで描く（画像・ライブラリは足さない）。
 import { useRef, useState, type ReactNode } from 'react'
 import { BoxIcon, ChatIcon, FlameIcon, PersonIcon, TagIcon } from '../components/Icons'
+import { CondText } from '../components/CondText'
 import { Wordmark } from '../components/Logo'
 import { useGuestSignIn } from '../lib/guest'
 
@@ -10,7 +11,7 @@ type Slide = { title: string; body: string; art: ReactNode }
 const slides: Slide[] = [
   {
     title: '誰が探しているかが見える',
-    body: '買いたい人の検索を、名前を伏せて集めます。「探している人 N人」で、売れる服が出品する前にわかります。',
+    body: '買いたい人の検索を、名前を伏せて集めます。売れる服が、出品する前にわかります。',
     art: (
       <div className="intro-art" aria-hidden="true">
         <div className="intro-card">
@@ -20,7 +21,7 @@ const slides: Slide[] = [
               探している人 12人
             </span>
           </div>
-          <p className="intro-line">黒のジャケット・170cm前後</p>
+          <p className="intro-line"><CondText text="ブラック／ジャケット／170cm前後／メンズ" /></p>
           <div className="intro-people">
             <PersonIcon size={18} />
             <PersonIcon size={18} />

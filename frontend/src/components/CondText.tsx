@@ -5,7 +5,7 @@
 // 「／」が無い文字（ふつうのタイトルなど）は、そのまま出す。
 //
 // 全体を 1 つの span（.cond-text）に包む：親が flex / inline-flex（.chip など）でも、中身が 1 つの箱として並ぶ。
-// JSX の中で span どうしの間に改行の文字を入れないこと（入れるとそれも 1 文字ぶんのすき間になる）。
+// 2 つの間はふつうの空白 1 つ（折り返したとき行の頭に消えるので、2 行目が字下げにならない。余白の margin だと字下げになった）。
 import { condParts } from '../lib/cond'
 
 export function CondText({ text }: { text: string }) {
@@ -14,7 +14,7 @@ export function CondText({ text }: { text: string }) {
   return (
     <span className="cond-text">
       <span className="cond-seg">{main}</span>
-      {sub && <wbr />}
+      {sub && ' '}
       {sub && <span className="cond-seg cond-sub">{sub}</span>}
     </span>
   )

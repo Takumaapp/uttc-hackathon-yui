@@ -20,7 +20,7 @@ import {
   reportComment,
 } from '../lib/comments'
 import { showToast } from '../lib/toast'
-import { LockIcon } from './Icons'
+import { LockIcon, SendIcon } from './Icons'
 import type { ItemComment } from '../lib/types'
 
 type Props = {
@@ -318,7 +318,7 @@ function Composer({ itemId, isMine, source, parent, onAdded, onCancel }: Compose
           rows={1}
         />
         <button type="submit" className="send-btn" disabled={!body || tooLong || posting} aria-label="投稿する">
-          ➤
+          <SendIcon size={20} />
         </button>
       </form>
       {onCancel && (

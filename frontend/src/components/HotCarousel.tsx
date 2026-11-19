@@ -186,7 +186,6 @@ function HotTrack({ genres, variant }: { genres: DemandGenre[]; variant: 'page' 
                 }}
               >
                 <span className="hotc-title">
-                  <FlameIcon size={18} />
                   <span className="hotc-t"><CondText text={title} /></span>
                 </span>
                 <span className="hotc-meta">

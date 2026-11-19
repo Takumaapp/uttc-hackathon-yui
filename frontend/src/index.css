@@ -8591,10 +8591,6 @@ h4,
   border: 0;
   padding: 0;
 }
-/* 条件の名前：「ブラックのジャケット」と「170cm前後・メンズ」の間は少し空ける（components/CondText.tsx） */
-.cond-sub {
-  margin-left: 0.4em;
-}
 /* 小見出し（「需要インデックス」「あなたのクローゼットに…」）は字間を広げない。広げた英字風の小見出しは作り物っぽく見える */
 .eyebrow-hot,
 .dix-label,
@@ -8621,4 +8617,136 @@ h4,
 .check-ic {
   background: var(--app);
   color: var(--hot-ink);
+}
+/* ---- 5 周目：残っていた「AIっぽさ」（紺のグラデーションのカード・カプセル形のボタン・中央寄せの灰色の箱） ---- */
+/* ホームの「いまホット」：紺のグラデーションをやめ、白いカードに細い線。人数だけ需要の緑で目立たせる */
+.hotc.page .hotc-card {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.hotc.page .hotc-card.skel {
+  background: var(--ph);
+  border-color: transparent;
+}
+.hotc.page .hotc-n {
+  color: var(--hot-ink);
+}
+.hotc.page .hotc-meta {
+  color: var(--ink-2);
+}
+.hotc.page .hotc-sub {
+  color: var(--ink-3);
+}
+/* 指で横に流せる端末では ‹ › を出さない（カードの文字に重なっていた）。マウスの画面では今までどおり */
+@media (hover: none) {
+  .hotc-nav {
+    display: none;
+  }
+}
+/* 一時停止は色の丸をやめて、点と同じ灰色の小さな記号に */
+.hotc-pp {
+  background: transparent;
+  color: var(--ink-3);
+}
+/* 商品ページの「いいね」「保存」：カプセル形をやめて、ほかのボタンと同じ小さな角丸に */
+.reacts.lg .react {
+  border-radius: var(--r-btn);
+}
+/* 質問・コメント／メッセージの入力欄と送るボタン：丸い吹き出し形をやめて、入力欄と同じ角に */
+.dm-form textarea {
+  border-radius: var(--r-btn);
+}
+.send-btn {
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-btn);
+}
+/* 何もないときの案内：灰色の箱の中央寄せをやめて、左寄せの文と主なボタンだけにする */
+.empty-card {
+  align-items: flex-start;
+  text-align: left;
+  padding: 8px 0 0;
+  background: transparent;
+  border: 0;
+}
+.empty-card .empty-ic {
+  display: none;
+}
+.zero {
+  align-items: stretch;
+  text-align: left;
+}
+/* 検索欄の虫めがね（線のアイコン） */
+.sbox > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+/* 声で探すボタン：丸をやめて、となりの検索欄・検索ボタンと同じ角に */
+.voice-btn {
+  border-radius: var(--r-btn);
+}
+/* 「1・2・3」の 3 つの箱（丸い番号・中央寄せ）をやめて、線で区切った 1 行ずつの手順に（需要チェック・出品完了） */
+.dc-steps {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+.dc-step {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 12px 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.dc-step-n {
+  display: inline;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+}
+.dc-step-t {
+  font-size: var(--fs-base);
+}
+.dc-step-s {
+  font-size: var(--fs-s);
+}
+/* 空のときの 1 行（取引中など）：灰色の箱と中央寄せをやめて、ふつうの説明文に */
+.txc-empty {
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  text-wrap: pretty;
+}
+.empty-state {
+  align-items: flex-start;
+  text-align: left;
+  padding: 16px 0;
+}
+.empty-state .empty-ic {
+  display: none;
+}
+/* ホットのランキング：「あなたに合う」行の色の地をやめる（ほとんどの行が塗られて、かえって区別できなかった）。札だけ線の形で残す */
+.rank-row.mine {
+  background: transparent;
+}
+.you-chip {
+  color: var(--ink-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+/* はじめの案内の説明文：言葉の途中で折らない（「こ／の服」にしない） */
+.intro-body {
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }

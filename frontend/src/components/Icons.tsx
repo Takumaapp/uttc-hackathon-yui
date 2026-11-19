@@ -192,3 +192,13 @@ export function ChartIcon({ size }: { size?: number }) {
     </Svg>
   )
 }
+
+/** 上向きの矢印（質問・コメント・メッセージを送る） */
+export function SendIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 19V5" />
+      <path d="m6 11 6-6 6 6" />
+    </Svg>
+  )
+}
