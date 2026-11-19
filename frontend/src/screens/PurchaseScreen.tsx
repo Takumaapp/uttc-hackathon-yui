@@ -183,7 +183,7 @@ export function PurchaseScreen({ me }: { me: Me }) {
         </div>
       </dl>
 
-      <p className="note">🔒 デモのため、実際の支払いは発生しません。</p>
+      <p className="note">デモのため、実際の支払いは発生しません。</p>
 
       {error && (
         <p className="error" role="alert">

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ItemMini } from '../components/ItemMini'
+import { SendIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
 import { api, ApiError } from '../lib/api'
 import { chatTime, threadsForItem } from '../lib/dm'
@@ -407,7 +408,7 @@ function Composer({ onSend }: { onSend: (body: string) => Promise<void> }) {
           rows={1}
         />
         <button type="submit" className="send-btn" disabled={!body || tooLong || sending} aria-label="送信">
-          ➤
+          <SendIcon size={20} />
         </button>
       </form>
     </div>

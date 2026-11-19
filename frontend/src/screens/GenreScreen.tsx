@@ -106,7 +106,7 @@ export function GenreScreen() {
         </>
       )}
 
-      <p className="note">🔒 売り手に見えるのは人数と予算の目安だけです。誰が探しているかはわかりません。</p>
+      <p className="note">売り手に見えるのは人数と予算の目安だけです。誰が探しているかはわかりません。</p>
 
       <div className="cta-bar col">
         <Link to={sellPath(g)} className="btn primary block">

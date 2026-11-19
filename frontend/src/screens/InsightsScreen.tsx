@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { CountUp } from '../components/CountUp'
 import { EmptyState } from '../components/EmptyState'
-import { SparkleIcon } from '../components/Icons'
+import { ChartIcon } from '../components/Icons'
 import { LiveDot } from '../components/LiveDot'
 import { DemandTag } from '../components/DemandTag'
 import { Sparkline } from '../components/InsightCharts'
@@ -91,7 +91,7 @@ export function InsightsScreen() {
             <h2 className="sec-h">出品中の商品</h2>
             {data.items.length === 0 && (
               <EmptyState
-                icon={<SparkleIcon size={28} />}
+                icon={<ChartIcon size={28} />}
                 title="出品中の商品がまだありません"
                 text="出品すると、見られた数や探している人の数が、ここに出ます。"
                 actionTo="/sell"

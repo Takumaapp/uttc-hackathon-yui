@@ -4,7 +4,7 @@
 //   クローゼットの推定価値（目安）：「持っていそうな物」の予算の中心の合計（GET /users/me/likely-items）
 //   ひとこと：持っていそうな物のうち、先週より人数が伸びたジャンル → 出品へ
 import { Link } from 'react-router-dom'
-import { CondText } from './CondText'
+import { condPhrase } from '../lib/cond'
 import { sellPath } from '../lib/demand'
 import { yen } from '../lib/labels'
 import { closetValue, monthlySales, seekersChange, topChance } from '../lib/mypage'
@@ -104,7 +104,7 @@ export function MyReport({ insights, balance, sellerTx, likely, hideSales = fals
       {chance && (
         <Link to={sellPath(chance.genre)} className="rep-insight">
           <span>
-            <b><CondText text={chance.genre.label} /></b>を探している人が先週より<b className="rep-pct">+{chance.percent}%</b>。出品のチャンスです
+            <b>{condPhrase(chance.genre.label)}</b>を探している人が先週より<b className="rep-pct">+{chance.percent}%</b>。出品のチャンスです
           </span>
           <span className="rep-go" aria-hidden="true">
             出品する ›

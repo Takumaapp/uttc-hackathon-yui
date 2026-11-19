@@ -9,6 +9,7 @@ import { insightQuery, type CheckCondition } from '../lib/demandCheck'
 import { genderTargetLabels, yen } from '../lib/labels'
 import { useMasters } from '../lib/masters'
 import type { GenderTarget, Seekers } from '../lib/types'
+import { condPhrase } from '../lib/cond'
 import { FlameIcon } from './Icons'
 
 type Props = {
@@ -97,7 +98,7 @@ export function SeekersLine({ categoryCode, colorCode, gender, fitMin, fitMax, o
     }
     const colName = masters?.colors.find((c) => c.code === colorCode)?.nameJa ?? ''
     const name = (withColor: boolean, g: GenderTarget | null) =>
-      [catName(categoryCode), withColor ? colName : '', g && g !== 'unisex' ? genderTargetLabels[g] : ''].filter(Boolean).join('／')
+      condPhrase([withColor ? colName : '', catName(categoryCode), g && g !== 'unisex' ? genderTargetLabels[g] : ''].filter(Boolean).join('／'))
     // 身長を外す → 対象も外す（メンズ・レディースの全体）→ 色も外す。いまの条件と同じになるものは試さない
     const steps: { cond: CheckCondition; label: string; same: boolean }[] = [
       { cond: { ...base, height: null }, label: name(true, base.gender), same: base.height == null },

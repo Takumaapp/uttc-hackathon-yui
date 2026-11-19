@@ -350,9 +350,6 @@ function ZeroResult({
   }
   return (
     <section className="zero" aria-live="polite">
-      <span className="zero-ic" aria-hidden="true">
-        ⌕
-      </span>
       <p className="zero-main">
         見つかりませんでした。
         <br />

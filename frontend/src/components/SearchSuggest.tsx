@@ -3,7 +3,7 @@
 // 候補を取るだけでは需要ログは書かれない（検索を実行したときだけ、これまでどおりサーバーが記録する）。
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { addRecent, clearRecent, fetchSuggest, highlightParts, loadRecent, removeRecent, type SuggestItem } from '../lib/suggest'
-import { FlameIcon } from './Icons'
+import { FlameIcon, SearchIcon } from './Icons'
 
 type RecentRow = { id: string; group: 'recent'; text: string }
 type ItemRow = { id: string; group: 'trending' | 'suggest'; item: SuggestItem }
@@ -126,7 +126,7 @@ export function SearchSuggest({ value, onChange, onSearchText, onPick, children 
       }}
     >
       <div className="sbox">
-        <span aria-hidden="true">⌕</span>
+        <SearchIcon size={18} />
         <input
           ref={inputRef}
           type="search"

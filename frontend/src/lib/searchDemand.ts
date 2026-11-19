@@ -25,9 +25,9 @@ export function searchDemandQuery(c: CheckCondition): string | null {
   return q ? `${q}&includeMe=true` : null
 }
 
-/** 「ジャケット／ブラック」「ジャケット／ブラック／170cm前後／メンズ」 */
+/** 「ブラック／ジャケット」「ブラック／ジャケット／170cm前後／メンズ」（色が先。CondText が「ブラックのジャケット」と出す） */
 export function searchDemandLabel(c: CheckCondition, masters: Masters): string {
   const cat = masters.categories.flatMap((p) => [p, ...(p.children ?? [])]).find((x) => x.code === c.category)?.nameJa ?? c.category
   const col = c.color ? (masters.colors.find((x) => x.code === c.color)?.nameJa ?? c.color) : ''
-  return [cat, col, c.height != null ? `${c.height}cm前後` : '', c.gender !== 'unisex' ? genderTargetLabels[c.gender] : ''].filter(Boolean).join('／')
+  return [col, cat, c.height != null ? `${c.height}cm前後` : '', c.gender !== 'unisex' ? genderTargetLabels[c.gender] : ''].filter(Boolean).join('／')
 }
