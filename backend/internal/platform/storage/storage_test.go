@@ -43,7 +43,7 @@ func put(l *Local, rawURL, contentType, body string) int {
 
 func TestValidKey(t *testing.T) {
 	for _, k := range []string{
-		"", "demo/../x.jpg", "demo/a/b.jpg", "demo/x.png", "media/../etc/passwd", "media/x/y.jpg", testKey + "/..", "/" + testKey,
+		"", "demo/../x.jpg", "demo/a/b.jpg", "demo/x.png", "demo/x.mov", "demo/a/jpg", "demo/xjpg", "media/../etc/passwd", "media/x/y.jpg", testKey + "/..", "/" + testKey,
 		strings.Replace(testKey, ".jpg", ".exe", 1), strings.Replace(testKey, "media/", "other/", 1),
 	} {
 		if ValidKey(k) {
@@ -55,6 +55,9 @@ func TestValidKey(t *testing.T) {
 	}
 	if !ValidKey("demo/jacket-leather-1.jpg") {
 		t.Error("demo の写真の key が通らない")
+	}
+	if !ValidKey("demo/v-jacket-leather.mp4") {
+		t.Error("demo の動画の key が通らない")
 	}
 }
 
