@@ -9,7 +9,6 @@
 import { useItemInsight, insightPeople, insightBalanced } from '../lib/itemInsight'
 import { yen } from '../lib/labels'
 import type { ItemDetail } from '../lib/types'
-import { FlameIcon } from './Icons'
 
 export function ResaleCard({ item }: { item: ItemDetail }) {
   const data = useItemInsight(item)
@@ -24,7 +23,6 @@ export function ResaleCard({ item }: { item: ItemDetail }) {
   return (
     <section className="resale-card" aria-label="着なくなったら">
       <h2 className="resale-title">
-        <FlameIcon size={16} />
         着なくなったら
       </h2>
       <div className="resale-stats">
