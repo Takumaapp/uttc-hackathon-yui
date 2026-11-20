@@ -8750,3 +8750,31 @@ h4,
   word-break: auto-phrase;
   text-wrap: pretty;
 }
+/* 商品ページの「着なくなったら」：緑の箱の中の白い箱・真緑の帯をやめて、線で囲んだ 1 枚に。数字は線で区切って並べる */
+.resale-card {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.resale-stat {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.resale-stat + .resale-stat {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.resale-net {
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.resale-net-l {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.resale-net-v b {
+  color: var(--hot-ink);
+}

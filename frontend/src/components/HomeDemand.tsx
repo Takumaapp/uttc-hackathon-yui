@@ -11,7 +11,6 @@ import { yen } from '../lib/labels'
 import type { DemandGenre, DemandHighlight, ItemSummary, Page } from '../lib/types'
 import { CondText } from './CondText'
 import { CountUp } from './CountUp'
-import { FlameIcon } from './Icons'
 import { ItemCard } from './ItemCard'
 
 /** 読み込んで、失敗したら null のまま（ホームの需要は出せなくても新着は見られるので、エラーは出さない） */
@@ -44,7 +43,6 @@ export function DemandHighlightCard() {
   return (
     <section className="demand-hl" aria-label="あなたのクローゼットに眠っていませんか">
       <span className="eyebrow-hot">
-        <FlameIcon size={16} />
         あなたのクローゼットに眠っていませんか？
       </span>
       <p className="demand-hl-ask">
