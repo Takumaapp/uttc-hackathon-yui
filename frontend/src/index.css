@@ -5698,18 +5698,35 @@ body:has(.sticky-bar) .toast {
     position: fixed;
     top: 50%;
     left: 50%;
-    width: 390px;
+    /* 中の画面は 390×844。そのまわりに画面と同じ色のふち（上 26・左右 10・下 14）を足して、
+       ロゴやタブが角・はしに詰まって見えないようにする（本物のスマホの、上の時計の帯・下のすき間のかわり）。
+       中の position: fixed は border の内側（padding box）に合わせて並ぶので、ふちの上には乗らない */
+    width: 410px;
     max-width: none;
-    height: 844px;
+    height: 884px;
     min-height: 0;
     margin: 0;
     overflow: hidden;
-    border-radius: 44px;
+    border: solid var(--app);
+    border-width: 26px 10px 14px;
+    border-radius: 44px 44px 44px 44px / 60px 60px 48px 48px; /* 中の画面の角が 34px の丸になる */
     transform: translate(-50%, -50%) scale(var(--phone-s, 1));
+    transition: border-color 0.2s;
     box-shadow:
       0 0 0 1px var(--line),
       0 0 0 10px var(--bezel),
       0 24px 70px rgba(0, 0, 0, 0.35);
+  }
+  /* 下のふちは、下に貼りつくタブ・操作バーと同じ色（ダークモードでタブだけ浮いて見えないように） */
+  #root:has(.tabbar, .sticky-bar) {
+    border-bottom-color: var(--surface);
+  }
+  /* 動画フィード・写真を大きく見る画面（暗い）では、ふちも暗く。シートを開いたら、ふちも少し暗く */
+  #root:has(.feed-wrap, .pv) {
+    border-color: #05070b;
+  }
+  #root:has(.sheet-wrap) {
+    border-color: color-mix(in srgb, var(--app) 55%, rgb(10, 12, 20));
   }
   .app-scroll {
     height: 100%;
@@ -5750,7 +5767,7 @@ body:has(.sticky-bar) .toast {
 }
 @media (min-width: 1180px) and (min-height: 600px) {
   .desk-side {
-    --frame-half: calc(195px * var(--phone-s, 1) + 10px); /* 枠（幅 390・ふち 10）の半分。縮めたときも合わせる */
+    --frame-half: calc(205px * var(--phone-s, 1) + 10px); /* 枠（幅 410・外のふち 10）の半分。縮めたときも合わせる */
     position: fixed;
     top: 0;
     bottom: 0;
