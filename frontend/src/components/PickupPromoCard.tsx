@@ -3,6 +3,7 @@
 // 押すと確認のシート → 掲載中は「ピックアップ掲載中・残り29日」と「掲載をやめる」。出品者ごとに掲載中は 3 件まで。
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { portalRoot } from '../lib/phoneFrame'
 import { ApiError } from '../lib/api'
 import {
   daysLeftLabel,
@@ -146,6 +147,6 @@ function ConfirmSheet({ busy, onClose, onOk }: { busy: boolean; onClose: () => v
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot(),
   )
 }

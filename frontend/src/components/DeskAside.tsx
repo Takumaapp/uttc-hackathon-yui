@@ -13,7 +13,7 @@ import { CondText } from './CondText'
 import { CameraIcon, FlameIcon, SparkleIcon } from './Icons'
 import { Wordmark } from './Logo'
 
-const WIDE = '(min-width: 1180px)'
+const WIDE = '(min-width: 1180px) and (min-height: 600px)' // index.css の .desk-side と同じ
 const REFRESH_MS = 60_000
 
 function useWide(): boolean {

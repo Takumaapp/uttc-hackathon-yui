@@ -3,6 +3,7 @@
 //   送ったあと：履歴（金額・届いた人数・送った時刻・そのうち買った人の数）。だれに届いたかは出品者にも見せない。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { portalRoot } from '../lib/phoneFrame'
 import { ApiError } from '../lib/api'
 import { remindAtLabel, yen } from '../lib/labels'
 import { discountLabel, offerSuggestions } from '../lib/offers'
@@ -266,6 +267,6 @@ function SeekerOfferSheet({ itemId, title, state, onClose, onSent, onBlocked }: 
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot(),
   )
 }

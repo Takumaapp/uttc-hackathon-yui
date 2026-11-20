@@ -940,6 +940,7 @@ textarea[aria-invalid='true'] {
 .carousel {
   display: flex;
   overflow-x: auto;
+  overflow-y: hidden; /* 縦にはスクロールしない（パソコンで写真の上でホイールを回したとき、画面が下に動くように） */
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
@@ -5681,15 +5682,65 @@ body:has(.sticky-bar) .toast {
     --bezel: #2a3a66;
   }
 }
-@media (min-width: 601px) {
+/* 枠はスマホと同じ比率（390×844）。画面に入りきらなければ JS（lib/phoneFrame.ts）が --phone-s で全体を縮める。
+   transform があるので、中の position: fixed（タブ・シート・動画フィード）は画面ではなく枠に合わせて並ぶ。
+   スクロールは枠の中の .app-scroll で起きる（枠そのものは動かないので、タブやシートが一緒に流れない） */
+@media (min-width: 601px) and (min-height: 600px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
   body {
     background: var(--desk);
   }
   #root {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 390px;
+    max-width: none;
+    height: 844px;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 44px;
+    transform: translate(-50%, -50%) scale(var(--phone-s, 1));
     box-shadow:
       0 0 0 1px var(--line),
-      0 0 0 8px var(--bezel),
+      0 0 0 10px var(--bezel),
       0 24px 70px rgba(0, 0, 0, 0.35);
+  }
+  .app-scroll {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .app-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  /* シートを開いている間（body に overflow: hidden が付く）は、後ろの画面を動かさない */
+  body[style*='overflow: hidden'] .app-scroll {
+    overflow: hidden;
+  }
+  /* 画面の高さ（dvh・vh）で決めていた大きさを、枠の高さ 844px で決め直す */
+  .screen,
+  .app {
+    min-height: 844px;
+  }
+  .sheet {
+    max-height: 743px; /* 88% */
+  }
+  .cm-sheet {
+    height: 633px; /* 75% */
+  }
+  .vprev video,
+  .detail-video {
+    max-height: 506px; /* 60% */
+  }
+  .sg-panel {
+    max-height: 440px;
   }
 }
 
@@ -5697,12 +5748,13 @@ body:has(.sticky-bar) .toast {
 .desk-side {
   display: none;
 }
-@media (min-width: 1180px) {
+@media (min-width: 1180px) and (min-height: 600px) {
   .desk-side {
+    --frame-half: calc(195px * var(--phone-s, 1) + 10px); /* 枠（幅 390・ふち 10）の半分。縮めたときも合わせる */
     position: fixed;
     top: 0;
     bottom: 0;
-    width: calc((100vw - 430px) / 2 - 48px - 32px); /* 枠との間 48px・画面の端との間 32px */
+    width: calc(50vw - var(--frame-half) - 48px - 32px); /* 枠との間 48px・画面の端との間 32px */
     max-width: 380px;
     display: flex;
     flex-direction: column;
@@ -5711,10 +5763,10 @@ body:has(.sticky-bar) .toast {
     color: var(--ink);
   }
   .desk-side.left {
-    right: calc(50% + 215px + 48px);
+    right: calc(50% + var(--frame-half) + 48px);
   }
   .desk-side.right {
-    left: calc(50% + 215px + 48px);
+    left: calc(50% + var(--frame-half) + 48px);
   }
 }
 .desk-lead {
