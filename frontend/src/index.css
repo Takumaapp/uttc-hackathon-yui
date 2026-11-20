@@ -6821,16 +6821,54 @@ body:has(.sticky-bar) .celebrate {
 .dix-spark-dot {
   fill: var(--hot);
 }
+/* いま多い探しもの：上位 3 つを 1 行ずつ（名前は省かない。長ければ折り返す） */
 .dix-genres {
+  display: block;
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
   font-size: var(--fs-s);
-  color: var(--ink-2);
+  color: var(--ink);
   text-decoration: none;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .dix-genres-k {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.dix-genres ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dix-genres li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dix-g-l {
+  min-width: 0;
+  font-weight: 600;
+  word-break: auto-phrase;
+}
+.dix-g-sub {
+  display: inline-block;
+  font-size: var(--fs-xs);
+  font-weight: 400;
   color: var(--ink-3);
+  white-space: nowrap;
+}
+.dix-g-n {
+  flex: none;
+  font-weight: 700;
+  color: var(--hot-ink);
+  font-variant-numeric: tabular-nums;
 }
 .dix-skel-n {
   width: 60%;
