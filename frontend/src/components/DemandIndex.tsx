@@ -125,9 +125,27 @@ export function DemandIndex() {
       )}
       {data.people != null && <Sparkline series={data.series} />}
       {data.topGenres.length > 0 && (
+        // 1 行に「、」でつなぐと「ホワイト…」で切れて、何が探されているのかわからなかった（2026-11-20）。
+        // 上位 3 つを 1 行ずつ、名前を省かずに人数と並べる
         <Link to="/hot" className="dix-genres">
-          <span className="dix-genres-k">いま探されている：</span>
-          {data.topGenres.map((g) => condParts(g.label).main).join('、')}
+          <span className="dix-genres-k">
+            いま多い探しもの<span aria-hidden="true"> ›</span>
+          </span>
+          <ol>
+            {data.topGenres.map((g) => {
+              const { main, sub } = condParts(g.label)
+              return (
+                <li key={g.label}>
+                  <span className="dix-g-l">
+                    {main}
+                    {sub && ' '}
+                    {sub && <span className="dix-g-sub">{sub}</span>}
+                  </span>
+                  <span className="dix-g-n">{g.peopleLabel}</span>
+                </li>
+              )
+            })}
+          </ol>
         </Link>
       )}
     </section>
