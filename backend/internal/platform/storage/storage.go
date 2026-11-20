@@ -50,9 +50,9 @@ type Storage interface {
 }
 
 // keyPattern は、このアプリが作る保存場所の形（media/{ownerId}/{mediaId}.{拡張子}）。
-// デモ用の写真（db/seed/demo。demo/{英小文字・数字・ハイフン}.jpg）も受け付ける。
+// デモ用の写真・動画（db/seed/demo。demo/{英小文字・数字・ハイフン}.jpg / .mp4）も受け付ける。
 // Local では URL の一部をそのままファイルの場所に使うので、この形以外（../ など）は必ず断る。
-var keyPattern = regexp.MustCompile(`^(media/[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|mp4|mov|webm)|demo/[a-z0-9-]{1,60}\.jpg)$`)
+var keyPattern = regexp.MustCompile(`^(media/[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|mp4|mov|webm)|demo/[a-z0-9-]{1,60}\.(jpg|mp4))$`)
 
 // ValidKey は key がこのアプリの作る形かどうか。
 func ValidKey(key string) bool {
