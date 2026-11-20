@@ -2,6 +2,7 @@
 // 範囲は出品価格の 50% 以上・出品価格より安く（サーバーも同じルールで確かめる）。出し直すと前の提案と置きかわる。
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { portalRoot } from '../lib/phoneFrame'
 import { ApiError } from '../lib/api'
 import { insightBudgetCenter, insightPeople, useItemInsight } from '../lib/itemInsight'
 import { yen } from '../lib/labels'
@@ -178,6 +179,6 @@ export function OfferSheet({ itemId, title, listingPrice, item, initialPrice, on
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot(),
   )
 }

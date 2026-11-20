@@ -4,6 +4,7 @@
 // 公開の「質問・コメント」（CommentPanel）。値下げのお願いは公開のコメントでは止まり、相談できる商品なら出品者へのメッセージ（DM）へ案内する。
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { portalRoot, scrollToTop } from '../lib/phoneFrame'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { CommentPanel } from '../components/CommentPanel'
 import { DealTag } from '../components/DealTag'
@@ -44,7 +45,7 @@ export function ItemDetailScreen() {
   // 開いたら一番上から見せる（おすすめのカードを押して別の商品に移ったときも）。
   // お知らせから「質問・コメント」へ来たとき（#comments）は、下の effect が下げるのでここでは動かさない
   useEffect(() => {
-    if (window.location.hash !== '#comments') window.scrollTo(0, 0)
+    if (window.location.hash !== '#comments') scrollToTop()
   }, [itemId])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -404,7 +405,7 @@ function WithdrawSheet({ pickup, busy, onClose, onOk }: { pickup: boolean; busy:
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot(),
   )
 }
 

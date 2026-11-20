@@ -5,12 +5,18 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App.tsx'
 import { DeskAside } from './components/DeskAside'
 import { AuthProvider } from './auth/AuthProvider.tsx'
+import { fitPhoneFrame } from './lib/phoneFrame'
 
+fitPhoneFrame()
+
+// .app-scroll：パソコンではスマホの枠の中でスクロールする箱（lib/phoneFrame.ts）。スマホでは何もしない
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
       <BrowserRouter>
-        <App />
+        <div className="app-scroll">
+          <App />
+        </div>
         <DeskAside />
       </BrowserRouter>
     </AuthProvider>

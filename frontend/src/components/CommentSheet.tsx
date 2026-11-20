@@ -2,6 +2,7 @@
 // 中身は商品詳細と同じ CommentPanel。出品者だけに聞きたいときのために、DM への入口も残す。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { portalRoot } from '../lib/phoneFrame'
 import { Link } from 'react-router-dom'
 import { CommentPanel } from './CommentPanel'
 
@@ -58,6 +59,6 @@ export function CommentSheet({ itemId, onClose, onCount }: Props) {
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot(),
   )
 }
