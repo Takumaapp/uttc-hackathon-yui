@@ -987,8 +987,15 @@ textarea[aria-invalid='true'] {
   font-size: var(--fs-xl);
   cursor: pointer;
 }
+/* 端の写真では、その向きのボタンを消す（うすく残すと、写真の上のしみに見えた） */
 .car-nav:disabled {
-  opacity: 0.3;
+  visibility: hidden;
+}
+/* スマホ（指で横にめくれる）では矢印を出さない。いまホットのカルーセル（.hotc-nav）と同じ */
+@media (hover: none) {
+  .car-nav {
+    display: none;
+  }
 }
 .car-nav.prev {
   left: 10px;
