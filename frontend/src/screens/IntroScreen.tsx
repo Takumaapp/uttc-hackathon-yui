@@ -1,10 +1,12 @@
 // 初回のご案内：ログインの前に出す 3 枚のスライド（横にスワイプ）。
-// 絵は CSS とアプリのアイコンだけで描く（画像・ライブラリは足さない）。
+// 絵は CSS とアプリのアイコンで描く。1 枚目だけ、デモの写真（Unsplash、backend/db/seed/demo/CREDITS.md）を 1 枚使う
+// （灰色の四角のままだと、デモの机で最初に見る画面が未完成に見えた。2026-12-04）。
 import { useRef, useState, type ReactNode } from 'react'
 import { BoxIcon, ChatIcon, FlameIcon, PersonIcon, TagIcon } from '../components/Icons'
 import { CondText } from '../components/CondText'
 import { Wordmark } from '../components/Logo'
 import { useGuestSignIn } from '../lib/guest'
+import introJacket from '../assets/intro-jacket.jpg'
 
 type Slide = { title: string; body: string; art: ReactNode }
 
@@ -16,6 +18,7 @@ const slides: Slide[] = [
       <div className="intro-art" aria-hidden="true">
         <div className="intro-card">
           <div className="intro-photo">
+            <img src={introJacket} alt="" width={420} height={560} />
             <span className="intro-demand">
               <FlameIcon size={14} />
               探している人 12人

@@ -5282,10 +5282,18 @@ dl {
   text-align: left;
 }
 .intro-photo {
-  height: 84px;
+  height: 132px;
   border-radius: var(--r-m);
   background: var(--accent-soft);
   position: relative;
+  overflow: hidden;
+}
+.intro-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 40%;
 }
 .intro-demand {
   position: absolute;
