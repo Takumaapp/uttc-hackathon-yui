@@ -179,3 +179,46 @@ func TestDemandIndexQueries(t *testing.T) {
 		t.Errorf("today = %d, want >= 3", daily[13].People)
 	}
 }
+
+// 022：商品を「見ただけ」（view）の人は、ランキングの人数・素材の内訳に入れない（スコアには足す）。
+// 商品ページ・需要チェックの人数（view を外す）と、ホーム・ホットの人数が同じ数え方になるように。
+func TestViewOnlyPeopleAreNotCountedAsSeekers(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+	ids := seedUsers(t, pool, 3)
+
+	insert := func(u uuid.UUID, eventType, cat string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO search_events (user_id, event_type, category_code, color_codes, height_bucket, height_source)
+			VALUES ($1, $2, $3, ARRAY['black'], 230, 'filter')`, u, eventType, cat); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// コート：A は検索（2 点）、B は見ただけ（1 点）→ 1 人・スコア約 3
+	insert(ids[0], "filtered_search", "coat")
+	insert(ids[1], "view", "coat")
+	// スニーカー：C は見ただけ → 人数 0 なので行が出ない
+	insert(ids[2], "view", "sneakers")
+
+	var people int
+	var score float64
+	if err := pool.QueryRow(ctx, `SELECT people_count, score::float8 FROM demand_scores_live
+		WHERE height_bucket = 230 AND category_code = 'coat' AND color_code = 'black'`).Scan(&people, &score); err != nil {
+		t.Fatal(err)
+	}
+	if people != 1 || math.Abs(score-3) > 0.01 {
+		t.Errorf("coat = %d people / score %.2f, want 1 person / score ≈ 3 (view adds score, not people)", people, score)
+	}
+
+	var rows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM demand_scores_live
+		WHERE height_bucket = 230 AND category_code = 'sneakers'`).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("a genre with only viewers must not appear, got %d rows (%v)", rows, err)
+	}
+
+	var breakdown int
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(sum(people_count), 0)::integer FROM demand_material_breakdown_live
+		WHERE height_bucket = 230 AND category_code = 'coat' AND color_code = 'black'`).Scan(&breakdown); err != nil || breakdown != 1 {
+		t.Errorf("coat breakdown people = %d, want 1 (%v)", breakdown, err)
+	}
+}

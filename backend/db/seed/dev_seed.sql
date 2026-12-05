@@ -244,6 +244,7 @@ DELETE FROM demand_snapshots;
 CREATE FUNCTION pg_temp.seed_snapshot(as_of timestamptz) RETURNS void AS $$
     WITH recent AS (
         SELECT e.user_id, e.category_code, col.color_code, e.height_bucket, e.gender_target, e.condition_min,
+               e.event_type <> 'view' AS seeking, -- 見ただけの人は人数に入れない（022 のビューと同じ）
                CASE WHEN e.price_min IS NOT NULL AND e.price_max IS NOT NULL THEN (e.price_min + e.price_max) / 2
                     ELSE COALESCE(e.price_max, e.price_min) END AS budget_point,
                w.weight * power(0.5, EXTRACT(EPOCH FROM (as_of - e.created_at)) / 86400.0 / 7.0)
@@ -257,19 +258,21 @@ CREATE FUNCTION pg_temp.seed_snapshot(as_of timestamptz) RETURNS void AS $$
     ),
     per_user AS (
         SELECT user_id, category_code, color_code, height_bucket, gender_target,
-               max(decayed_weight) AS user_score, avg(budget_point) AS user_budget,
-               mode() WITHIN GROUP (ORDER BY condition_min) AS user_condition_min
+               bool_or(seeking) AS seeking,
+               max(decayed_weight) AS user_score, avg(budget_point) FILTER (WHERE seeking) AS user_budget,
+               mode() WITHIN GROUP (ORDER BY condition_min) FILTER (WHERE seeking) AS user_condition_min
         FROM recent
         GROUP BY user_id, category_code, color_code, height_bucket, gender_target
     ),
     scores AS (
         SELECT category_code, color_code, height_bucket, gender_target,
-               count(*)::integer AS people_count,
+               (count(*) FILTER (WHERE seeking))::integer AS people_count,
                round(sum(user_score)::numeric, 3) AS score,
                round(percentile_cont(0.5) WITHIN GROUP (ORDER BY user_budget::double precision))::integer AS budget_median,
                mode() WITHIN GROUP (ORDER BY user_condition_min) AS condition_min_mode
         FROM per_user
         GROUP BY category_code, color_code, height_bucket, gender_target
+        HAVING count(*) FILTER (WHERE seeking) > 0
     ),
     materials AS (
         SELECT e.category_code, col.color_code, e.height_bucket, e.gender_target, mat.material_code,
@@ -281,6 +284,7 @@ CREATE FUNCTION pg_temp.seed_snapshot(as_of timestamptz) RETURNS void AS $$
                                        ELSE e.material_codes END) AS mat(material_code)
         WHERE e.created_at BETWEEN as_of - interval '30 days' AND as_of
           AND e.category_code IS NOT NULL
+          AND e.event_type <> 'view'
         GROUP BY e.category_code, col.color_code, e.height_bucket, e.gender_target, mat.material_code
     ),
     breakdown AS (
