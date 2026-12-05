@@ -8,6 +8,13 @@ UTTC ハッカソン（Webコース）提出作品・個人開発。
 - **公開先**：https://uttc-hackathon-yui.vercel.app （スマホ幅で見る想定。登録なしの「ゲストで試す」で全機能を触れます）
 - **構成**：React + TypeScript（Vercel）／ Go（Cloud Run）／ PostgreSQL 17（Cloud SQL）／ Gemini（Vertex AI）／ Firebase Authentication ／ Cloud Storage
 
+## 画面
+
+| ホーム：いま探されているもの | 撮るだけ需要チェック | 買う人にも「着なくなったら」 | 需要マップ |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/home.jpg" width="200" alt="ホーム。需要インデックス39人と、いま多い探しもの"> | <img src="docs/images/check.jpg" width="200" alt="撮るだけ需要チェック。この服を探している人15人・予算の中心12,000円"> | <img src="docs/images/resale.jpg" width="200" alt="商品ページの着なくなったら。売るなら12,000円前後、実質約2,800円で着られる"> | <img src="docs/images/map.jpg" width="200" alt="需要マップ。カテゴリと色ごとの探している人の数"> |
+| 検索・いいね・保存から、いま探されている服と人数が分かる | 服を撮るだけで、探している人の数と予算が出品前に分かる | 売るならいくらか・実質いくらで着られるかを見せて、買う後押しをする | どの条件が探されていて、出品が足りないかが一目で分かる |
+
 ## 解きたい困りごと
 
 | 立場 | 困りごと | WantLink の答え |
