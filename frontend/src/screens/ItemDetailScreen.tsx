@@ -191,7 +191,7 @@ export function ItemDetailScreen() {
         )}
         {/* 取り下げ（非公開）・停止中の商品には「探している人」の札を出さない（買える状態でない商品に人気の札が付くと食い違うため。人数は出品の分析で見られる） */}
         {(item.status === 'listed' || item.status === 'sold') && (
-          <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="lg" countUp />
+          <LiveDemandTag itemId={item.id} label={item.demandPeopleLabel} variant="hero" countUp liveDot />
         )}
         {!item.isMine && <ReactionButtons key={item.id} item={item} source="detail" size="lg" />}
         <div className="chips">

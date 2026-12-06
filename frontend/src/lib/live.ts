@@ -332,6 +332,11 @@ export function useLiveLabel(itemId: string, initial: string | null | undefined,
   return n >= 3 ? `${n}人` : live // 3 人未満になるときはサーバーの言葉（「少数」など）に任せる
 }
 
+/** WebSocket がつながっているか（「● ライブ」の点を出すかどうか） */
+export function useLiveConnected(): boolean {
+  return useSyncExternalStore(subscribe, () => connected)
+}
+
 /** 出品者の分析：自分の出品中の商品の合計と商品ごとの人数。まだ届いていなければ data は null */
 export function useLiveSeller(enabled = true): { data: SellerLive | null; live: boolean } {
   useEffect(() => (enabled ? watchSeller() : undefined), [enabled])

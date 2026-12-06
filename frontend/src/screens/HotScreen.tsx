@@ -254,7 +254,7 @@ function LikelySection() {
             </div>
           </div>
           <div className="btn-row">
-            <Link to={sellPath(g)} className="btn primary grow">
+            <Link to={sellPath(g)} className="btn soft grow">
               この条件で出品する
             </Link>
             <Link to={`/hot/genre?${genreQuery(g)}`} state={{ genre: g }} className="btn secondary">
