@@ -5,6 +5,7 @@
 // 「この内容で出品する」は、送り済みの写真と AI の下書きをそのまま出品フォーム（/sell/photo）に渡す（もう一度送らない・AI を呼び直さない）。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { CountUp, HERO_COUNT_MS } from '../components/CountUp'
 import { CondText } from '../components/CondText'
 import { FlameIcon } from '../components/Icons'
 import { PageHeader } from '../components/PageHeader'
@@ -480,7 +481,9 @@ function Result({ phase, masters, cond, onCond, me, fromProfile, aiCond, onBackT
               <p className="dc-big few">数えられませんでした</p>
             ) : head?.kind === 'count' ? (
               <p className="dc-big">
-                <span className="dc-n">{head.n}</span>
+                <span className="dc-n">
+                  <CountUp value={`${head.n}`} ms={HERO_COUNT_MS} />
+                </span>
                 <span className="dc-unit">人</span>
               </p>
             ) : head?.kind === 'few' ? (

@@ -3,6 +3,9 @@
 // はじめて描いたとき（mount が true のとき）は 0 から、あとで値が変わったとき（ライブ更新）は前の数から新しい数へ。
 import { useEffect, useRef, useState } from 'react'
 
+/** 大きな数字（需要チェックの結果・需要インデックス・商品詳細の人数）を数え上げる長さ。「お」と目で追える長さ */
+export const HERO_COUNT_MS = 900
+
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 }
@@ -32,8 +35,8 @@ function useCountUp(target: number, mount: boolean, ms = 300): number {
   return animate ? shown : target
 }
 
-function Num({ n, before, after, mount }: { n: number; before: string; after: string; mount: boolean }) {
-  const v = useCountUp(n, mount)
+function Num({ n, before, after, mount, ms }: { n: number; before: string; after: string; mount: boolean; ms?: number }) {
+  const v = useCountUp(n, mount, ms)
   return (
     <>
       {before}
@@ -43,11 +46,12 @@ function Num({ n, before, after, mount }: { n: number; before: string; after: st
   )
 }
 
-/** 「12人」→ 0人, 1人, … 12人。数字がなければそのまま。mount=false なら、はじめは動かさず、値が変わったときだけ動かす */
-export function CountUp({ value, mount = true }: { value: string; mount?: boolean }) {
+/** 「12人」→ 0人, 1人, … 12人。数字がなければそのまま。mount=false なら、はじめは動かさず、値が変わったときだけ動かす。
+ *  ms は数え上げる長さ（ふだん 0.3 秒。デモで見せる大きな数字は HERO_COUNT_MS で長めに） */
+export function CountUp({ value, mount = true, ms }: { value: string; mount?: boolean; ms?: number }) {
   const m = /^([^\d]*)([\d,]+)(.*)$/.exec(value)
   if (!m) return <>{value}</>
   const n = Number(m[2].replace(/,/g, ''))
   if (!Number.isFinite(n)) return <>{value}</>
-  return <Num n={n} before={m[1]} after={m[3]} mount={mount} />
+  return <Num n={n} before={m[1]} after={m[3]} mount={mount} ms={ms} />
 }

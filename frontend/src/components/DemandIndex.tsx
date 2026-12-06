@@ -9,7 +9,7 @@ import { api } from '../lib/api'
 import type { DemandIndexResponse } from '../lib/types'
 import { usePulse } from '../lib/usePulse'
 import { condParts } from '../lib/cond'
-import { CountUp } from './CountUp'
+import { CountUp, HERO_COUNT_MS } from './CountUp'
 import { LiveDot } from './LiveDot'
 
 const REFRESH_MS = 60_000
@@ -111,7 +111,7 @@ export function DemandIndex() {
         <>
           <p className="dix-main">
             <b className={`dix-n ${pulse}`}>
-              <CountUp value={`${data.people}`} />
+              <CountUp value={`${data.people}`} ms={HERO_COUNT_MS} />
             </b>
             <span className="dix-unit">人が探しています（全ジャンル・7日間）</span>
           </p>

@@ -8900,3 +8900,35 @@ h4,
 .resale-net-v b {
   color: var(--hot-ink);
 }
+
+/* ---------- デモの画面のメリハリ（2026-12-06） ---------- */
+/* 札の人数。ふだんは札と同じ太さ。商品詳細（hero）だけ数字を大きく */
+.dem-tag-n {
+  font-weight: inherit;
+}
+.dem-tag.hero {
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-base);
+  padding: 8px 14px 8px 12px;
+}
+.dem-tag.hero .dem-tag-n {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  margin-left: 2px;
+}
+.dem-tag.hero .live-dot {
+  margin-left: 4px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(10, 122, 79, 0.25);
+}
+/* うすい緑のボタン：同じ画面に何度も並ぶ「次の一歩」。こい紺のボタンほど重くしない */
+.btn.soft {
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+}
+.btn.soft:disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-ink);
+}
