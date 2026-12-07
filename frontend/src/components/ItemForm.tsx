@@ -424,7 +424,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
     put('materialCode', materialCode === '', d.materialCode, setMaterialCode)
     put('brand', brand === '', d.brand, setBrand)
     put('sizeLabel', sizeLabel === '', d.sizeLabel, setSizeLabel)
-    put('condition', condition == null, d.condition, setCondition)
+    // 商品の状態（傷・汚れ）は AI に決めさせず、出品者に選んでもらう。
+    // 写真だけでは分からず、説明とちがう品が届いたときのトラブルのもとになるため。
     // 対象は「ユニセックス」が初めの値なので、まだ AI 以外が触っていなければ書きかえる
     put('genderTarget', gender === 'unisex', d.genderTarget, setGender)
     if (d.fitHeight && canWrite('fitHeight', fitMin === '' && fitMax === '')) {
@@ -437,8 +438,9 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
     if (d.suggestedPrice != null) setAIPrice(d.suggestedPrice)
 
     setAIFilled(filled)
-    // 目立たせるのは、AI が入れた項目と、AI が埋められなかった必須の項目（タイトル・カテゴリ・状態）だけ
-    const required: AIField[] = ['title', 'categoryCode', 'condition']
+    // 目立たせるのは、AI が入れた項目と、AI が埋められなかった必須の項目（タイトル・カテゴリ）だけ。
+    // 状態は AI が入れないので、ここではなく状態の欄で専用の案内を出す
+    const required: AIField[] = ['title', 'categoryCode']
     const check = d.checkFields as AIField[]
     setAICheck(new Set(check.filter((f) => filled.has(f) || required.includes(f))))
   }
@@ -886,8 +888,8 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
           }}
         />
 
-        <fieldset className={fieldClass('condition')}>
-          <legend>商品の状態{badge('condition')}</legend>
+        <fieldset className={aiDraft && condition == null ? 'field ai-check' : 'field'}>
+          <legend>商品の状態</legend>
           {relist && (
             <p className="relist-recheck" role="note">
               いまの状態を選び直してください（買ったときは「{conditionLabels[relist.previousCondition]}」でした。着たぶん変わっているかもしれません）
@@ -902,10 +904,9 @@ export function ItemForm({ mode = 'photo', initial, submitLabel, enableAIDraft, 
               </label>
             ))}
           </div>
-          {aiFilled.has('condition') && aiDraft?.conditionReason && (
-            <p className="hint">AIの判断：{aiDraft.conditionReason}</p>
+          {aiDraft && condition == null && (
+            <p className="ai-check-note">状態は、AIではなくご自身で選んでください（傷や汚れは写真だけでは分からないため）。</p>
           )}
-          {checkNote('condition')}
           {err('condition')}
         </fieldset>
 
